@@ -40,6 +40,7 @@ public sealed class PreviewConduit : DisplayConduit
         AutoUpdater.ModelChanged += doc => Invalidate(doc, cut: true);
         RhinoDoc.CloseDocument += (_, e) => caches.Remove(e.Document.RuntimeSerialNumber);
         RhinoDoc.EndOpenDocument += (_, e) => Invalidate(e.Document, cut: true);
+        RhinoApp.Idle += OnIdle;
         Enabled = true;
     }
 
@@ -50,19 +51,33 @@ public sealed class PreviewConduit : DisplayConduit
         if (cut) cache.CutStale = true;
     }
 
-    private Cache Get(RhinoDoc doc)
+    // 절단면 채움은 그리는 도중이 아니라 Rhino가 한가할 때 계산하고, 끝나면 다시 그리게 한다.
+    private void OnIdle(object? sender, EventArgs e)
     {
-        if (!caches.TryGetValue(doc.RuntimeSerialNumber, out var cache)) caches[doc.RuntimeSerialNumber] = cache = new Cache();
+        foreach (var (serial, cache) in caches.ToList())
+        {
+            if (!cache.Stale && !cache.CutStale) continue;
+            var doc = RhinoDoc.FromRuntimeSerialNumber(serial);
+            if (doc is null) { caches.Remove(serial); continue; }
+            if (Refresh(doc)) doc.Views.Redraw();
+        }
+    }
+
+    /// <summary>미리보기에 쓰는 것을 지금 다시 계산한다. 바뀐 것이 있었으면 true.</summary>
+    public bool Refresh(RhinoDoc doc)
+    {
+        var cache = Get(doc);
+        var changed = false;
         if (cache.Stale)
         {
             cache.Frames = SectionStore.All(doc);
-            var preview = cache.Frames.FirstOrDefault(f => f.PreviewViewports.Length > 0);
-            if (preview?.Data.Id != cache.PreviewId) cache.CutStale = true;
-            cache.PreviewId = preview?.Data.Id;
+            var previewed = cache.Frames.FirstOrDefault(f => f.PreviewViewports.Length > 0);
+            if (previewed?.Data.Id != cache.PreviewId) cache.CutStale = true;
+            cache.PreviewId = previewed?.Data.Id;
             cache.Stale = false;
+            changed = true;
         }
-        // 그리는 도중(명령 실행 중의 동적 그리기 포함)에는 무거운 계산을 하지 않는다.
-        if (cache.CutStale && !Rhino.Commands.Command.InCommand())
+        if (cache.CutStale)
         {
             cache.Fills = new();
             cache.Cuts = new();
@@ -73,7 +88,14 @@ public sealed class PreviewConduit : DisplayConduit
                 catch (Exception error) { RhinoApp.WriteLine("JOHO 미리보기 오류: " + error.Message); }
             }
             cache.CutStale = false;
+            changed = true;
         }
+        return changed;
+    }
+
+    private Cache Get(RhinoDoc doc)
+    {
+        if (!caches.TryGetValue(doc.RuntimeSerialNumber, out var cache)) caches[doc.RuntimeSerialNumber] = cache = new Cache();
         return cache;
     }
 
@@ -136,6 +158,15 @@ public sealed class PreviewConduit : DisplayConduit
         var doc = e.RhinoDoc;
         if (doc is null || e.Viewport is null) return;
         var cache = Get(doc);
+        // 사각형의 위치는 싸게 읽을 수 있으니 그릴 때 맞춘다(검볼로 옮기는 즉시 따라온다). 채움은 Idle에서 다시 계산한다.
+        if (cache.Stale && !e.Display.IsDynamicDisplay)
+        {
+            cache.Frames = SectionStore.All(doc);
+            var previewed = cache.Frames.FirstOrDefault(f => f.PreviewViewports.Length > 0);
+            if (previewed?.Data.Id != cache.PreviewId) { cache.CutStale = true; cache.Fills = new(); cache.Cuts = new(); }
+            cache.PreviewId = previewed?.Data.Id;
+            cache.Stale = false;
+        }
         if (cache.Frames.Count == 0) return;
         // 레이아웃(종이)에는 그리지 않는다.
         if (e.Viewport.ViewportType == ViewportType.PageViewMainViewport) return;
@@ -146,17 +177,15 @@ public sealed class PreviewConduit : DisplayConduit
         {
             foreach (var frame in cache.Frames)
             {
-                var active = frame.PreviewViewports.Contains(e.Viewport.Id);
                 var corners = frame.Corners();
-                var loop = corners.Append(corners[0]).ToArray();
-                if (active) DrawPreview(e, doc, frame, cache);
-                e.Display.DrawPolyline(loop, FrameColor, active ? 3 : 1);
-                // 보는 방향 표시: 아래 변 가운데에서 보는 쪽으로 짧은 선
+                // 사각형 자체는 Rhino가 클리핑 평면 개체로 그린다. 이름과 축척만 덧붙인다.
+                e.Display.Draw2dText($"{frame.Data.Name}  {PaperFit.ScaleText(frame.Data.Scale)}", FrameColor, corners[3], false, 13);
+                if (!frame.PreviewViewports.Contains(e.Viewport.Id)) continue;
+                DrawPreview(e, doc, frame, cache);
+                e.Display.DrawPolyline(corners.Append(corners[0]).ToArray(), FrameColor, 3);
+                // 보는 방향: 아래 변 가운데에서 보는 쪽으로
                 var mid = frame.Plane.PointAt(frame.Width / 2, 0);
-                var arrow = Math.Min(frame.Width, frame.Height) * 0.06;
-                e.Display.DrawArrow(new Line(mid, mid + frame.ViewDir * arrow), FrameColor);
-                var label = $"{frame.Data.Name}  {PaperFit.ScaleText(frame.Data.Scale)}";
-                e.Display.Draw2dText(label, FrameColor, corners[3], false, 14);
+                e.Display.DrawArrow(new Line(mid, mid + frame.ViewDir * Math.Min(frame.Width, frame.Height) * 0.06), FrameColor);
             }
         }
         finally { e.Display.EnableClippingPlanes(true); }
@@ -170,7 +199,8 @@ public sealed class PreviewConduit : DisplayConduit
         try
         {
             foreach (var (mesh, color) in cache.Fills)
-                e.Display.DrawMeshShaded(mesh, new DisplayMaterial(color) { Emission = color });
+                // 조명에 따라 밝기가 달라지지 않게 자체 발광색으로만 칠한다.
+                e.Display.DrawMeshShaded(mesh, new DisplayMaterial(Color.Black) { Emission = color, Specular = Color.Black, Shine = 0 });
             foreach (var (curve, thickness) in cache.Cuts)
                 e.Display.DrawCurve(curve, Color.Black, thickness);
         }

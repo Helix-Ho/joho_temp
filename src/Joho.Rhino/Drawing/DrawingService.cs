@@ -28,7 +28,8 @@ public static class DrawingService
             p.Origin, p.XAxis, p.YAxis, frame.Width.ToString("r"), frame.Height.ToString("r"), frame.Depth.ToString("r"),
             frame.Data.ToJson(), settings.Unclassified, JohoDoc.GetProject(doc).ToJson(),
             JohoDoc.HasCustomStandard(doc) ? JohoDoc.GetStandard(doc).ToJson().GetHashCode() : 0,
-            doc.ModelAbsoluteTolerance.ToString("r"));
+            doc.ModelAbsoluteTolerance.ToString("r"),
+            doc.LayoutSpaceAnnotationScalingEnabled);
     }
 
     /// <summary>단면 하나의 도면을 (다시) 만든다. 끝날 때까지 기다린다.</summary>
@@ -134,6 +135,12 @@ public static class AutoUpdater
             lock (Dirty) Dirty.Remove(serial);
             Stale.Remove(serial);
             DrawingService.Forget(serial);
+        };
+        // 파일을 연 컴퓨터의 화면(밝은/어두운 바탕)에 맞게 7번 색 레이어의 표시색을 맞춘다.
+        RhinoDoc.EndOpenDocument += (_, e) =>
+        {
+            if (e.Document is null || e.Merge || e.Reference) return;
+            using (DrawingWriter.Quiet()) DrawingLayers.Refresh(e.Document);
         };
         JohoDoc.Changed += OnJohoChanged;
         RhinoApp.Idle += OnIdle;

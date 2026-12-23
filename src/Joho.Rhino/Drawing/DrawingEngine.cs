@@ -202,9 +202,43 @@ public static class DrawingEngine
             ComputeSeen(input, output, rect, hasCut, mask);
             if (frame.Opposite) ComputeOpposite(input, output, rect, mask);
         }
+        // 선은 직선·호·폴리라인으로 정리한다(CAD에서 스플라인이 아니라 LINE·ARC·LWPOLYLINE이 되게).
+        for (var i = 0; i < output.Lines.Count; i++)
+            output.Lines[i] = output.Lines[i] with { Curve = Simplify(output.Lines[i].Curve, input.Tolerance) };
         if (input.SkippedObjects > 0) output.Warnings.Add($"도면화할 수 없는 종류의 개체 {input.SkippedObjects}개를 건너뛰었습니다.");
         output.Seconds = watch.Elapsed.TotalSeconds;
         return output;
+    }
+
+    /// <summary>
+    /// 같은 모양을 가장 단순한 종류의 곡선으로 바꾼다: 직선, 원·호, 폴리라인, 그리고 이들의 이음.
+    /// 어느 것도 아니면(자유 곡선) 그대로 둔다.
+    /// </summary>
+    public static Curve Simplify(Curve curve, double tolerance)
+    {
+        var simple = SimplifyOne(curve, tolerance);
+        if (simple is not null) return simple;
+        // 여러 조각이 이어진 곡선은 조각마다 정리해 다시 잇는다.
+        var pieces = curve.DuplicateSegments();
+        if (pieces is null || pieces.Length < 2) return curve;
+        var joined = new PolyCurve();
+        foreach (var piece in pieces)
+            if (!joined.AppendSegment(SimplifyOne(piece, tolerance) ?? piece)) return curve;
+        return joined.IsValid ? joined : curve;
+    }
+
+    private static Curve? SimplifyOne(Curve curve, double tolerance)
+    {
+        if (curve is LineCurve or ArcCurve or PolylineCurve) return curve;
+        if (!curve.IsClosed && curve.IsLinear(tolerance)) return new LineCurve(curve.PointAtStart, curve.PointAtEnd);
+        if (curve.TryGetPolyline(out var polyline) && polyline.Count >= 2)
+        {
+            polyline.MergeColinearSegments(RhinoMath.ToRadians(0.01), true);
+            return polyline.Count == 2 ? new LineCurve(polyline[0], polyline[1]) : new PolylineCurve(polyline);
+        }
+        if (curve.IsClosed && curve.TryGetCircle(out var circle, tolerance)) return new ArcCurve(circle);
+        if (!curve.IsClosed && curve.TryGetArc(out var arc, tolerance)) return new ArcCurve(arc);
+        return null;
     }
 
     // 분류가 없으면 빈 글을 열쇠로 쓴다.

@@ -34,15 +34,30 @@ public static class DrawingLayers
     {
         var preset = std.FindPreset(settings.Preset) ?? std.DefaultPreset;
         var aci = DrawingRules.DisplayAci(std, def, settings.Unclassified);
-        // 7번은 AutoCAD에서 바탕에 따라 흰색 또는 검정이다. Rhino의 밝은 바탕에서는 검정으로 보인다.
-        var (r, g, b) = aci == 7 ? ((byte)0, (byte)0, (byte)0) : Aci.ToBytes(aci);
+        // 7번은 AutoCAD에서 바탕에 따라 흰색 또는 검정이다. Rhino에서도 뷰 바탕이 어두우면 흰색, 밝으면 검정으로 보인다.
+        var (r, g, b) = aci == 7 ? (DarkViewport ? ((byte)255, (byte)255, (byte)255) : ((byte)0, (byte)0, (byte)0)) : Aci.ToBytes(aci);
         // 미분류 강조 모드에서는 강조색의 펜으로 인쇄한다.
         var (printRgb, mm) = preset.Resolve(aci);
         var (pr, pg, pb) = Aci.Split(printRgb);
-        layer.Color = Color.FromArgb(r, g, b);
-        layer.PlotColor = Color.FromArgb(pr, pg, pb);
-        layer.PlotWeight = def.Plot ? mm : -1;
-        layer.LinetypeIndex = def.IsContinuous ? -1 : EnsureLinetype(doc, std, def.Linetype);
+        // 같은 값은 다시 쓰지 않는다(문서를 괜히 '수정됨'으로 만들지 않게).
+        var color = Color.FromArgb(r, g, b);
+        var plotColor = Color.FromArgb(pr, pg, pb);
+        var plotWeight = def.Plot ? mm : -1;
+        var linetype = def.IsContinuous ? -1 : EnsureLinetype(doc, std, def.Linetype);
+        if (layer.Color.ToArgb() != color.ToArgb()) layer.Color = color;
+        if (layer.PlotColor.ToArgb() != plotColor.ToArgb()) layer.PlotColor = plotColor;
+        if (Math.Abs(layer.PlotWeight - plotWeight) > 1e-9) layer.PlotWeight = plotWeight;
+        if (layer.LinetypeIndex != linetype) layer.LinetypeIndex = linetype;
+    }
+
+    /// <summary>모델 뷰의 바탕이 어두운가(Rhino의 화면 설정).</summary>
+    public static bool DarkViewport
+    {
+        get
+        {
+            var c = Rhino.ApplicationSettings.AppearanceSettings.ViewportBackgroundColor;
+            return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 128;
+        }
     }
 
     /// <summary>이미 있는 J 레이어 전부에 지금의 표준·프리셋·미분류 모드를 다시 입힌다.</summary>
@@ -80,17 +95,30 @@ public static class DrawingLayers
 
     // ---- 선종류
 
+    /// <summary>
+    /// 표준 선종류의 색인. 무늬 길이는 '항상 모델 길이'로 둔다: Rhino는 보통 레이아웃에서 무늬를 디테일 축척만큼 다시 키우는데,
+    /// 그러면 축척이 다른 도면 여러 장이 한 모델 공간에 있을 때 종이에서 점선이 틀어진다.
+    /// 같은 이름의 선종류가 이미 다른 방식으로 있으면(예: 가져온 DWG) 건드리지 않고 'JOHO_' 이름으로 따로 만든다.
+    /// </summary>
     public static int EnsureLinetype(RhinoDoc doc, Standard std, string name)
     {
-        // FindName은 없는 이름에 Continuous를 돌려준다. 색인으로 찾는다.
-        var found = doc.Linetypes.Find(name);
-        if (found >= 0) return found;
         var def = std.FindLinetype(name) ?? throw new InvalidOperationException($"표준에 없는 선종류: {name}");
-        var linetype = new Linetype { Name = def.Name };
-        foreach (var segment in def.Pattern)
-            linetype.AppendSegment(Math.Abs(segment), segment >= 0);
-        var index = doc.Linetypes.Add(linetype);
-        return index >= 0 ? index : throw new InvalidOperationException($"선종류를 만들지 못했습니다: {name}");
+        foreach (var candidate in new[] { def.Name, "JOHO_" + def.Name })
+        {
+            // FindName은 없는 이름에 Continuous를 돌려준다. 색인으로 찾는다.
+            var found = doc.Linetypes.Find(candidate);
+            if (found >= 0)
+            {
+                if (doc.Linetypes[found].AlwaysModelDistances) return found;
+                continue;
+            }
+            var linetype = new Linetype { Name = candidate, AlwaysModelDistances = true };
+            foreach (var segment in def.Pattern)
+                linetype.AppendSegment(Math.Abs(segment), segment >= 0);
+            var index = doc.Linetypes.Add(linetype);
+            if (index >= 0) return index;
+        }
+        throw new InvalidOperationException($"선종류를 만들지 못했습니다: {name}");
     }
 
     // ---- 내장 자산(도곽 블록, 해치 패턴)
@@ -118,43 +146,33 @@ public static class DrawingLayers
         return index >= 0 ? index : throw new InvalidOperationException($"해치 패턴을 만들지 못했습니다: {name}");
     }
 
-    /// <summary>도곽 블록 정의의 색인. 없으면 내장 자산에서 가져온다.</summary>
-    public static int EnsureTitleBlock(RhinoDoc doc, Standard std, JohoSettings settings, PaperDef paper)
+    /// <summary>도곽 블록의 구성 요소 하나. 좌표는 종이 위 mm(원점 = 도곽 왼쪽 아래).</summary>
+    public sealed record TitleMember(GeometryBase Geometry, string Layer);
+
+    private static readonly Dictionary<string, List<TitleMember>> TitleBlocks = new();
+
+    /// <summary>표준 도곽 블록의 내용(내장 자산에서 읽는다).</summary>
+    public static IReadOnlyList<TitleMember> TitleBlock(Standard std, PaperDef paper)
     {
-        var existing = doc.InstanceDefinitions.Find(paper.TitleBlock);
-        if (existing is { IsDeleted: false }) return existing.Index;
-        var file = Assets();
-        var definition = file.AllInstanceDefinitions.FirstOrDefault(d => d.Name == paper.TitleBlock)
-            ?? throw new InvalidOperationException($"도곽 블록이 없습니다: {paper.TitleBlock}");
-        var geometry = new List<GeometryBase>();
-        var attributes = new List<ObjectAttributes>();
-        var solid = doc.HatchPatterns.FindName("Solid")?.Index ?? 0;
-        foreach (var id in definition.GetObjectIds())
+        lock (TitleBlocks)
         {
-            var member = file.Objects.FindId(id);
-            if (member is null) continue;
-            var sourceLayer = file.AllLayers.FindIndex(member.Attributes.LayerIndex)?.Name ?? std.Rules.Frame;
-            var layer = std.FindLayer(sourceLayer) is null ? "J-BORD-FORM" : sourceLayer;
-            var g = member.Geometry.Duplicate();
-            switch (g)
+            if (TitleBlocks.TryGetValue(paper.TitleBlock, out var cached)) return cached;
+            var file = Assets();
+            var definition = file.AllInstanceDefinitions.FirstOrDefault(d => d.Name == paper.TitleBlock)
+                ?? throw new InvalidOperationException($"도곽 블록이 없습니다: {paper.TitleBlock}");
+            var members = new List<TitleMember>();
+            foreach (var id in definition.GetObjectIds())
             {
-                case TextEntity text:
-                    // 글자는 이 문서의 주석 스타일로 다시 만든다(다른 문서의 스타일에 묶인 글자는 옮겨지지 않는다).
-                    var copy = TextEntity.Create(text.PlainText, text.Plane, doc.DimStyles.Current, false, 0, 0);
-                    copy.Font = text.Font;
-                    copy.TextHeight = text.TextHeight;
-                    copy.Justification = text.Justification;
-                    copy.DimensionScale = 1.0;
-                    g = copy;
-                    break;
-                case Hatch hatch:
-                    hatch.PatternIndex = solid;
-                    break;
+                var member = file.Objects.FindId(id);
+                if (member is null) continue;
+                var sourceLayer = file.AllLayers.FindIndex(member.Attributes.LayerIndex)?.Name;
+                members.Add(new TitleMember(member.Geometry, std.FindLayer(sourceLayer) is null ? "J-BORD-FORM" : sourceLayer!));
             }
-            geometry.Add(g);
-            attributes.Add(new ObjectAttributes { LayerIndex = Ensure(doc, std, settings, layer) });
+            return TitleBlocks[paper.TitleBlock] = members;
         }
-        var index = doc.InstanceDefinitions.Add(paper.TitleBlock, "JOHO 도곽", Point3d.Origin, geometry, attributes);
-        return index >= 0 ? index : throw new InvalidOperationException("도곽 블록을 만들지 못했습니다.");
     }
+
+    /// <summary>표제란 글자의 글꼴: 도곽의 고정 글자가 쓰는 글꼴(표준 글꼴). 이 컴퓨터에 없어도 이름은 유지된다.</summary>
+    public static Rhino.DocObjects.Font? TitleFont(Standard std, PaperDef paper) =>
+        TitleBlock(std, paper).Select(m => m.Geometry).OfType<TextEntity>().Select(t => t.Font).FirstOrDefault(f => f is not null);
 }

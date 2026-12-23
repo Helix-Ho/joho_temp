@@ -24,6 +24,7 @@ public sealed class JohoPlugin : PlugIn
     {
         Panels.RegisterPanel(this, typeof(UI.JohoPanel), JohoInfo.Name, null, PanelType.PerDoc);
         Mcp.CoreTools.Register();
+        Mcp.OutputTools.Register();
         Mcp.SectionTools.Register();
         Drawing.AutoUpdater.Start();
         Drawing.PreviewConduit.Instance.Start();

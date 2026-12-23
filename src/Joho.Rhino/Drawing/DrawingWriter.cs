@@ -147,6 +147,8 @@ public static class DrawingWriter
         var settings = JohoDoc.GetSettings(doc);
         var project = JohoDoc.GetProject(doc);
         var warnings = new List<string>(output.Warnings);
+        if (doc.ModelUnitSystem != UnitSystem.Millimeters)
+            warnings.Add($"모델 단위가 mm가 아닙니다({doc.ModelUnitSystem}). JOHO는 mm 모델을 기준으로 하므로 종이 크기와 축척이 맞지 않습니다.");
         var place = Place(doc, frame, allocate: true);
         var paper = place.Paper;
         var fits = PaperFit.Fits(paper, place.Scale, frame.Width, frame.Height, 0.01);
@@ -214,7 +216,20 @@ public static class DrawingWriter
                 {
                     var attributes = Attributes(fill.Layer);
                     attributes.DisplayOrder = -1;
-                    if (doc.Objects.AddHatch(hatch, attributes) != Guid.Empty) fills++;
+                    if (fill.IsSolid)
+                    {
+                        if (doc.Objects.AddHatch(hatch, attributes) != Guid.Empty) fills++;
+                        continue;
+                    }
+                    // 무늬 채움은 해치 개체가 아니라 무늬의 선으로 놓는다: Rhino는 레이아웃에서 해치 무늬를 디테일 축척만큼
+                    // 다시 키우므로, 해치로 두면 종이에서 무늬가 틀어진다. CAD로 내보낼 때는 다시 해치 하나로 쓴다.
+                    // 무늬의 기준점은 시트의 왼쪽 아래다. 시트를 옮겨도, CAD로 내보내도 무늬가 같은 자리에 놓인다.
+                    hatch.BasePoint = place.Origin;
+                    hatch.CreateDisplayGeometry(doc.HatchPatterns[pattern], fill.Scale, out _, out var strokes, out _);
+                    attributes.SetUserString(JohoKeys.Part, JohoKeys.PartPattern);
+                    foreach (var stroke in strokes ?? Array.Empty<Line>())
+                        if (stroke.IsValid && stroke.Length > doc.ModelAbsoluteTolerance) doc.Objects.AddLine(stroke, attributes);
+                    fills++;
                 }
             }
 
@@ -226,34 +241,62 @@ public static class DrawingWriter
                 if (doc.Objects.AddCurve(curve, Attributes(line.Layer)) != Guid.Empty) lines++;
             }
 
-            // 도곽과 표제란
-            var block = DrawingLayers.EnsureTitleBlock(doc, std, settings, paper);
-            var blockXform = Transform.Translation(place.Origin.X, place.Origin.Y, 0) * Transform.Scale(Point3d.Origin, place.Scale);
-            doc.Objects.AddInstanceObject(block, blockXform, Attributes("J-BORD-FORM"));
+            // 도곽과 표제란. 도곽은 블록으로 두지 않고 풀어서 놓는다:
+            // 축척배로 키운 블록 안의 글자는 Rhino의 레이아웃 주석 축척과 맞지 않아 종이에서 크기가 틀어진다.
+            var toSheetScale = Transform.Translation(place.Origin.X, place.Origin.Y, 0) * Transform.Scale(Point3d.Origin, place.Scale);
+            var solid = doc.HatchPatterns.FindName("Solid")?.Index ?? 0;
+            var font = DrawingLayers.TitleFont(std, paper);
+            if (Platform.Fonts.Warning(font, paper.Font) is { } fontWarning) warnings.Add(fontWarning);
+            if (doc.LayoutSpaceAnnotationScalingEnabled && !doc.ModelSpaceAnnotationScalingEnabled)
+                warnings.Add("문서의 주석 설정에서 레이아웃 축척만 켜져 있어, 모델 공간에서는 표제란 글자가 작게 보입니다(종이와 내보낸 파일은 맞습니다).");
+            foreach (var member in DrawingLayers.TitleBlock(std, paper))
+            {
+                var attributes = Attributes(member.Layer);
+                attributes.SetUserString(JohoKeys.Part, JohoKeys.PartTitle);
+                switch (member.Geometry)
+                {
+                    case TextEntity label:
+                        var at = label.Plane.Origin;
+                        doc.Objects.AddText(MakeText(doc, label.PlainText, place.At(at.X, at.Y), label.TextHeight, place.Scale, label.Justification, label.Font ?? font), attributes);
+                        break;
+                    case Hatch hatch:
+                        var fill = (Hatch)hatch.Duplicate();
+                        fill.PatternIndex = solid;
+                        fill.Transform(toSheetScale);
+                        doc.Objects.AddHatch(fill, attributes);
+                        break;
+                    default:
+                        var geometry = member.Geometry.Duplicate();
+                        geometry.Transform(toSheetScale);
+                        doc.Objects.Add(geometry, attributes);
+                        break;
+                }
+            }
             var values = new Dictionary<string, string>
             {
                 ["project1"] = project.Project1, ["project2"] = project.Project2, ["project3"] = project.Project3,
                 ["title"] = frame.Data.Name, ["date"] = frame.Data.DateText(DateTime.Now), ["scale"] = PaperFit.ScaleText(place.Scale),
                 ["number"] = frame.Data.Number, ["fileNumber"] = frame.Data.FileNumber,
             };
-            var font = Rhino.DocObjects.Font.FromQuartetProperties(paper.Font, false, false);
             foreach (var (key, field) in paper.Fields)
             {
                 if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
-                var text = TextEntity.Create(value, new Plane(place.At(field.X, field.Y), Vector3d.ZAxis), doc.DimStyles.Current, false, 0, 0);
-                if (font is not null) text.Font = font;
-                text.TextHeight = field.Height * place.Scale;
-                text.DimensionScale = 1.0;
-                if (Enum.TryParse<TextJustification>(field.Justify, out var justification)) text.Justification = justification;
-                doc.Objects.AddText(text, Attributes(paper.FieldLayer));
+                var justification = Enum.TryParse<TextJustification>(field.Justify, out var parsed) ? parsed : TextJustification.BottomLeft;
+                doc.Objects.AddText(MakeText(doc, value, place.At(field.X, field.Y), field.Height, place.Scale, justification, font), Attributes(paper.FieldLayer));
             }
 
-            if (before is not { } kept || kept.Origin.DistanceTo(place.Origin) > 1e-6 || frame.Data.SheetScale != place.Scale)
+            // 종이(레이아웃)
+            var layout = frame.Data.Layout;
+            try { layout = SheetLayout.Ensure(doc, frame, place).MainViewport.Id.ToString(); }
+            catch (Exception error) { warnings.Add("레이아웃을 맞추지 못했습니다: " + error.Message); }
+
+            if (before is not { } kept || kept.Origin.DistanceTo(place.Origin) > 1e-6 || frame.Data.SheetScale != place.Scale || frame.Data.Layout != layout)
             {
                 SectionStore.SetData(doc, frame, d =>
                 {
                     d.Origin = new[] { place.Origin.X, place.Origin.Y };
                     d.SheetScale = place.Scale;
+                    d.Layout = layout;
                 }, raise: false);
             }
         }
@@ -267,6 +310,29 @@ public static class DrawingWriter
         doc.Views.Redraw();
         JohoDoc.RaiseChanged(doc, JohoChange.Drawings);
         return new WriteResult(lines, fills, output.CountByLayer(), fits, warnings, output.Seconds + watch.Elapsed.TotalSeconds, output.UnclassifiedObjects);
+    }
+
+    /// <summary>
+    /// 종이에서 높이 paperHeight(mm)로 찍히는 글자를 1:scale 도면(모델 공간 1:1)에 놓는다.
+    /// 문서의 '레이아웃 주석 축척'이 켜져 있으면 Rhino 방식대로 글자 높이는 종이 크기, 모델 공간 축척은 도면 축척으로 주고,
+    /// 꺼져 있으면 글자 자체를 축척배로 키운다. 어느 쪽이든 모델 공간과 종이에서 같은 크기로 보인다.
+    /// </summary>
+    public static TextEntity MakeText(RhinoDoc doc, string value, Point3d at, double paperHeight, int scale, TextJustification justification, Rhino.DocObjects.Font? font)
+    {
+        var text = TextEntity.Create(value, new Plane(at, Vector3d.ZAxis), doc.DimStyles.Current, false, 0, 0);
+        if (font is not null) text.Font = font;
+        if (doc.LayoutSpaceAnnotationScalingEnabled)
+        {
+            text.TextHeight = paperHeight;
+            text.DimensionScale = scale;
+        }
+        else
+        {
+            text.TextHeight = paperHeight * scale;
+            text.DimensionScale = 1.0;
+        }
+        text.Justification = justification;
+        return text;
     }
 
     // ---- 덧그린 것: JOHO 도면 레이어에 있지만 JOHO가 만들지 않은 개체

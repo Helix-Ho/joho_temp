@@ -110,6 +110,7 @@ public sealed class JohoPanel : Panel
         {
             if (layers || (change & (JohoChange.Links | JohoChange.Standard | JohoChange.Settings)) != 0) layerTab.Reload();
             if (layers || change != JohoChange.None) drawingTab.Reload(change);
+            if ((change & (JohoChange.Sections | JohoChange.Drawings | JohoChange.Settings | JohoChange.Standard)) != 0) outputTab.Reload();
         }
         catch (Exception error)
         {
@@ -123,5 +124,6 @@ public sealed class JohoPanel : Panel
         Subscribe();
         layerTab.Reload();
         drawingTab.Reload(JohoChange.Sections);
+        outputTab.Reload();
     }
 }

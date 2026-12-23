@@ -9,10 +9,12 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'.
 """
 import json
 import os
+import shutil
 import sys
+import tempfile
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from mcp_call import call  # noqa: E402
+from mcp_call import call, rpc  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 failures = []
@@ -113,6 +115,51 @@ def main():
     flipped = must("joho_section_update", {"section": "A-A 단면도", "flip": True})
     check("뒤집으면 남쪽을 봄", flipped["view_direction"] == [0, -1, 0] and flipped["width"] == sect["width"], flipped)
     must("joho_section_update", {"section": "A-A 단면도", "flip": True})
+
+    print("설정")
+    settings = must("joho_settings_update", {"unclassified": "exclude", "auto_update": False})["settings"]
+    check("설정이 저장됨", settings["unclassified"].lower() == "exclude" and settings["autoUpdate"] is False, settings)
+    excluded = must("joho_drawing_update", {"section": "2층 평면도"})["drawings"][0]
+    check("미분류 제외: J-NONE 없음", "J-NONE" not in excluded["lines_by_layer"], excluded["lines_by_layer"])
+    must("joho_settings_update", {"unclassified": "highlight"})
+    shown = must("joho_drawing_update", {"section": "2층 평면도"})["drawings"][0]
+    check("미분류 강조: J-NONE에 그림", shown["lines_by_layer"].get("J-NONE", 0) > 0, shown["lines_by_layer"])
+    must("joho_settings_update", {"unclassified": "thin", "auto_update": True})
+    must("joho_drawing_update", {"section": "2층 평면도"})
+    _, failed = call("joho_settings_update", {"preset": "nope"})
+    check("없는 프리셋은 거절", failed)
+    for preset in ("thin", "thick", "standard"):
+        check("프리셋 " + preset, must("joho_settings_update", {"preset": preset})["settings"]["preset"] == preset)
+
+    print("표제란")
+    sheet = must("joho_sheet_update", {"project1": "JOHO 시험 주택", "project2": "신축공사", "section": "1층 평면도", "file_number": "F-001"})
+    check("공사명", sheet["project"]["project1"] == "JOHO 시험 주택", sheet["project"])
+    check("도면번호는 그대로, 파일번호 추가", sheet["sheet"]["number"] == "A-101" and sheet["sheet"]["file_number"] == "F-001", sheet["sheet"])
+
+    print("내보내기")
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        formats = ["pdf", "png", "jpg", "svg", "dxf", "dwg"]
+        files = must("joho_export", {"folder": folder, "formats": formats, "dpi": 100})["files"]
+        check("도면마다, 형식마다 파일 하나", len(files) == len(SECTIONS) * len(formats), len(files))
+        check("파일이 실제로 있고 비어 있지 않음", all(os.path.getsize(f["path"]) == f["bytes"] > 1000 for f in files))
+        check("파일 이름은 '도면번호 도면명'", any(os.path.basename(f["path"]) == "A-101 1층 평면도.pdf" for f in files), [os.path.basename(f["path"]) for f in files][:6])
+        cad = [f for f in files if f["format"] in ("dxf", "dwg")]
+        check("CAD 파일을 다시 읽어 견준 결과", all(f.get("check", {}).get("ok") for f in cad), [f for f in cad if not f.get("check", {}).get("ok")])
+        _, failed = call("joho_export", {"folder": folder, "formats": ["bmp"]})
+        check("없는 형식은 거절", failed)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    reply = rpc("tools/call", {"name": "joho_drawing_image", "arguments": {"section": "1층 평면도", "dpi": 60}})
+    kinds = [c.get("type") for c in reply.get("result", {}).get("content", [])]
+    check("도면 그림(MCP 이미지)", "image" in kinds, kinds)
+
+    print("단면 삭제")
+    extra = must("joho_section_create", {"kind": "horizontal", "name": "지울 평면", "corner_a": [0, 0], "corner_b": [6000, 4000], "cut_z": 1000})
+    must("joho_drawing_update", {"section": extra["id"]})
+    must("joho_section_delete", {"section": extra["id"]})
+    names = [x["name"] for x in must("joho_section_list")["sections"]]
+    check("지운 단면은 목록에 없음", "지울 평면" not in names, names)
 
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")

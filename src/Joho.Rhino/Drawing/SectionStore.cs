@@ -171,9 +171,7 @@ public static class SectionStore
         try
         {
             if (deleteDrawing) DrawingWriter.DeleteGenerated(doc, frame.Data.Id);
-            if (frame.Data.Layout is { } layout && Guid.TryParse(layout, out var pageId))
-                foreach (var page in doc.Views.GetPageViews())
-                    if (page.MainViewport.Id == pageId) page.Close();
+            SheetLayout.Delete(doc, frame);
             doc.Objects.Delete(frame.ObjectId, true);
         }
         finally { doc.EndUndoRecord(undo); }

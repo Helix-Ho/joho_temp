@@ -23,6 +23,12 @@ public static class JohoKeys
     /// <summary>생성된 2D 개체가 속한 단면 id. 갱신 때 이 표식이 있는 것만 바꾼다.</summary>
     public const string Generated = "joho.gen";
 
+    /// <summary>생성된 개체 중 도곽(틀과 고정 글자)에 붙는 표식. CAD로 내보낼 때 블록 하나로 바꾼다.</summary>
+    public const string Part = "joho.part";
+    public const string PartTitle = "title";
+    /// <summary>생성된 개체 중 무늬 채움을 이루는 선에 붙는 표식. CAD로 내보낼 때 해치 하나로 바꾼다.</summary>
+    public const string PartPattern = "pattern";
+
     // JOHO가 만드는 레이어
     public const string RootLayer = "JOHO";
     public const string SectionLayer = "단면";
