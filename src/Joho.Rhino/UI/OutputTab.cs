@@ -115,7 +115,7 @@ internal sealed class OutputTab : Panel
             sectionList.SelectedKeys = frames.Select(f => f.Data.Id).Where(id => !unchecked_.Contains(id)).ToList();
             exportButton.Enabled = frames.Count > 0;
             if (frames.Count == 0) exportStatus.Text = "도면 탭에서 도면을 먼저 만드세요.";
-            else if (exportStatus.Text.StartsWith("도면 탭", StringComparison.Ordinal)) exportStatus.Text = "";
+            else if ((exportStatus.Text ?? "").StartsWith("도면 탭", StringComparison.Ordinal)) exportStatus.Text = "";
             folder ??= Exporter.DefaultFolder(doc);
             folderBox.Text = folder;
         }

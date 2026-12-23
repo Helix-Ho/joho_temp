@@ -16,6 +16,7 @@ internal sealed class LayerTab : Panel
     private readonly DropDown modePicker = new();
     private readonly Button linkButton = new() { Text = "연결" };
     private readonly Button unlinkButton = new() { Text = "해제" };
+    private readonly Button classesButton = new() { Text = "분류 편집…" };
     private bool filling;
 
     private static readonly (UnclassifiedMode Mode, string Text)[] Modes =
@@ -40,6 +41,12 @@ internal sealed class LayerTab : Panel
         modePicker.SelectedIndexChanged += OnModeChanged;
         linkButton.Click += (_, _) => AssignSelected(SelectedClassId(), true);
         unlinkButton.Click += (_, _) => AssignSelected(null, true);
+        classesButton.Click += (_, _) =>
+        {
+            if (Doc is not { } doc) return;
+            // 저장하면 JohoDoc이 표준 변경을 알리고, 패널이 탭들을 다시 채운다.
+            new ClassEditor(doc).ShowModal(this);
+        };
 
         var assign = new TableLayout
         {
@@ -49,7 +56,7 @@ internal sealed class LayerTab : Panel
         var mode = new TableLayout
         {
             Spacing = new Size(6, 0),
-            Rows = { new TableRow(new Label { Text = "미분류 레이어", VerticalAlignment = VerticalAlignment.Center }, new TableCell(modePicker, true)) },
+            Rows = { new TableRow(new Label { Text = "미분류 레이어", VerticalAlignment = VerticalAlignment.Center }, new TableCell(modePicker, true), classesButton) },
         };
         Content = new TableLayout
         {

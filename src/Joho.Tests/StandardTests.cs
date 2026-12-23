@@ -194,3 +194,56 @@ public class SchemaTests
         Assert.Null(SectionData.Parse(""));
     }
 }
+
+public class M5RuleTests
+{
+    private static readonly Standard Std = Standard.LoadBuiltIn();
+
+    [Fact]
+    public void BackdropClassesAreGroundAndContext() =>
+        Assert.Equal(new[] { "context", "ground" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
+
+    [Fact]
+    public void HighlightModeRecolorsOnlyTheUnclassifiedLayer()
+    {
+        var none = Std.FindLayer(Std.Rules.Unclassified)!;
+        var wall = Std.FindLayer("J-WALL-1")!;
+        Assert.Equal(Std.Rules.HighlightAci, DrawingRules.DisplayAci(Std, none, UnclassifiedMode.Highlight));
+        Assert.Equal(none.Aci, DrawingRules.DisplayAci(Std, none, UnclassifiedMode.Thin));
+        Assert.Equal(wall.Aci, DrawingRules.DisplayAci(Std, wall, UnclassifiedMode.Highlight));
+    }
+
+    [Fact]
+    public void DashedLayersUseDefinedLinetypesWithGaps()
+    {
+        var opposite = Std.FindLayer(Std.Rules.Opposite)!;
+        Assert.False(opposite.IsContinuous);
+        foreach (var layer in Std.Layers.Where(l => !l.IsContinuous))
+        {
+            var linetype = Std.FindLinetype(layer.Linetype);
+            Assert.NotNull(linetype);
+            Assert.Contains(linetype!.Pattern, v => v < 0);
+        }
+    }
+
+    [Fact]
+    public void SuggestedScaleIsTheLargestThatFitsA3()
+    {
+        var paper = Std.DefaultPaper;
+        Assert.Equal(60, PaperFit.SuggestScale(paper, 18000, 14000));
+        Assert.Equal(100, PaperFit.SuggestScale(paper, 33000, 13000));
+        Assert.True(PaperFit.Fits(paper, 60, 18000, 14000));
+        Assert.False(PaperFit.Fits(paper, 50, 18000, 14000));
+    }
+
+    [Fact]
+    public void SectionKeepsSheetStateAcrossRoundTrip()
+    {
+        var data = new SectionData { Id = "abcd1234", Name = "1층 평면도", Scale = 100, Origin = new[] { 40000.0, -8000.0 }, SheetScale = 60, Layout = "layout-id" };
+        var back = SectionData.Parse(data.ToJson())!;
+        Assert.Equal(new[] { 40000.0, -8000.0 }, back.Origin);
+        Assert.Equal(60, back.SheetScale);
+        Assert.Equal("layout-id", back.Layout);
+        Assert.Null(SectionData.Parse("{ not json"));
+    }
+}

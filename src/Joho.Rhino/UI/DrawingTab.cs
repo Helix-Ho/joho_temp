@@ -111,7 +111,7 @@ internal sealed class DrawingTab : Panel
         };
         Commit(nameBox, () => WithSelected((doc, frame) =>
         {
-            var name = nameBox.Text.Trim();
+            var name = (nameBox.Text ?? "").Trim();
             if (name.Length > 0 && name != frame.Data.Name) SectionStore.SetData(doc, frame, d => d.Name = name);
         }));
         Commit(scaleBox, ApplyScale);
@@ -126,15 +126,15 @@ internal sealed class DrawingTab : Panel
         }));
         Commit(numberBox, () => WithSelected((doc, frame) =>
         {
-            if (numberBox.Text != frame.Data.Number) SectionStore.SetData(doc, frame, d => d.Number = numberBox.Text.Trim());
+            if (numberBox.Text != frame.Data.Number) SectionStore.SetData(doc, frame, d => d.Number = (numberBox.Text ?? "").Trim());
         }));
         Commit(fileNumberBox, () => WithSelected((doc, frame) =>
         {
-            if (fileNumberBox.Text != frame.Data.FileNumber) SectionStore.SetData(doc, frame, d => d.FileNumber = fileNumberBox.Text.Trim());
+            if (fileNumberBox.Text != frame.Data.FileNumber) SectionStore.SetData(doc, frame, d => d.FileNumber = (fileNumberBox.Text ?? "").Trim());
         }));
         Commit(dateBox, () => WithSelected((doc, frame) =>
         {
-            if (dateBox.Text != frame.Data.Date) SectionStore.SetData(doc, frame, d => d.Date = dateBox.Text.Trim());
+            if (dateBox.Text != frame.Data.Date) SectionStore.SetData(doc, frame, d => d.Date = (dateBox.Text ?? "").Trim());
         }));
         foreach (var box in new[] { project1Box, project2Box, project3Box }) Commit(box, ApplyProject);
 
@@ -234,7 +234,7 @@ internal sealed class DrawingTab : Panel
         if (Doc is not { } doc) return;
         var current = JohoDoc.GetProject(doc);
         if (current.Project1 == project1Box.Text && current.Project2 == project2Box.Text && current.Project3 == project3Box.Text) return;
-        JohoDoc.SetProject(doc, new ProjectInfo { Project1 = project1Box.Text.Trim(), Project2 = project2Box.Text.Trim(), Project3 = project3Box.Text.Trim() });
+        JohoDoc.SetProject(doc, new ProjectInfo { Project1 = (project1Box.Text ?? "").Trim(), Project2 = (project2Box.Text ?? "").Trim(), Project3 = (project3Box.Text ?? "").Trim() });
     }
 
     private void ApplySettings(Action<JohoSettings> edit)

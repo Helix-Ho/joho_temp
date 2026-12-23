@@ -1,0 +1,62 @@
+# JOHO 데이터 스키마 (버전 1)
+
+JOHO는 외부 파일을 만들지 않는다. 모든 데이터는 3dm 안에 있고, 플러그인이 없는 Rhino에서도 파일은 그대로 열린다
+(단면은 평범한 클리핑 평면으로, 도면은 일반 선·해치·글자로 보인다).
+
+모델 개체에는 아무것도 쓰지 않는다. Rhino 레이어의 이름·색·재질·단면 스타일도 건드리지 않는다.
+
+## 어디에 무엇을 두는가
+
+| 위치 | 키 | 내용 |
+|---|---|---|
+| 문서 사용자 텍스트 | `JOHO\schema` | 스키마 버전(`1`) |
+| | `JOHO\standard` | 이 파일에서 고친 표준 전체(JSON). 없으면 플러그인에 내장된 사내 표준을 쓴다 |
+| | `JOHO\project` | 표제란 공통 항목 `{project1, project2, project3}` |
+| | `JOHO\settings` | `{preset, autoUpdate, unclassified, showAdditions}` |
+| 모델 레이어의 사용자 문자열 | `joho.class` | 연결된 도면 분류 id. 없으면 가장 가까운 상위 레이어의 분류를 물려받는다 |
+| | `joho.note` | 짧은 메모 |
+| 단면 개체(클리핑 평면)의 사용자 문자열 | `joho.section` | 아래 SectionData(JSON) |
+| 생성된 2D 개체의 사용자 문자열 | `joho.gen` | 속한 단면의 id. 갱신 때 이 표식이 있는 것만 지우고 다시 쓴다 |
+| | `joho.part` | `title` = 도곽(틀과 고정 글자), `pattern` = 무늬 채움을 이루는 선. CAD로 내보낼 때 각각 블록 하나, 해치 하나로 바꾼다 |
+
+Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아님): MCP 서버 켬/끔.
+
+## 설정 (`JOHO\settings`)
+
+| 항목 | 값 | 기본 |
+|---|---|---|
+| `preset` | `standard`(J_CTB_100) · `thin`(JOHO(A3)) · `thick`(JOHO_DTL) | `standard` |
+| `autoUpdate` | 모델이 바뀌면 도면을 다시 만든다 | `true` |
+| `unclassified` | `Thin`(가는 중립선) · `Exclude`(그리지 않음) · `Highlight`(한 가지 강조색) | `Thin` |
+| `showAdditions` | 덧그린 것을 보인다 | `true` |
+
+## 단면 (`joho.section`)
+
+절단 평면·사각형(도면 범위)·깊이는 클리핑 평면 개체의 형상 자체다. 그 밖의 것만 JSON으로 둔다.
+
+| 항목 | 뜻 |
+|---|---|
+| `id` | 8자리 id |
+| `name` | 도면명(표제란 DRAWING TITLE) |
+| `scale` | 축척의 분모(100 = 1/100) |
+| `opposite`, `oppositeDepth` | 절단면 반대편도 그리는지, 그 깊이(mm) |
+| `number`, `fileNumber`, `date` | DWG NO., DWG FILE NO., DATE(비면 도면을 만든 달 `yyyy.MM`) |
+| `origin` | 모델 공간에서 이 도면 도곽의 왼쪽 아래 `[x, y]`. 없으면 아직 도면을 만들지 않은 것 |
+| `sheetScale` | 도면을 마지막으로 쓴 때의 축척(축척이 바뀌면 덧그린 것을 함께 옮긴다) |
+| `layout` | 이 도면의 레이아웃(A3 한 장) id |
+
+## JOHO가 만드는 레이어
+
+- `JOHO::단면` — 단면 개체(클리핑 평면).
+- `JOHO::도면::J-…` — 모든 도면이 J 레이어 한 벌을 함께 쓴다. 쓰인 것만 만든다. 표시색 = ACI 색, 선종류 = 표준,
+  인쇄색·인쇄폭 = 지금 고른 프리셋의 값. `JOHO::도면` 자체는 인쇄하지 않는 레이어이고 레이아웃의 디테일 틀이 여기에 있다.
+
+## 덧그린 것
+
+`JOHO::도면` 아래 레이어에 있으면서 `joho.gen`이 없는 개체다. 도면을 다시 만들어도 남는다. 어느 도면의 것인지는
+그 도면의 도곽 범위 안에 있는지로 정한다(도면이 옮겨지거나 축척이 바뀌면 함께 옮긴다). 내보낼 때는 보이는 것만 나간다.
+
+## 표준 (`standard/joho-standard.json`, 파일별 사본은 `JOHO\standard`)
+
+`layers`(J 레이어: 이름, ACI, 선종류, 용도, 인쇄 여부) · `linetypes` · `classes`(도면 분류) · `rules`(공통 규칙) ·
+`presets`(선두께 프리셋: ACI → 인쇄색·두께) · `paper`(도곽 블록, 도면 칸, 표제란 항목 좌표). 내용과 결정 근거는 `STANDARD.md`.

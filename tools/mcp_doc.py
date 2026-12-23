@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""켜져 있는 JOHO MCP 서버의 도구 목록으로 docs/MCP.md를 다시 쓴다."""
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(__file__))
+from mcp_call import URL, rpc  # noqa: E402
+
+HEAD = """# JOHO MCP 도구
+
+패널에서 할 수 있는 일은 모두 MCP 도구로도 할 수 있다. 서버는 플러그인 안에 있고 기본은 꺼져 있다.
+JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서만 접속 가능, 켠 상태는 기억된다).
+
+- 주소: `%s` (Streamable HTTP, 상태 없음)
+- 데이터는 레이어 단위다. 모델 개체 하나하나에 쓰는 도구는 없다.
+- 여러 문서가 열려 있으면 `document_id`로 고른다(없으면 활성 문서). `joho_context`가 목록을 준다.
+- 명령줄에서 불러 보기: `python3 tools/mcp_call.py joho_context`
+
+이 문서는 `python3 tools/mcp_doc.py`로 서버에서 뽑아 만든다.
+
+| 도구 | 패널에서 같은 일 |
+|---|---|
+| `joho_context` | (전체 상태 보기) |
+| `joho_standard_read` / `joho_standard_update` | 레이어 탭 → 분류 편집… |
+| `joho_layers_read` / `joho_layers_update` | 레이어 탭: 연결·해제, 메모 |
+| `joho_section_list` / `_create` / `_update` / `_delete` | 도면 탭: 단면 목록, 새 단면(JohoSection), 이름·축척·깊이·반대편·뒤집기, 삭제 |
+| `joho_section_preview` | 도면 탭: 3D 미리보기 |
+| `joho_drawing_update` | 도면 탭: 도면 만들기, 모든 도면 갱신 |
+| `joho_sheet_update` | 도면 탭: 표제란 |
+| `joho_settings_update` | 출력 탭: 선두께 프리셋 / 도면 탭: 자동 갱신, 덧그린 것 보이기 / 레이어 탭: 미분류 레이어 |
+| `joho_export` | 출력 탭: 내보내기 |
+| `joho_drawing_image` | (도면을 그림으로 보기) |
+"""
+
+
+def main():
+    tools = rpc("tools/list")["result"]["tools"]
+    lines = [HEAD % URL]
+    for tool in tools:
+        lines.append("\n## `%s`\n" % tool["name"])
+        lines.append(tool.get("description", "").strip() + "\n")
+        schema = tool.get("inputSchema", {})
+        props = schema.get("properties", {})
+        required = set(schema.get("required", []))
+        if props:
+            lines.append("| 인자 | 형 | 필수 | 설명 |\n|---|---|---|---|")
+            for name, prop in props.items():
+                kind = prop.get("type", "")
+                if kind == "array":
+                    kind = "array of " + prop.get("items", {}).get("type", "")
+                if "enum" in prop:
+                    kind += " (" + ", ".join(map(str, prop["enum"])) + ")"
+                text = prop.get("description", "").replace("|", "\\|").replace("\n", " ")
+                lines.append("| `%s` | %s | %s | %s |" % (name, kind, "예" if name in required else "", text))
+    path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "MCP.md")
+    with open(path, "w", encoding="utf-8") as out:
+        out.write("\n".join(lines) + "\n")
+    print("%s: 도구 %d개" % (path, len(tools)))
+
+
+if __name__ == "__main__":
+    main()
