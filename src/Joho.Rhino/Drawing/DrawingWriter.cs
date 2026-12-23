@@ -1,0 +1,304 @@
+using Joho.Data;
+using Rhino;
+using Rhino.DocObjects;
+using Rhino.Geometry;
+
+namespace Joho.Drawing;
+
+/// <summary>도면 한 장이 모델 공간에서 차지하는 자리.</summary>
+/// <param name="Origin">도곽 왼쪽 아래(모델 좌표).</param>
+/// <param name="Scale">축척의 분모.</param>
+public readonly record struct SheetPlace(Point3d Origin, int Scale, PaperDef Paper)
+{
+    public double Width => Paper.Width * Scale;
+    public double Height => Paper.Height * Scale;
+    public BoundingBox Bounds => new(Origin, Origin + new Vector3d(Width, Height, 0));
+    /// <summary>종이 위 mm → 모델 좌표.</summary>
+    public Point3d At(double x, double y) => Origin + new Vector3d(x * Scale, y * Scale, 0);
+    public Point3d AreaCenter => At((Paper.DrawingArea[0] + Paper.DrawingArea[2]) / 2, (Paper.DrawingArea[1] + Paper.DrawingArea[3]) / 2);
+}
+
+public sealed record WriteResult(int Lines, int Fills, Dictionary<string, int> ByLayer, bool FitsPaper, List<string> Warnings, double Seconds, int Unclassified);
+
+/// <summary>
+/// 엔진의 결과를 모델 공간에 1:1 도면으로 쓴다. 도곽은 축척배로 키워 놓는다.
+/// 만든 개체에는 'joho.gen = 단면 id' 표식이 붙고, 다시 만들 때 그 표식이 있는 것만 바뀐다.
+/// 사용자가 덧그린 것(표식 없는 것)은 건드리지 않는다.
+/// </summary>
+public static class DrawingWriter
+{
+    /// <summary>JOHO가 문서에 쓰는 중이면 true. 자동 갱신이 자기 변화를 다시 받지 않게 한다.</summary>
+    public static bool Writing { get; private set; }
+
+    private sealed class QuietScope : IDisposable
+    {
+        private readonly bool was = Writing;
+        public QuietScope() => Writing = true;
+        public void Dispose() => Writing = was;
+    }
+
+    /// <summary>이 범위 안의 문서 변화는 자동 갱신을 일으키지 않는다.</summary>
+    public static IDisposable Quiet() => new QuietScope();
+
+    public static IEnumerable<RhinoObject> Generated(RhinoDoc doc, string? sectionId = null)
+    {
+        var settings = new ObjectEnumeratorSettings
+        {
+            NormalObjects = true, LockedObjects = true, HiddenObjects = true, DeletedObjects = false, IncludeLights = false, IncludeGrips = false,
+        };
+        foreach (var obj in doc.Objects.GetObjectList(settings))
+        {
+            var id = obj.Attributes.GetUserString(JohoKeys.Generated);
+            if (string.IsNullOrEmpty(id)) continue;
+            if (sectionId is null || id == sectionId) yield return obj;
+        }
+    }
+
+    public static int DeleteGenerated(RhinoDoc doc, string sectionId)
+    {
+        // 만든 것은 언제든 다시 만들 수 있으므로 실행 취소 기록에 남기지 않고 완전히 지운다.
+        var recording = doc.UndoRecordingEnabled;
+        doc.UndoRecordingEnabled = false;
+        using var quiet = Quiet();
+        try
+        {
+            var objects = Generated(doc, sectionId).ToList();
+            foreach (var obj in objects)
+            {
+                var serial = obj.RuntimeSerialNumber;
+                if (doc.Objects.Delete(obj, true, true)) doc.Objects.Purge(serial);
+            }
+            return objects.Count;
+        }
+        finally { doc.UndoRecordingEnabled = recording; }
+    }
+
+    /// <summary>단면이 없어진 도면(예: 단면 만들기를 실행 취소한 경우)을 지운다.</summary>
+    public static int DeleteOrphans(RhinoDoc doc)
+    {
+        var alive = SectionStore.All(doc).Select(f => f.Data.Id).ToHashSet();
+        var orphans = Generated(doc).Select(o => o.Attributes.GetUserString(JohoKeys.Generated)).Where(id => !alive.Contains(id)).Distinct().ToList();
+        var count = 0;
+        foreach (var id in orphans) count += DeleteGenerated(doc, id);
+        return count;
+    }
+
+    /// <summary>이 단면의 도면이 놓이는 자리. 아직 없으면 새 자리를 잡는다.</summary>
+    public static SheetPlace Place(RhinoDoc doc, SectionFrame frame, bool allocate)
+    {
+        var paper = JohoDoc.GetStandard(doc).DefaultPaper;
+        if (frame.Data.Origin is { Length: 2 } origin)
+        {
+            var place = new SheetPlace(new Point3d(origin[0], origin[1], 0), frame.Data.Scale, paper);
+            // 축척을 키워서 옆 도면과 겹치게 되었으면 새 자리로 옮긴다.
+            if (!allocate || !Overlaps(doc, frame, place)) return place;
+        }
+        else if (!allocate) throw new InvalidOperationException("아직 도면을 만들지 않았습니다.");
+        return Allocate(doc, frame, paper);
+    }
+
+    private static IEnumerable<SheetPlace> OtherSheets(RhinoDoc doc, SectionFrame frame, PaperDef paper) =>
+        SectionStore.All(doc).Where(f => f.Data.Id != frame.Data.Id && f.Data.Origin is { Length: 2 })
+            .Select(f => new SheetPlace(new Point3d(f.Data.Origin![0], f.Data.Origin[1], 0), f.Data.SheetScale ?? f.Data.Scale, paper));
+
+    private static bool Overlaps(RhinoDoc doc, SectionFrame frame, SheetPlace place)
+    {
+        var a = place.Bounds;
+        foreach (var other in OtherSheets(doc, frame, place.Paper))
+        {
+            var b = other.Bounds;
+            if (a.Min.X < b.Max.X && a.Max.X > b.Min.X && a.Min.Y < b.Max.Y && a.Max.Y > b.Min.Y) return true;
+        }
+        return false;
+    }
+
+    // 다른 도면들의 오른쪽 끝, 도면이 없으면 모델의 오른쪽에 둔다.
+    private static SheetPlace Allocate(RhinoDoc doc, SectionFrame frame, PaperDef paper)
+    {
+        var others = OtherSheets(doc, frame, paper).ToList();
+        double x, y;
+        var width = paper.Width * frame.Data.Scale;
+        if (others.Count > 0)
+        {
+            x = others.Max(o => o.Bounds.Max.X) + Math.Max(width, others.Max(o => o.Width)) * 0.1;
+            y = others.Min(o => o.Origin.Y);
+        }
+        else
+        {
+            var box = Services.SectionService.ModelBounds(doc);
+            if (!box.IsValid) box = new BoundingBox(Point3d.Origin, Point3d.Origin);
+            x = box.Max.X + Math.Max(width * 0.5, 10_000);
+            y = box.Min.Y;
+        }
+        return new SheetPlace(new Point3d(Math.Ceiling(x / 1000) * 1000, Math.Floor(y / 1000) * 1000, 0), frame.Data.Scale, paper);
+    }
+
+    /// <summary>도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 도면 칸 가운데에 둔다.</summary>
+    public static Transform ToSheet(SectionFrame frame, SheetPlace place)
+    {
+        var center = place.AreaCenter;
+        return Transform.Translation(center.X - frame.Width / 2, center.Y - frame.Height / 2, 0);
+    }
+
+    public static WriteResult Write(RhinoDoc doc, SectionFrame frame, EngineOutput output)
+    {
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var std = JohoDoc.GetStandard(doc);
+        var settings = JohoDoc.GetSettings(doc);
+        var project = JohoDoc.GetProject(doc);
+        var warnings = new List<string>(output.Warnings);
+        var place = Place(doc, frame, allocate: true);
+        var paper = place.Paper;
+        var fits = PaperFit.Fits(paper, place.Scale, frame.Width, frame.Height, 0.01);
+        if (!fits)
+        {
+            var (w, h) = PaperFit.ModelSize(paper, place.Scale);
+            warnings.Add($"단면 범위({frame.Width:0}×{frame.Height:0}mm)가 A3 {PaperFit.ScaleText(place.Scale)}의 도면 칸({w:0}×{h:0}mm)보다 큽니다.");
+        }
+        var toSheet = ToSheet(frame, place);
+        var id = frame.Data.Id;
+        // 도면의 자리나 축척이 바뀌면 도면이 종이 위에서 움직인다. 덧그린 것도 같이 옮긴다.
+        SheetPlace? before = frame.Data.Origin is { Length: 2 } was
+            ? new SheetPlace(new Point3d(was[0], was[1], 0), frame.Data.SheetScale ?? frame.Data.Scale, paper)
+            : null;
+        var lines = 0;
+        var fills = 0;
+
+        // 도면은 모델에서 나온 결과다. 실행 취소 기록에 넣지 않는다(모델을 되돌리면 도면도 다시 만들어진다).
+        var wasWriting = Writing;
+        Writing = true;
+        var recording = doc.UndoRecordingEnabled;
+        doc.UndoRecordingEnabled = false;
+        var redraw = doc.Views.RedrawEnabled;
+        doc.Views.RedrawEnabled = false;
+        try
+        {
+            DeleteGenerated(doc, id);
+            if (before is { } old)
+            {
+                var shift = place.AreaCenter - old.AreaCenter;
+                if (shift.Length > 1e-6)
+                {
+                    var bounds = old.Bounds;
+                    foreach (var addition in Additions(doc).ToList())
+                    {
+                        var center = addition.Geometry.GetBoundingBox(false).Center;
+                        if (center.X < bounds.Min.X || center.X > bounds.Max.X || center.Y < bounds.Min.Y || center.Y > bounds.Max.Y) continue;
+                        doc.Objects.Transform(addition.Id, Transform.Translation(shift), true);
+                    }
+                }
+            }
+            var layerIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            int Layer(string name) => layerIndex.TryGetValue(name, out var index) ? index : layerIndex[name] = DrawingLayers.Ensure(doc, std, settings, name);
+            ObjectAttributes Attributes(string layerName)
+            {
+                var attributes = new ObjectAttributes { LayerIndex = Layer(layerName) };
+                attributes.SetUserString(JohoKeys.Generated, id);
+                // 선종류 무늬는 종이 위 mm로 정의되어 있다. 1:1 모델 공간에서는 축척배로 키운다.
+                if (std.FindLayer(layerName) is { IsContinuous: false }) attributes.LinetypePatternScale = place.Scale;
+                return attributes;
+            }
+
+            // 채움(선 아래에 깔린다)
+            foreach (var region in output.Regions)
+            {
+                var fill = DrawingRules.FillFor(region.Class);
+                if (fill is null) continue;
+                var pattern = fill.IsSolid ? doc.HatchPatterns.FindName("Solid")?.Index ?? 0 : DrawingLayers.EnsureHatchPattern(doc, fill.Pattern);
+                var loops = new List<Curve> { region.Outer.DuplicateCurve() };
+                loops.AddRange(region.Holes.Select(h => h.DuplicateCurve()));
+                foreach (var loop in loops) loop.Transform(toSheet);
+                var hatches = Hatch.Create(loops, pattern, fill.Rotation * Math.PI / 180, fill.Scale, doc.ModelAbsoluteTolerance);
+                if (hatches is null || hatches.Length == 0) { warnings.Add($"'{region.Class?.Name}' 채움을 만들지 못한 곳이 있습니다."); continue; }
+                foreach (var hatch in hatches)
+                {
+                    var attributes = Attributes(fill.Layer);
+                    attributes.DisplayOrder = -1;
+                    if (doc.Objects.AddHatch(hatch, attributes) != Guid.Empty) fills++;
+                }
+            }
+
+            // 선
+            foreach (var line in output.Lines)
+            {
+                var curve = line.Curve.DuplicateCurve();
+                curve.Transform(toSheet);
+                if (doc.Objects.AddCurve(curve, Attributes(line.Layer)) != Guid.Empty) lines++;
+            }
+
+            // 도곽과 표제란
+            var block = DrawingLayers.EnsureTitleBlock(doc, std, settings, paper);
+            var blockXform = Transform.Translation(place.Origin.X, place.Origin.Y, 0) * Transform.Scale(Point3d.Origin, place.Scale);
+            doc.Objects.AddInstanceObject(block, blockXform, Attributes("J-BORD-FORM"));
+            var values = new Dictionary<string, string>
+            {
+                ["project1"] = project.Project1, ["project2"] = project.Project2, ["project3"] = project.Project3,
+                ["title"] = frame.Data.Name, ["date"] = frame.Data.DateText(DateTime.Now), ["scale"] = PaperFit.ScaleText(place.Scale),
+                ["number"] = frame.Data.Number, ["fileNumber"] = frame.Data.FileNumber,
+            };
+            var font = Rhino.DocObjects.Font.FromQuartetProperties(paper.Font, false, false);
+            foreach (var (key, field) in paper.Fields)
+            {
+                if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
+                var text = TextEntity.Create(value, new Plane(place.At(field.X, field.Y), Vector3d.ZAxis), doc.DimStyles.Current, false, 0, 0);
+                if (font is not null) text.Font = font;
+                text.TextHeight = field.Height * place.Scale;
+                text.DimensionScale = 1.0;
+                if (Enum.TryParse<TextJustification>(field.Justify, out var justification)) text.Justification = justification;
+                doc.Objects.AddText(text, Attributes(paper.FieldLayer));
+            }
+
+            if (before is not { } kept || kept.Origin.DistanceTo(place.Origin) > 1e-6 || frame.Data.SheetScale != place.Scale)
+            {
+                SectionStore.SetData(doc, frame, d =>
+                {
+                    d.Origin = new[] { place.Origin.X, place.Origin.Y };
+                    d.SheetScale = place.Scale;
+                }, raise: false);
+            }
+        }
+        finally
+        {
+            doc.Views.RedrawEnabled = redraw;
+            doc.UndoRecordingEnabled = recording;
+            Writing = wasWriting;
+        }
+        ApplyAdditionsVisibility(doc);
+        doc.Views.Redraw();
+        JohoDoc.RaiseChanged(doc, JohoChange.Drawings);
+        return new WriteResult(lines, fills, output.CountByLayer(), fits, warnings, output.Seconds + watch.Elapsed.TotalSeconds, output.UnclassifiedObjects);
+    }
+
+    // ---- 덧그린 것: JOHO 도면 레이어에 있지만 JOHO가 만들지 않은 개체
+
+    public static IEnumerable<RhinoObject> Additions(RhinoDoc doc)
+    {
+        var layers = DrawingLayers.Existing(doc);
+        if (layers.Count == 0) yield break;
+        var settings = new ObjectEnumeratorSettings
+        {
+            NormalObjects = true, LockedObjects = true, HiddenObjects = true, DeletedObjects = false, IncludeLights = false, IncludeGrips = false,
+        };
+        foreach (var obj in doc.Objects.GetObjectList(settings))
+        {
+            if (!layers.ContainsKey(obj.Attributes.LayerIndex)) continue;
+            if (!string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated))) continue;
+            yield return obj;
+        }
+    }
+
+    /// <summary>설정대로 덧그린 것을 보이거나 숨긴다.</summary>
+    public static int ApplyAdditionsVisibility(RhinoDoc doc)
+    {
+        var show = JohoDoc.GetSettings(doc).ShowAdditions;
+        using var quiet = Quiet();
+        var count = 0;
+        foreach (var obj in Additions(doc).ToList())
+        {
+            count++;
+            if (show && obj.IsHidden) doc.Objects.Show(obj.Id, true);
+            else if (!show && !obj.IsHidden) doc.Objects.Hide(obj.Id, true);
+        }
+        return count;
+    }
+}

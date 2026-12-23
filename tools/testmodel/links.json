@@ -1,0 +1,16 @@
+{
+ "구조": "structure",
+ "벽체::조적": "masonry",
+ "벽체::건식벽": "drywall",
+ "외피::단열": "insulation",
+ "외피::마감": "finish",
+ "창호::프레임": "window-frame",
+ "창호::유리": "glass",
+ "창호::문": "door",
+ "계단": "stair",
+ "계단::난간": "railing",
+ "가구": "furniture",
+ "대지": "ground",
+ "주변": "context",
+ "참고선": "exclude"
+}

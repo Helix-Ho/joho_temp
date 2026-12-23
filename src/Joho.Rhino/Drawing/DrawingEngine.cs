@@ -1,0 +1,529 @@
+using System.Diagnostics;
+using Joho.Data;
+using Rhino;
+using Rhino.DocObjects;
+using Rhino.Geometry;
+using Rhino.Geometry.Intersect;
+
+namespace Joho.Drawing;
+
+/// <summary>엔진에 넣는 개체 하나.</summary>
+public sealed class EngineItem
+{
+    /// <summary>문서의 형상(읽기만 한다).</summary>
+    public required GeometryBase Source { get; init; }
+    /// <summary>블록 안의 개체일 때, 모델 좌표로 옮기는 변환.</summary>
+    public Transform Xform { get; init; } = Transform.Identity;
+    public bool Transformed { get; init; }
+    /// <summary>레이어에 연결된 분류. 없으면 미분류.</summary>
+    public ClassDef? Class { get; init; }
+    /// <summary>계산에 쓰는 사본(모델 좌표). Materialize 뒤에 있다.</summary>
+    public GeometryBase Geometry { get; set; } = null!;
+    public bool Solid { get; set; }
+    /// <summary>도면 좌표계에서의 경계 상자. Compute가 채운다.</summary>
+    public BoundingBox Box { get; set; }
+}
+
+public sealed class EngineInput
+{
+    public required SectionFrame Frame { get; init; }
+    public required Standard Standard { get; init; }
+    public UnclassifiedMode Mode { get; init; }
+    public double Tolerance { get; init; } = 0.01;
+    public List<EngineItem> Items { get; private set; } = new();
+    /// <summary>true면 절단면만 계산한다(미리보기용).</summary>
+    public bool CutOnly { get; init; }
+    public int SkippedObjects { get; set; }
+    public int UnclassifiedObjects { get; set; }
+    /// <summary>범위 안의 개체들이 같으면 같은 값. 도면을 다시 만들 필요가 있는지 가리는 데 쓴다.</summary>
+    public ulong Signature { get; private set; } = 14695981039346656037UL;
+    private bool materialized;
+
+    internal void Mix(ulong value)
+    {
+        unchecked
+        {
+            for (var i = 0; i < 8; i++)
+            {
+                Signature ^= (value >> (i * 8)) & 0xFF;
+                Signature *= 1099511628211UL;
+            }
+        }
+    }
+
+    /// <summary>문서의 형상을 복사해 계산에 쓸 수 있게 한다. UI 스레드에서 불러야 한다.</summary>
+    public void Materialize()
+    {
+        if (materialized) return;
+        materialized = true;
+        var kept = new List<EngineItem>(Items.Count);
+        foreach (var item in Items)
+        {
+            GeometryBase? g = item.Source switch
+            {
+                Extrusion e => e.ToBrep(),
+                SubD s => s.ToBrep(),
+                Surface s => s.ToBrep(),
+                _ => item.Source.Duplicate(),
+            };
+            if (g is null) { SkippedObjects++; continue; }
+            if (item.Transformed) g.Transform(item.Xform);
+            item.Geometry = g;
+            item.Solid = g switch { Brep b => b.IsSolid, Mesh m => m.IsClosed, _ => false };
+            kept.Add(item);
+        }
+        Items = kept;
+    }
+}
+
+/// <summary>도면 좌표(XY 평면, 원점 = 단면 사각형 왼쪽 아래)의 선 하나.</summary>
+public sealed record DrawLine(Curve Curve, string Layer, LineKind Kind);
+
+/// <summary>절단면 한 조각. 바깥 테두리와 구멍들. 도면 좌표.</summary>
+public sealed record DrawRegion(Curve Outer, IReadOnlyList<Curve> Holes, ClassDef? Class);
+
+public sealed class EngineOutput
+{
+    public List<DrawLine> Lines { get; } = new();
+    public List<DrawRegion> Regions { get; } = new();
+    public List<string> Warnings { get; } = new();
+    public int Objects { get; set; }
+    public int UnclassifiedObjects { get; set; }
+    public double Seconds { get; set; }
+
+    public Dictionary<string, int> CountByLayer() =>
+        Lines.GroupBy(l => l.Layer).OrderBy(g => g.Key, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count());
+}
+
+/// <summary>
+/// JohoSection 하나에서 2D 도면을 뽑는다.
+/// 1) 절단면: 개체와 평면의 교선 → 같은 분류끼리 합친 영역 → 절단선과 채움.
+/// 2) 보이는 선: Rhino의 은선 제거(HiddenLineDrawing)에서 보이는 선만, 윤곽 종류별로.
+/// 3) 반대편(켰을 때): 절단면 앞쪽 범위의 윤곽선.
+/// 모든 선은 단면 사각형 안쪽만 남긴다. 추정은 없고, 분류 표와 규칙대로만 레이어를 정한다.
+/// </summary>
+public static class DrawingEngine
+{
+    // ---- 문서에서 개체 모으기 (UI 스레드)
+
+    /// <param name="materialize">false면 형상을 복사하지 않는다(Signature만 볼 때). 계산 전에 Materialize를 부른다.</param>
+    public static EngineInput Collect(RhinoDoc doc, SectionFrame frame, bool cutOnly = false, bool materialize = true)
+    {
+        var std = JohoDoc.GetStandard(doc);
+        var settings = JohoDoc.GetSettings(doc);
+        var input = new EngineInput
+        {
+            Frame = frame, Standard = std, Mode = settings.Unclassified,
+            Tolerance = Math.Max(doc.ModelAbsoluteTolerance, 1e-4), CutOnly = cutOnly,
+        };
+        var classes = JohoDoc.ClassByLayerIndex(doc, std);
+        var johoLayers = doc.Layers.Where(l => l is { IsDeleted: false } && JohoDoc.IsJohoLayer(doc, l)).Select(l => l.Index).ToHashSet();
+        var tol = input.Tolerance;
+        var toFrame = frame.ToDrawing;
+
+        void Add(GeometryBase geometry, int layerIndex, Transform xform, bool isIdentity, ulong key)
+        {
+            if (johoLayers.Contains(layerIndex)) return;
+            var cls = classes.GetValueOrDefault(layerIndex);
+            if (cls is { Exclude: true }) return;
+            // 느슨한 상자(모델 좌표 상자의 여덟 모서리)로 먼저 거른다. 빠르고, 걸러지지 않아야 할 것은 걸러지지 않는다.
+            var world = geometry.GetBoundingBox(false);
+            if (!world.IsValid) return;
+            var box = new BoundingBox(world.GetCorners(), isIdentity ? toFrame : toFrame * xform);
+            if (!frame.Touches(box, tol)) return;
+            if (geometry is not (Extrusion or SubD or Surface or Brep or Mesh or Curve)) { input.SkippedObjects++; return; }
+            if (cls is null)
+            {
+                input.UnclassifiedObjects++;
+                if (input.Mode == UnclassifiedMode.Exclude) return;
+            }
+            // 절단면만 볼 때는 평면과 만나는 것만 있으면 된다.
+            if (cutOnly && (box.Min.Z > tol || box.Max.Z < -tol)) return;
+            input.Mix(key);
+            input.Mix((ulong)(cls?.Id.GetHashCode() ?? 0));
+            input.Items.Add(new EngineItem { Source = geometry, Xform = xform, Transformed = !isIdentity, Class = cls });
+        }
+
+        void AddObject(RhinoObject obj, Transform xform, bool isIdentity, int depth, ulong key)
+        {
+            key = unchecked(key * 1000003UL + obj.RuntimeSerialNumber);
+            if (obj is InstanceObject instance)
+            {
+                if (depth > 8) return;
+                var definition = instance.InstanceDefinition;
+                if (definition is null) return;
+                var total = isIdentity ? instance.InstanceXform : xform * instance.InstanceXform;
+                foreach (var member in definition.GetObjects())
+                {
+                    // 블록 안의 개체는 각자의 레이어에 연결된 분류를 따른다.
+                    var layer = doc.Layers[member.Attributes.LayerIndex];
+                    if (layer is null || layer.IsDeleted || !layer.IsVisible) continue;
+                    AddObject(member, total, false, depth + 1, key);
+                }
+                return;
+            }
+            Add(obj.Geometry, obj.Attributes.LayerIndex, xform, isIdentity, key);
+        }
+
+        var enumerate = new ObjectEnumeratorSettings
+        {
+            NormalObjects = true, LockedObjects = true, HiddenObjects = false, DeletedObjects = false,
+            IncludeLights = false, IncludeGrips = false, VisibleFilter = true, ActiveObjects = true, ReferenceObjects = true,
+        };
+        foreach (var obj in doc.Objects.GetObjectList(enumerate))
+        {
+            if (obj.ObjectType is ObjectType.ClipPlane or ObjectType.Annotation or ObjectType.Hatch or ObjectType.Point
+                or ObjectType.PointSet or ObjectType.TextDot or ObjectType.Detail or ObjectType.Light or ObjectType.Grip) continue;
+            if (johoLayers.Contains(obj.Attributes.LayerIndex)) continue;
+            // 레이아웃(종이 공간)에 그린 것은 모델이 아니다.
+            if (obj.Attributes.Space != ActiveSpace.ModelSpace) continue;
+            AddObject(obj, Transform.Identity, true, 0, 0);
+        }
+        if (materialize) input.Materialize();
+        return input;
+    }
+
+    // ---- 계산 (Rhino 문서를 건드리지 않는다)
+
+    public static EngineOutput Compute(EngineInput input)
+    {
+        var watch = Stopwatch.StartNew();
+        var output = new EngineOutput { Objects = input.Items.Count, UnclassifiedObjects = input.UnclassifiedObjects };
+        var frame = input.Frame;
+        var rect = new Rectangle3d(Plane.WorldXY, new Interval(0, frame.Width), new Interval(0, frame.Height)).ToNurbsCurve();
+        input.Materialize();
+        foreach (var item in input.Items) item.Box = item.Geometry.GetBoundingBox(frame.Plane);
+        ComputeCut(input, output, rect);
+        if (!input.CutOnly)
+        {
+            // 배경(지형, 주변 건물)만 잘린 도면은 입면으로 본다. 그 밖의 것이 잘렸으면 가장 굵은 선은 절단선이다.
+            var hasCut = output.Regions.Any(r => r.Class is not { Backdrop: true });
+            var mask = new RegionMask(output.Regions, input.Tolerance);
+            ComputeSeen(input, output, rect, hasCut, mask);
+            if (frame.Opposite) ComputeOpposite(input, output, rect, mask);
+        }
+        if (input.SkippedObjects > 0) output.Warnings.Add($"도면화할 수 없는 종류의 개체 {input.SkippedObjects}개를 건너뛰었습니다.");
+        output.Seconds = watch.Elapsed.TotalSeconds;
+        return output;
+    }
+
+    // 분류가 없으면 빈 글을 열쇠로 쓴다.
+    private static string Key(ClassDef? cls) => cls?.Id ?? "";
+
+    private static void ComputeCut(EngineInput input, EngineOutput output, Curve rect)
+    {
+        var frame = input.Frame;
+        var tol = input.Tolerance;
+        var toDrawing = frame.ToDrawing;
+        var flatten = Transform.PlanarProjection(Plane.WorldXY);
+        var regions = new Dictionary<string, List<Brep>>();
+        var classes = new Dictionary<string, ClassDef?>();
+        var failed = 0;
+
+        foreach (var item in input.Items)
+        {
+            var box = item.Box;
+            if (box.Min.Z > tol || box.Max.Z < -tol) continue;
+            Curve[]? cuts = null;
+            switch (item.Geometry)
+            {
+                case Brep brep:
+                    if (!Intersection.BrepPlane(brep, frame.Plane, tol, out cuts, out _)) cuts = null;
+                    break;
+                case Mesh mesh:
+                    cuts = Intersection.MeshPlane(mesh, frame.Plane)?.Select(p => (Curve)p.ToPolylineCurve()).ToArray();
+                    break;
+            }
+            if (cuts is null || cuts.Length == 0) continue;
+            var joined = Curve.JoinCurves(cuts, tol * 2);
+            var closed = new List<Curve>();
+            var layer = DrawingRules.LayerFor(input.Standard, item.Class, LineKind.Cut, input.Mode);
+            foreach (var curve in joined)
+            {
+                curve.Transform(toDrawing);
+                curve.Transform(flatten);
+                if (item.Solid && curve.IsClosed) closed.Add(curve);
+                else if (layer is not null) AddClipped(output, curve, rect, frame, tol, layer, LineKind.Cut);
+            }
+            if (closed.Count == 0) continue;
+            var planar = Brep.CreatePlanarBreps(closed, tol);
+            if (planar is null || planar.Length == 0)
+            {
+                // 영역을 만들지 못하면 선만 그린다.
+                failed++;
+                if (layer is not null) foreach (var curve in closed) AddClipped(output, curve, rect, frame, tol, layer, LineKind.Cut);
+                continue;
+            }
+            var key = Key(item.Class);
+            classes[key] = item.Class;
+            if (!regions.TryGetValue(key, out var list)) regions[key] = list = new List<Brep>();
+            list.AddRange(planar);
+        }
+        if (failed > 0) output.Warnings.Add($"절단면 영역을 만들지 못한 개체 {failed}개는 선만 그렸습니다.");
+
+        var rectBrep = Brep.CreatePlanarBreps(rect, tol)?.FirstOrDefault();
+        foreach (var (key, list) in regions)
+        {
+            var cls = classes[key];
+            var layer = DrawingRules.LayerFor(input.Standard, cls, LineKind.Cut, input.Mode);
+            // 맞닿은 개체(같은 분류)는 하나로 합쳐 사이의 선을 없앤다.
+            var merged = list;
+            if (list.Count > 1)
+            {
+                Brep[]? union = null;
+                try { union = Brep.CreatePlanarUnion(list, Plane.WorldXY, tol); }
+                catch (Exception) { union = null; }
+                if (union is { Length: > 0 }) merged = union.ToList();
+                else output.Warnings.Add($"'{cls?.Name ?? "미분류"}' 절단면을 합치지 못해 개체별로 그렸습니다.");
+            }
+            foreach (var region in merged)
+            {
+                foreach (var face in region.Faces)
+                {
+                    var outer = face.OuterLoop?.To3dCurve();
+                    if (outer is null) continue;
+                    var holes = face.Loops.Where(l => l.LoopType == BrepLoopType.Inner).Select(l => l.To3dCurve()).Where(c => c is not null).ToList();
+                    if (layer is not null)
+                    {
+                        AddClipped(output, outer, rect, frame, tol, layer, LineKind.Cut);
+                        foreach (var hole in holes) AddClipped(output, hole, rect, frame, tol, layer, LineKind.Cut);
+                    }
+                }
+                // 채움·미리보기용 영역은 사각형으로 잘라 둔다.
+                foreach (var clipped in ClipRegion(region, rectBrep, frame, tol))
+                {
+                    foreach (var face in clipped.Faces)
+                    {
+                        var outer = face.OuterLoop?.To3dCurve();
+                        if (outer is null) continue;
+                        var holes = face.Loops.Where(l => l.LoopType == BrepLoopType.Inner).Select(l => l.To3dCurve()).Where(c => c is not null).ToList();
+                        output.Regions.Add(new DrawRegion(outer, holes, cls));
+                    }
+                }
+            }
+        }
+    }
+
+    private static IEnumerable<Brep> ClipRegion(Brep region, Brep? rectBrep, SectionFrame frame, double tol)
+    {
+        var box = region.GetBoundingBox(true);
+        if (box.Max.X < -tol || box.Min.X > frame.Width + tol || box.Max.Y < -tol || box.Min.Y > frame.Height + tol) yield break;
+        var inside = box.Min.X >= -tol && box.Max.X <= frame.Width + tol && box.Min.Y >= -tol && box.Max.Y <= frame.Height + tol;
+        if (inside || rectBrep is null) { yield return region; yield break; }
+        Brep[]? clipped = null;
+        try { clipped = Brep.CreatePlanarIntersection(region, rectBrep, Plane.WorldXY, tol); }
+        catch (Exception) { clipped = null; }
+        if (clipped is null) yield break;
+        foreach (var brep in clipped) yield return brep;
+    }
+
+    private static HiddenLineDrawingParameters Parameters(EngineInput input)
+    {
+        var frame = input.Frame;
+        // 결과는 카메라 좌표로 나온다. 카메라 축이 단면 원점을 지나고 위 방향이 단면 Y면, 결과 XY가 곧 도면 좌표다.
+        var distance = Math.Max(frame.Opposite ? frame.Data.OppositeDepth : 0, 1000) * 2 + 10_000;
+        var viewport = new ViewportInfo { IsParallelProjection = true };
+        viewport.SetCameraLocation(frame.Plane.Origin + frame.Plane.ZAxis * distance);
+        viewport.SetCameraDirection(frame.ViewDir);
+        viewport.SetCameraUp(frame.Plane.YAxis);
+        var half = Math.Max(frame.Width, frame.Height) * 4 + 10_000;
+        viewport.SetFrustum(-half, half, -half, half, 1, distance + frame.Depth + 10_000);
+        var parameters = new HiddenLineDrawingParameters
+        {
+            AbsoluteTolerance = input.Tolerance,
+            Flatten = true,
+            IncludeHiddenCurves = false,
+            IncludeTangentEdges = false,
+            IncludeTangentSeams = false,
+        };
+        parameters.SetViewport(viewport);
+        return parameters;
+    }
+
+    private static void ComputeSeen(EngineInput input, EngineOutput output, Curve rect, bool hasCut, RegionMask mask)
+    {
+        var frame = input.Frame;
+        var tol = input.Tolerance;
+        var parameters = Parameters(input);
+        // 은선 제거의 클리핑 평면은 법선 반대쪽을 남긴다. 절단면 뒤(보는 방향 쪽)만 남긴다.
+        parameters.AddClippingPlane(frame.Plane);
+        if (frame.Depth < SectionFrame.UnlimitedDepth)
+            parameters.AddClippingPlane(new Plane(frame.Plane.Origin + frame.ViewDir * frame.Depth, -frame.Plane.XAxis, frame.Plane.YAxis));
+        var count = 0;
+        for (var i = 0; i < input.Items.Count; i++)
+        {
+            var box = input.Items[i].Box;
+            if (box.Min.Z > tol || box.Max.Z < -frame.Depth - tol) continue;
+            if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;
+        }
+        if (count == 0) return;
+        var drawing = HiddenLineDrawing.Compute(parameters, true);
+        if (drawing is null) { output.Warnings.Add("보이는 선을 계산하지 못했습니다."); return; }
+        foreach (var segment in drawing.Segments)
+        {
+            if (segment.SegmentVisibility != HiddenLineDrawingSegment.Visibility.Visible) continue;
+            var parent = segment.ParentCurve;
+            if (parent is null || parent.SilhouetteType == SilhouetteType.SectionCut) continue;
+            if (parent.SourceObject?.Tag is not int index) continue;
+            var kind = segment.IsSceneSilhouette ? LineKind.SceneOutline : IsOutline(parent.SilhouetteType) ? LineKind.ObjectOutline : LineKind.InnerEdge;
+            // 잘린 것이 있는 도면에서는 전체 윤곽을 개체 윤곽으로 낮춘다.
+            if (hasCut && kind == LineKind.SceneOutline) kind = LineKind.ObjectOutline;
+            var layer = DrawingRules.LayerFor(input.Standard, input.Items[index].Class, kind, input.Mode);
+            if (layer is null) continue;
+            var curve = segment.CurveGeometry?.DuplicateCurve();
+            if (curve is null) continue;
+            AddClipped(output, curve, rect, frame, tol, layer, kind, mask);
+        }
+    }
+
+    private static void ComputeOpposite(EngineInput input, EngineOutput output, Curve rect, RegionMask mask)
+    {
+        var frame = input.Frame;
+        var tol = input.Tolerance;
+        var depth = frame.Data.OppositeDepth;
+        var parameters = Parameters(input);
+        // 절단면 앞쪽(보는 사람 쪽)으로 depth까지만 남긴다. 먼 쪽 평면이 0번, 절단면이 1번이다.
+        const int farPlane = 0;
+        parameters.AddClippingPlane(new Plane(frame.Plane.Origin + frame.Plane.ZAxis * depth, frame.Plane.XAxis, frame.Plane.YAxis));
+        parameters.AddClippingPlane(new Plane(frame.Plane.Origin, -frame.Plane.XAxis, frame.Plane.YAxis));
+        var count = 0;
+        for (var i = 0; i < input.Items.Count; i++)
+        {
+            var box = input.Items[i].Box;
+            if (box.Max.Z < -tol || box.Min.Z > depth + tol) continue;
+            if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;
+        }
+        if (count == 0) return;
+        var drawing = HiddenLineDrawing.Compute(parameters, true);
+        if (drawing is null) { output.Warnings.Add("반대편 선을 계산하지 못했습니다."); return; }
+        foreach (var segment in drawing.Segments)
+        {
+            if (segment.SegmentVisibility != HiddenLineDrawingSegment.Visibility.Visible) continue;
+            var parent = segment.ParentCurve;
+            if (parent is null) continue;
+            if (parent.SilhouetteType == SilhouetteType.SectionCut)
+            {
+                // 절단면에서 잘린 선은 이미 절단선으로 그렸다. 반대편 범위의 끝에서 잘린 꼴은 윤곽으로 그린다
+                // (범위가 개체 중간에서 끝나도 그 개체의 테두리가 빠지지 않게).
+                if (parent.ClippingPlaneIndex != farPlane) continue;
+            }
+            // 반대편은 윤곽만 그린다(안쪽 모서리까지 그리면 도면이 어지럽다).
+            else if (!segment.IsSceneSilhouette && !IsOutline(parent.SilhouetteType)) continue;
+            if (parent.SourceObject?.Tag is not int index) continue;
+            var layer = DrawingRules.LayerFor(input.Standard, input.Items[index].Class, LineKind.Opposite, input.Mode);
+            if (layer is null) continue;
+            var curve = segment.CurveGeometry?.DuplicateCurve();
+            if (curve is null) continue;
+            AddClipped(output, curve, rect, frame, tol, layer, LineKind.Opposite, mask);
+        }
+    }
+
+    /// <summary>개체의 윤곽을 이루는 선인가(안쪽 모서리가 아닌가).</summary>
+    private static bool IsOutline(SilhouetteType type) => type is SilhouetteType.Projecting or SilhouetteType.TangentProjects
+        or SilhouetteType.Tangent or SilhouetteType.Crease or SilhouetteType.Boundary;
+
+    // ---- 사각형으로 자르기
+
+    private static void AddClipped(EngineOutput output, Curve curve, Curve rect, SectionFrame frame, double tol, string layer, LineKind kind, RegionMask? mask = null)
+    {
+        foreach (var inRect in ClipToRect(curve, rect, frame.Width, frame.Height, tol))
+        {
+            foreach (var piece in mask is null ? new[] { inRect } : mask.Outside(inRect))
+            {
+                if (piece.GetLength() < tol * 2) continue;
+                output.Lines.Add(new DrawLine(piece, layer, kind));
+            }
+        }
+    }
+
+    /// <summary>곡선에서 사각형 [0,w]×[0,h] 안쪽 부분만 남긴다. 곡선은 XY 평면에 있어야 한다.</summary>
+    public static IEnumerable<Curve> ClipToRect(Curve curve, Curve rect, double width, double height, double tol)
+    {
+        var box = curve.GetBoundingBox(true);
+        if (!box.IsValid) yield break;
+        if (box.Max.X < -tol || box.Min.X > width + tol || box.Max.Y < -tol || box.Min.Y > height + tol) yield break;
+        if (box.Min.X >= -tol && box.Max.X <= width + tol && box.Min.Y >= -tol && box.Max.Y <= height + tol)
+        {
+            yield return curve;
+            yield break;
+        }
+        var events = Intersection.CurveCurve(curve, rect, tol, tol);
+        var parameters = new List<double>();
+        if (events is not null)
+        {
+            foreach (var e in events)
+            {
+                parameters.Add(e.ParameterA);
+                if (e.IsOverlap) parameters.Add(e.OverlapA.T1);
+            }
+        }
+        var pieces = parameters.Count == 0 ? new[] { curve } : curve.Split(parameters);
+        if (pieces is null || pieces.Length == 0) pieces = new[] { curve };
+        foreach (var piece in pieces)
+        {
+            var mid = piece.PointAtNormalizedLength(0.5);
+            if (mid.X >= -tol && mid.X <= width + tol && mid.Y >= -tol && mid.Y <= height + tol) yield return piece;
+        }
+    }
+}
+
+/// <summary>
+/// 절단면은 불투명하다. 절단면 영역 안(과 그 테두리 위)에 놓이는 보이는 선·반대편 선을 지운다.
+/// 겹쳐 모델링된 개체가 절단면 너머로 비쳐 보이거나, 절단선 밑에 가는 선이 겹쳐 그려지는 것을 막는다.
+/// </summary>
+internal sealed class RegionMask
+{
+    private readonly List<(Curve Outer, IReadOnlyList<Curve> Holes, BoundingBox Box)> regions = new();
+    private readonly double tol;
+
+    public RegionMask(IEnumerable<DrawRegion> source, double tolerance)
+    {
+        tol = tolerance;
+        foreach (var region in source) regions.Add((region.Outer, region.Holes, region.Outer.GetBoundingBox(true)));
+    }
+
+    public IEnumerable<Curve> Outside(Curve curve)
+    {
+        if (regions.Count == 0) return new[] { curve };
+        var pieces = new List<Curve> { curve };
+        var box = curve.GetBoundingBox(true);
+        foreach (var region in regions)
+        {
+            if (box.Max.X < region.Box.Min.X - tol || box.Min.X > region.Box.Max.X + tol ||
+                box.Max.Y < region.Box.Min.Y - tol || box.Min.Y > region.Box.Max.Y + tol) continue;
+            var next = new List<Curve>();
+            foreach (var piece in pieces)
+            {
+                var parameters = new List<double>();
+                Cut(piece, region.Outer, parameters);
+                foreach (var hole in region.Holes) Cut(piece, hole, parameters);
+                var parts = parameters.Count == 0 ? null : piece.Split(parameters);
+                if (parts is null || parts.Length == 0) parts = new[] { piece };
+                foreach (var part in parts)
+                    if (!Covers(region, part.PointAtNormalizedLength(0.5))) next.Add(part);
+            }
+            pieces = next;
+            if (pieces.Count == 0) break;
+        }
+        return pieces;
+    }
+
+    private void Cut(Curve curve, Curve boundary, List<double> parameters)
+    {
+        var events = Intersection.CurveCurve(curve, boundary, tol, tol);
+        if (events is null) return;
+        foreach (var e in events)
+        {
+            parameters.Add(e.ParameterA);
+            if (e.IsOverlap) parameters.Add(e.OverlapA.T1);
+        }
+    }
+
+    private bool Covers((Curve Outer, IReadOnlyList<Curve> Holes, BoundingBox Box) region, Point3d point)
+    {
+        if (region.Outer.Contains(point, Plane.WorldXY, tol) == PointContainment.Outside) return false;
+        foreach (var hole in region.Holes)
+            if (hole.Contains(point, Plane.WorldXY, tol) == PointContainment.Inside) return false;
+        return true;
+    }
+}

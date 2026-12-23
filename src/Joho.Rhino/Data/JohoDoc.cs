@@ -1,0 +1,177 @@
+using Rhino;
+using Rhino.DocObjects;
+
+namespace Joho.Data;
+
+/// <summary>
+/// 3dm 안의 JOHO 데이터를 읽고 쓴다. 저장 위치는 문서 사용자 텍스트와 레이어 사용자 문자열뿐이다.
+/// 모델 개체에는 아무것도 쓰지 않는다.
+/// </summary>
+public static class JohoDoc
+{
+    /// <summary>JOHO 데이터가 바뀌었을 때(패널과 미리보기가 다시 그린다).</summary>
+    public static event Action<RhinoDoc, JohoChange>? Changed;
+
+    public static void RaiseChanged(RhinoDoc doc, JohoChange change) => Changed?.Invoke(doc, change);
+
+    // ---- 문서 사용자 텍스트
+
+    private static string? Read(RhinoDoc doc, string entry)
+    {
+        var value = doc.Strings.GetValue(JohoKeys.DocSection, entry);
+        return string.IsNullOrEmpty(value) ? null : value;
+    }
+
+    private static void Write(RhinoDoc doc, string entry, string? value)
+    {
+        if (string.IsNullOrEmpty(value)) doc.Strings.Delete(JohoKeys.DocSection, entry);
+        else doc.Strings.SetString(JohoKeys.DocSection, entry, value);
+        doc.Strings.SetString(JohoKeys.DocSection, JohoKeys.Schema, JohoInfo.SchemaVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        doc.Modified = true;
+    }
+
+    // ---- 표준
+
+    private static readonly Lazy<Standard> BuiltIn = new(Standard.LoadBuiltIn);
+    private static readonly Dictionary<uint, (string Json, Standard Standard)> StandardCache = new();
+
+    /// <summary>이 파일에 적용되는 표준. 파일에 고친 사본이 있으면 그것, 없으면 내장 표준.</summary>
+    public static Standard GetStandard(RhinoDoc doc)
+    {
+        var json = Read(doc, JohoKeys.Standard);
+        if (json is null) return BuiltIn.Value;
+        lock (StandardCache)
+        {
+            if (StandardCache.TryGetValue(doc.RuntimeSerialNumber, out var cached) && cached.Json == json) return cached.Standard;
+            Standard std;
+            try { std = Standard.Parse(json); }
+            catch (System.Text.Json.JsonException) { return BuiltIn.Value; }
+            StandardCache[doc.RuntimeSerialNumber] = (json, std);
+            return std;
+        }
+    }
+
+    public static bool HasCustomStandard(RhinoDoc doc) => Read(doc, JohoKeys.Standard) is not null;
+
+    /// <summary>고친 표준을 이 파일에 저장한다. null이면 내장 표준으로 되돌린다.</summary>
+    public static void SetStandard(RhinoDoc doc, Standard? standard)
+    {
+        if (standard is not null)
+        {
+            var problems = standard.Validate();
+            if (problems.Count > 0) throw new InvalidOperationException("표준이 맞지 않습니다: " + string.Join("; ", problems.Take(5)));
+        }
+        Write(doc, JohoKeys.Standard, standard?.ToJson());
+        RaiseChanged(doc, JohoChange.Standard);
+    }
+
+    // ---- 설정, 프로젝트
+
+    public static JohoSettings GetSettings(RhinoDoc doc) => JohoSettings.Parse(Read(doc, JohoKeys.Settings));
+
+    public static void SetSettings(RhinoDoc doc, JohoSettings settings)
+    {
+        Write(doc, JohoKeys.Settings, settings.ToJson());
+        RaiseChanged(doc, JohoChange.Settings);
+    }
+
+    public static ProjectInfo GetProject(RhinoDoc doc) => ProjectInfo.Parse(Read(doc, JohoKeys.Project));
+
+    public static void SetProject(RhinoDoc doc, ProjectInfo project)
+    {
+        Write(doc, JohoKeys.Project, project.ToJson());
+        RaiseChanged(doc, JohoChange.Project);
+    }
+
+    // ---- 레이어
+
+    /// <summary>JOHO가 만든 레이어(JOHO 아래)인가.</summary>
+    public static bool IsJohoLayer(RhinoDoc doc, Layer layer)
+    {
+        var current = layer;
+        for (var depth = 0; depth < 64; depth++)
+        {
+            if (current.ParentLayerId == Guid.Empty) return current.Name == JohoKeys.RootLayer;
+            var parent = doc.Layers.FindId(current.ParentLayerId);
+            if (parent is null) return false;
+            current = parent;
+        }
+        return false;
+    }
+
+    /// <summary>사용자의 모델 레이어(JOHO 레이어와 지워진 레이어 제외)를 레이어 창 순서대로.</summary>
+    public static IEnumerable<Layer> ModelLayers(RhinoDoc doc)
+    {
+        var layers = doc.Layers.Where(l => l is { IsDeleted: false } && !l.IsReference).ToList();
+        var children = layers.ToLookup(l => l.ParentLayerId);
+        var result = new List<Layer>();
+        void Walk(Guid parent)
+        {
+            foreach (var layer in children[parent].OrderBy(l => l.SortIndex).ThenBy(l => l.Index))
+            {
+                if (parent == Guid.Empty && layer.Name == JohoKeys.RootLayer) continue;
+                result.Add(layer);
+                Walk(layer.Id);
+            }
+        }
+        Walk(Guid.Empty);
+        return result;
+    }
+
+    public static string? OwnClass(Layer layer)
+    {
+        var id = layer.GetUserString(JohoKeys.LayerClass);
+        return string.IsNullOrWhiteSpace(id) ? null : id.Trim();
+    }
+
+    public static string Note(Layer layer) => layer.GetUserString(JohoKeys.LayerNote) ?? "";
+
+    /// <summary>레이어에 적용되는 분류(없으면 가장 가까운 상위 레이어의 분류).</summary>
+    public static LayerLink Link(RhinoDoc doc, Layer layer) =>
+        ClassLinks.Resolve(layer.Id,
+            id => doc.Layers.FindId(id) is { } l ? OwnClass(l) : null,
+            id => doc.Layers.FindId(id)?.ParentLayerId ?? Guid.Empty);
+
+    /// <summary>레이어 → 분류 표를 한 번에 만든다(도면 추출용). 키는 레이어 색인.</summary>
+    public static Dictionary<int, ClassDef?> ClassByLayerIndex(RhinoDoc doc, Standard std)
+    {
+        var map = new Dictionary<int, ClassDef?>();
+        foreach (var layer in doc.Layers)
+        {
+            if (layer is null || layer.IsDeleted) continue;
+            map[layer.Index] = std.FindClass(Link(doc, layer).ClassId);
+        }
+        return map;
+    }
+
+    /// <summary>레이어에 분류를 연결한다. classId가 null이면 연결을 지운다.</summary>
+    public static void SetClass(RhinoDoc doc, Layer layer, string? classId)
+    {
+        var table = doc.Layers[layer.Index];
+        if (string.IsNullOrWhiteSpace(classId)) table.DeleteUserString(JohoKeys.LayerClass);
+        else table.SetUserString(JohoKeys.LayerClass, classId.Trim());
+        doc.Modified = true;
+    }
+
+    public static void SetNote(RhinoDoc doc, Layer layer, string? note)
+    {
+        var table = doc.Layers[layer.Index];
+        if (string.IsNullOrWhiteSpace(note)) table.DeleteUserString(JohoKeys.LayerNote);
+        else table.SetUserString(JohoKeys.LayerNote, note.Trim());
+        doc.Modified = true;
+    }
+}
+
+[Flags]
+public enum JohoChange
+{
+    None = 0,
+    Standard = 1,
+    Settings = 2,
+    Project = 4,
+    Links = 8,
+    Sections = 16,
+    Drawings = 32,
+    /// <summary>미리보기를 켜거나 껐다. 도면을 다시 만들 일은 아니다.</summary>
+    Preview = 64,
+}

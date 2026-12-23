@@ -153,6 +153,11 @@ public sealed class ClassDef
     public string? Seen { get; set; }
     /// <summary>true면 이 분류의 개체는 도면에 그리지 않는다.</summary>
     public bool Exclude { get; set; }
+    /// <summary>
+    /// true면 배경(지형, 주변 건물)이다. 배경만 잘린 도면은 입면으로 보아 전체 윤곽을 가장 굵게 그리고,
+    /// 배경이 아닌 것이 잘린 도면에서는 전체 윤곽을 개체 윤곽으로 낮춘다.
+    /// </summary>
+    public bool Backdrop { get; set; }
 }
 
 public sealed class FillDef

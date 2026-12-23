@@ -23,6 +23,11 @@ public sealed class JohoPlugin : PlugIn
     protected override LoadReturnCode OnLoad(ref string errorMessage)
     {
         Panels.RegisterPanel(this, typeof(UI.JohoPanel), JohoInfo.Name, null, PanelType.PerDoc);
+        Mcp.CoreTools.Register();
+        Mcp.SectionTools.Register();
+        Drawing.AutoUpdater.Start();
+        Drawing.PreviewConduit.Instance.Start();
+        Mcp.McpHost.Restore();
         return LoadReturnCode.Success;
     }
 }

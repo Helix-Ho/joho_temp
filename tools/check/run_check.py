@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Rhino 안에서 도는 JOHO를 MCP로 검사한다.
+
+준비: Rhino 8에 Joho.rhp를 올리고, tools/testmodel/make_testmodel.py로 시험 모델을 만들고,
+JOHO 패널 → 출력 → 'MCP 서버 켜기'.
+
+    python3 tools/check/run_check.py            전체
+    python3 tools/check/run_check.py --keep     이미 만든 단면을 지우지 않고 이어서
+"""
+import json
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+from mcp_call import call  # noqa: E402
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+failures = []
+
+
+def check(name, ok, detail=""):
+    print(("  ok    " if ok else "  FAIL  ") + name + (("  — " + str(detail)) if detail and not ok else ""))
+    if not ok:
+        failures.append(name)
+
+
+def must(tool, args=None):
+    value, failed = call(tool, args or {})
+    if failed:
+        raise SystemExit("%s failed: %s" % (tool, value))
+    return value
+
+
+SECTIONS = [
+    {"kind": "horizontal", "name": "1층 평면도", "corner_a": [-3000, -3000], "corner_b": [15000, 11000], "cut_z": 1200},
+    {"kind": "horizontal", "name": "2층 평면도", "corner_a": [-3000, -3000], "corner_b": [15000, 11000], "cut_z": 4500,
+     "depth": 1300, "opposite": True, "opposite_depth": 2500},
+    {"kind": "vertical", "name": "A-A 단면도", "from": [-3000, 5800], "to": [15000, 5800], "bottom_z": -2000, "top_z": 8500, "depth": 3000},
+    {"kind": "vertical", "name": "남측 입면도", "from": [-7000, -4000], "to": [26000, -4000], "bottom_z": -2000, "top_z": 11000},
+    {"kind": "vertical", "name": "대각 단면도", "from": [-2000, 500], "to": [13200, 8100], "bottom_z": -2000, "top_z": 8500,
+     "depth": 4000, "opposite": True, "opposite_depth": 2000},
+]
+
+
+def main():
+    keep = "--keep" in sys.argv
+    print("문서")
+    context = must("joho_context")
+    doc = next(d for d in context["documents"] if d["active"])
+    check("단위가 mm", doc["units"] == "Millimeters", doc["units"])
+
+    print("레이어 연결")
+    links = json.load(open(os.path.join(ROOT, "tools", "testmodel", "links.json"), encoding="utf-8"))
+    must("joho_layers_update", {"links": [{"layer": k, "class": v} for k, v in links.items()]})
+    layers = must("joho_layers_read")
+    by_path = {l["layer"]: l for l in layers["layers"]}
+    check("연결한 레이어 수", layers["summary"]["linked"] == len(links), layers["summary"])
+    check("하위 레이어가 상속", by_path["구조::슬래브"].get("class") == "structure" and by_path["구조::슬래브"].get("inherited") is True)
+    check("블록을 둔 레이어는 미분류로 남음", by_path["창호"].get("class") is None)
+    _, failed = call("joho_layers_update", {"links": [{"layer": "구조", "class": "nope"}]})
+    check("없는 분류는 거절", failed)
+
+    print("단면")
+    if not keep:
+        for s in must("joho_section_list")["sections"]:
+            must("joho_section_delete", {"section": s["id"]})
+    existing = {s["name"]: s for s in must("joho_section_list")["sections"]}
+    for spec in SECTIONS:
+        if spec["name"] not in existing:
+            existing[spec["name"]] = must("joho_section_create", spec)
+    plan = existing["1층 평면도"]
+    check("평면: 아래를 봄", plan["view_direction"] == [0, 0, -1] and plan["orientation"] == "horizontal", plan)
+    check("평면: 크기", plan["width"] == 18000 and plan["height"] == 14000, plan)
+    check("평면: A3에 들어가는 가장 큰 축척(1/60)을 제안", plan["scale"] == 60 and plan["fits_a3"], plan)
+    sect = existing["A-A 단면도"]
+    check("수직: 선의 왼쪽(북)을 봄", sect["view_direction"] == [0, 1, 0] and sect["orientation"] == "vertical", sect)
+    elev = existing["남측 입면도"]
+    check("입면: 깊이는 모델 끝까지", elev["depth"] and elev["depth"] >= 20000, elev)
+    check("입면: 넓은 범위는 1/100을 제안", elev["scale"] == 100 and elev["fits_a3"], elev)
+
+    print("도면")
+    results = {}
+    for spec in SECTIONS:
+        results[spec["name"]] = must("joho_drawing_update", {"section": spec["name"]})["drawings"][0]
+    for name, r in results.items():
+        print("   %-10s 선 %4d  채움 %2d  %.2f초  %s" % (name, r["lines"], r["fills"], r["seconds"], r.get("warnings", "")))
+    p = results["1층 평면도"]["lines_by_layer"]
+    for layer in ("J-WALL-1", "J-WALL-2", "J-INS", "J-FIN-TYP1", "J-WIN-FRAME", "J-WIN-GLAS", "J-DOOR", "J-STAIR-MAIN", "J-FURN-ETC"):
+        check("평면에 " + layer, p.get(layer, 0) > 0, p)
+    check("평면: 제외 분류(참고선)는 없음", "J-NONE" not in p, p)
+    check("평면: 구조체 채움", results["1층 평면도"]["fills"] >= 2)
+    p2 = results["2층 평면도"]["lines_by_layer"]
+    check("2층 평면: 미분류 개체는 J-NONE", p2.get("J-NONE", 0) > 0 and results["2층 평면도"]["unclassified_objects"] > 0, p2)
+    check("2층 평면: 건식벽", p2.get("J-WALL-3", 0) > 0, p2)
+    check("2층 평면: 반대편(위쪽) 선", p2.get("J-HIDDEN-ABOV", 0) > 0, p2)
+    s = results["A-A 단면도"]["lines_by_layer"]
+    check("단면: 구조체 절단선", s.get("J-WALL-1", 0) > 0, s)
+    check("단면: 지면선", s.get("J-SECT-GL", 0) > 0, s)
+    check("단면: 전체 윤곽(OUT1)은 쓰지 않음", "J-ELEV-OUT1" not in s, s)
+    e = results["남측 입면도"]["lines_by_layer"]
+    check("입면: 전체 윤곽 OUT1", e.get("J-ELEV-OUT1", 0) > 0, e)
+    check("입면: 주변 건물은 J-ELEV-BHND", e.get("J-ELEV-BHND", 0) > 0, e)
+    check("입면: 창은 J-WIN", e.get("J-WIN", 0) > 0, e)
+    check("입면: 절단된 벽 없음", "J-WALL-1" not in e, e)
+    d = results["대각 단면도"]["lines_by_layer"]
+    check("대각: 절단선과 반대편 선", d.get("J-WALL-1", 0) > 0 and d.get("J-HIDDEN-ABOV", 0) > 0, d)
+
+    print("단면 수정")
+    updated = must("joho_section_update", {"section": "1층 평면도", "number": "A-101", "scale": 30})
+    check("축척 1/30에서는 A3를 넘음", updated["scale"] == 30 and not updated["fits_a3"], updated)
+    updated = must("joho_section_update", {"section": "1층 평면도", "scale": 100, "depth": 1500})
+    check("깊이 변경", updated["depth"] == 1500 and updated["fits_a3"], updated)
+    flipped = must("joho_section_update", {"section": "A-A 단면도", "flip": True})
+    check("뒤집으면 남쪽을 봄", flipped["view_direction"] == [0, -1, 0] and flipped["width"] == sect["width"], flipped)
+    must("joho_section_update", {"section": "A-A 단면도", "flip": True})
+
+    print()
+    print("실패 %d개" % len(failures) if failures else "모두 통과")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

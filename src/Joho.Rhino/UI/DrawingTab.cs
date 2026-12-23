@@ -1,0 +1,342 @@
+using Eto.Drawing;
+using Eto.Forms;
+using Joho.Data;
+using Joho.Drawing;
+using Rhino;
+
+namespace Joho.UI;
+
+/// <summary>도면 탭: JohoSection 목록, 미리보기, 도면 만들기, 표제란.</summary>
+internal sealed class DrawingTab : Panel
+{
+    private sealed class Row
+    {
+        public string Id { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Scale { get; init; } = "";
+        public string State { get; init; } = "";
+    }
+
+    private static readonly Dictionary<uint, string> PendingSelect = new();
+
+    /// <summary>다음에 목록을 다시 그릴 때 이 단면을 고른다(명령으로 새로 만든 직후).</summary>
+    public static void RequestSelect(uint docSerial, string sectionId) => PendingSelect[docSerial] = sectionId;
+
+    private readonly uint docSerial;
+    private readonly GridView grid = new() { ShowHeader = true, AllowMultipleSelection = false, Height = 130 };
+    private readonly Button newButton = new() { Text = "새 단면…" };
+    private readonly Button deleteButton = new() { Text = "삭제" };
+    private readonly TextBox nameBox = new();
+    private readonly ComboBox scaleBox = new();
+    private readonly NumericStepper depthBox = new() { MinValue = 1, MaxValue = 1e7, Increment = 100, DecimalPlaces = 0 };
+    private readonly CheckBox oppositeBox = new() { Text = "반대편도 그리기" };
+    private readonly NumericStepper oppositeDepthBox = new() { MinValue = 0, MaxValue = 1e7, Increment = 100, DecimalPlaces = 0 };
+    private readonly Button flipButton = new() { Text = "보는 방향 뒤집기" };
+    private readonly CheckBox previewBox = new() { Text = "3D 미리보기 (현재 뷰)" };
+    private readonly Button updateButton = new() { Text = "도면 만들기" };
+    private readonly Button zoomButton = new() { Text = "도면 보기" };
+    private readonly Label info = new() { Wrap = WrapMode.Word };
+    private readonly Label result = new() { Wrap = WrapMode.Word };
+    private readonly TextBox numberBox = new();
+    private readonly TextBox fileNumberBox = new();
+    private readonly TextBox dateBox = new() { PlaceholderText = "비우면 자동" };
+    private readonly TextBox project1Box = new();
+    private readonly TextBox project2Box = new();
+    private readonly TextBox project3Box = new();
+    private readonly CheckBox autoBox = new() { Text = "모델이 바뀌면 자동으로 갱신" };
+    private readonly CheckBox additionsBox = new() { Text = "덧그린 것 보이기" };
+    private readonly Button updateAllButton = new() { Text = "모든 도면 갱신" };
+    private readonly Control detail;
+    private bool filling;
+    private string? selectedId;
+
+    public DrawingTab(uint documentSerialNumber)
+    {
+        docSerial = documentSerialNumber;
+
+        grid.Columns.Add(new GridColumn { HeaderText = "도면", DataCell = new TextBoxCell { Binding = Binding.Property<Row, string>(r => r.Name) }, Width = 170 });
+        grid.Columns.Add(new GridColumn { HeaderText = "축척", DataCell = new TextBoxCell { Binding = Binding.Property<Row, string>(r => r.Scale) }, Width = 60 });
+        grid.Columns.Add(new GridColumn { HeaderText = "상태", DataCell = new TextBoxCell { Binding = Binding.Property<Row, string>(r => r.State) }, Width = 120 });
+        grid.SelectionChanged += (_, _) =>
+        {
+            if (filling) return;
+            selectedId = (grid.SelectedItem as Row)?.Id;
+            SelectInRhino();
+            FillDetail();
+        };
+
+        foreach (var scale in PaperFit.CommonScales) scaleBox.Items.Add(PaperFit.ScaleText(scale));
+
+        newButton.Click += (_, _) => RhinoApp.RunScript("_JohoSection", false);
+        deleteButton.Click += (_, _) => WithSelected((doc, frame) =>
+        {
+            var answer = MessageBox.Show(this, $"'{frame.Data.Name}' 단면과 그 도면을 지웁니다. 덧그린 것은 남습니다.", "JOHO", MessageBoxButtons.OKCancel, MessageBoxType.Question);
+            if (answer == DialogResult.Ok) SectionStore.Delete(doc, frame, deleteDrawing: true);
+        });
+        flipButton.Click += (_, _) => WithSelected((doc, frame) => SectionStore.Flip(doc, frame));
+        updateButton.Click += (_, _) => WithSelected((doc, frame) =>
+        {
+            DrawingService.Update(doc, frame);
+            DrawingService.ZoomToSheet(doc, SectionStore.Find(doc, frame.Data.Id));
+        });
+        zoomButton.Click += (_, _) => WithSelected((doc, frame) => DrawingService.ZoomToSheet(doc, frame));
+        updateAllButton.Click += (_, _) =>
+        {
+            if (Doc is not { } doc) return;
+            Guard(() =>
+            {
+                DrawingService.UpdateExisting(doc);
+                JohoDoc.RaiseChanged(doc, JohoChange.Drawings);
+            });
+        };
+
+        previewBox.CheckedChanged += (_, _) =>
+        {
+            if (filling) return;
+            WithSelected((doc, frame) =>
+            {
+                if (previewBox.Checked == true)
+                {
+                    var view = doc.Views.ActiveView;
+                    if (view is null || view is Rhino.Display.RhinoPageView) throw new InvalidOperationException("레이아웃이 아닌 모델 뷰를 먼저 고르세요.");
+                    SectionStore.SetPreview(doc, frame, view.ActiveViewport);
+                }
+                else SectionStore.SetPreview(doc, null, null);
+            });
+        };
+        oppositeBox.CheckedChanged += (_, _) =>
+        {
+            if (filling) return;
+            WithSelected((doc, frame) => SectionStore.SetData(doc, frame, d => d.Opposite = oppositeBox.Checked == true));
+        };
+        Commit(nameBox, () => WithSelected((doc, frame) =>
+        {
+            var name = nameBox.Text.Trim();
+            if (name.Length > 0 && name != frame.Data.Name) SectionStore.SetData(doc, frame, d => d.Name = name);
+        }));
+        Commit(scaleBox, ApplyScale);
+        scaleBox.SelectedIndexChanged += (_, _) => { if (!filling && scaleBox.SelectedIndex >= 0) ApplyScale(); };
+        Commit(depthBox, () => WithSelected((doc, frame) =>
+        {
+            if (Math.Abs(depthBox.Value - frame.Depth) > 0.5) SectionStore.SetSize(doc, frame, null, null, depthBox.Value);
+        }));
+        Commit(oppositeDepthBox, () => WithSelected((doc, frame) =>
+        {
+            if (Math.Abs(oppositeDepthBox.Value - frame.Data.OppositeDepth) > 0.5) SectionStore.SetData(doc, frame, d => d.OppositeDepth = oppositeDepthBox.Value);
+        }));
+        Commit(numberBox, () => WithSelected((doc, frame) =>
+        {
+            if (numberBox.Text != frame.Data.Number) SectionStore.SetData(doc, frame, d => d.Number = numberBox.Text.Trim());
+        }));
+        Commit(fileNumberBox, () => WithSelected((doc, frame) =>
+        {
+            if (fileNumberBox.Text != frame.Data.FileNumber) SectionStore.SetData(doc, frame, d => d.FileNumber = fileNumberBox.Text.Trim());
+        }));
+        Commit(dateBox, () => WithSelected((doc, frame) =>
+        {
+            if (dateBox.Text != frame.Data.Date) SectionStore.SetData(doc, frame, d => d.Date = dateBox.Text.Trim());
+        }));
+        foreach (var box in new[] { project1Box, project2Box, project3Box }) Commit(box, ApplyProject);
+
+        autoBox.CheckedChanged += (_, _) => ApplySettings(s => s.AutoUpdate = autoBox.Checked == true);
+        additionsBox.CheckedChanged += (_, _) => ApplySettings(s => s.ShowAdditions = additionsBox.Checked == true);
+
+        detail = new TableLayout
+        {
+            Spacing = new Size(6, 5),
+            Rows =
+            {
+                Line("도면명", nameBox),
+                Line("축척", scaleBox),
+                Line("깊이 (mm)", depthBox),
+                Line("", oppositeBox),
+                Line("반대편 깊이", oppositeDepthBox),
+                Line("", info),
+                Line("", previewBox),
+                Line("", new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(updateButton, true), zoomButton, flipButton) } }),
+                Line("", result),
+                Line("도면 번호", numberBox),
+                Line("파일 번호", fileNumberBox),
+                Line("날짜", dateBox),
+            },
+        };
+
+        var body = new TableLayout
+        {
+            Padding = 8,
+            Spacing = new Size(0, 8),
+            Rows =
+            {
+                new TableRow(new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(newButton, new TableCell(null, true), deleteButton) } }),
+                new TableRow(grid),
+                new TableRow(detail),
+                new TableRow(new Label { Text = "공사명 (모든 도면 공통)", Font = SystemFonts.Bold() }),
+                new TableRow(new TableLayout { Spacing = new Size(0, 4), Rows = { new TableRow(project1Box), new TableRow(project2Box), new TableRow(project3Box) } }),
+                new TableRow(autoBox),
+                new TableRow(additionsBox),
+                new TableRow(updateAllButton),
+                new TableRow { ScaleHeight = true },
+            },
+        };
+        Content = new Scrollable { Border = BorderType.None, Content = body, ExpandContentWidth = true };
+        Reload(JohoChange.Sections | JohoChange.Settings | JohoChange.Project);
+    }
+
+    private static TableRow Line(string label, Control control) =>
+        new(new Label { Text = label, VerticalAlignment = VerticalAlignment.Center }, new TableCell(control, true));
+
+    // 글을 다 쓰고(포커스가 떠나거나 Enter) 한 번만 적용한다.
+    private void Commit(Control control, Action apply)
+    {
+        control.LostFocus += (_, _) => { if (!filling) apply(); };
+        control.KeyDown += (_, e) =>
+        {
+            if (e.Key != Keys.Enter || filling) return;
+            apply();
+            e.Handled = true;
+        };
+    }
+
+    private RhinoDoc? Doc => RhinoDoc.FromRuntimeSerialNumber(docSerial);
+
+    private void Guard(Action action)
+    {
+        try { action(); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
+        {
+            MessageBox.Show(this, error.Message, "JOHO", MessageBoxType.Warning);
+            Reload(JohoChange.Sections);
+        }
+    }
+
+    private void WithSelected(Action<RhinoDoc, SectionFrame> action)
+    {
+        if (Doc is not { } doc || SectionStore.TryFind(doc, selectedId) is not { } frame) return;
+        Guard(() => action(doc, frame));
+    }
+
+    private void ApplyScale()
+    {
+        var text = scaleBox.Text?.Trim() ?? "";
+        var slash = text.LastIndexOf('/');
+        if (slash >= 0) text = text[(slash + 1)..];
+        var colon = text.LastIndexOf(':');
+        if (colon >= 0) text = text[(colon + 1)..];
+        if (!int.TryParse(text.Trim(), out var scale) || scale <= 0) { FillDetail(); return; }
+        WithSelected((doc, frame) =>
+        {
+            if (scale != frame.Data.Scale) SectionStore.SetData(doc, frame, d => d.Scale = scale);
+        });
+    }
+
+    private void ApplyProject()
+    {
+        if (Doc is not { } doc) return;
+        var current = JohoDoc.GetProject(doc);
+        if (current.Project1 == project1Box.Text && current.Project2 == project2Box.Text && current.Project3 == project3Box.Text) return;
+        JohoDoc.SetProject(doc, new ProjectInfo { Project1 = project1Box.Text.Trim(), Project2 = project2Box.Text.Trim(), Project3 = project3Box.Text.Trim() });
+    }
+
+    private void ApplySettings(Action<JohoSettings> edit)
+    {
+        if (filling || Doc is not { } doc) return;
+        var settings = JohoDoc.GetSettings(doc);
+        edit(settings);
+        JohoDoc.SetSettings(doc, settings);
+    }
+
+    private void SelectInRhino()
+    {
+        if (Doc is not { } doc || SectionStore.TryFind(doc, selectedId) is not { } frame) return;
+        doc.Objects.UnselectAll();
+        doc.Objects.Select(frame.ObjectId);
+        doc.Views.Redraw();
+    }
+
+    public void Reload(JohoChange change)
+    {
+        if (Doc is not { } doc) return;
+        filling = true;
+        try
+        {
+            if (PendingSelect.Remove(docSerial, out var requested)) selectedId = requested;
+            var frames = SectionStore.All(doc);
+            var stale = AutoUpdater.IsStale(doc);
+            var busy = AutoUpdater.IsBusy(doc);
+            var rows = frames.Select(f => new Row
+            {
+                Id = f.Data.Id,
+                Name = f.Data.Name,
+                Scale = PaperFit.ScaleText(f.Data.Scale),
+                State = (f.PreviewViewports.Length > 0 ? "미리보기 · " : "") + (!DrawingService.HasDrawing(f) ? "도면 없음" : busy ? "갱신 중…" : stale ? "갱신 필요" : "도면 있음"),
+            }).ToList();
+            grid.DataStore = rows;
+            if (selectedId is null || rows.All(r => r.Id != selectedId)) selectedId = rows.FirstOrDefault()?.Id;
+            var index = rows.FindIndex(r => r.Id == selectedId);
+            if (index >= 0) grid.SelectRow(index);
+
+            var settings = JohoDoc.GetSettings(doc);
+            autoBox.Checked = settings.AutoUpdate;
+            additionsBox.Checked = settings.ShowAdditions;
+            var additions = DrawingWriter.Additions(doc).Count();
+            additionsBox.Text = additions > 0 ? $"덧그린 것 보이기 ({additions}개)" : "덧그린 것 보이기";
+            // 쓰는 중인 칸은 덮어쓰지 않는다.
+            var project = JohoDoc.GetProject(doc);
+            if (!project1Box.HasFocus) project1Box.Text = project.Project1;
+            if (!project2Box.HasFocus) project2Box.Text = project.Project2;
+            if (!project3Box.HasFocus) project3Box.Text = project.Project3;
+            updateAllButton.Enabled = frames.Any(DrawingService.HasDrawing);
+        }
+        finally { filling = false; }
+        FillDetail();
+    }
+
+    private void FillDetail()
+    {
+        var doc = Doc;
+        var frame = doc is null ? null : SectionStore.TryFind(doc, selectedId);
+        filling = true;
+        try
+        {
+            detail.Enabled = frame is not null;
+            deleteButton.Enabled = frame is not null;
+            if (doc is null || frame is null)
+            {
+                info.Text = "‘새 단면…’으로 도면이 될 사각형을 만드세요. 수평이면 평면도, 수직이면 단면도·입면도입니다.";
+                result.Text = "";
+                return;
+            }
+            if (!nameBox.HasFocus) nameBox.Text = frame.Data.Name;
+            if (!scaleBox.HasFocus) scaleBox.Text = PaperFit.ScaleText(frame.Data.Scale);
+            if (!depthBox.HasFocus) depthBox.Value = Math.Min(frame.Depth, 1e7);
+            oppositeBox.Checked = frame.Data.Opposite;
+            if (!oppositeDepthBox.HasFocus) oppositeDepthBox.Value = frame.Data.OppositeDepth;
+            oppositeDepthBox.Enabled = frame.Data.Opposite;
+            previewBox.Checked = frame.PreviewViewports.Length > 0;
+            if (!numberBox.HasFocus) numberBox.Text = frame.Data.Number;
+            if (!fileNumberBox.HasFocus) fileNumberBox.Text = frame.Data.FileNumber;
+            if (!dateBox.HasFocus) dateBox.Text = frame.Data.Date;
+
+            var paper = JohoDoc.GetStandard(doc).DefaultPaper;
+            var fits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
+            var (w, h) = PaperFit.ModelSize(paper, frame.Data.Scale);
+            info.Text = $"{frame.Orientation} · {frame.Width:0} × {frame.Height:0} mm"
+                + (fits ? "" : $"\nA3 {PaperFit.ScaleText(frame.Data.Scale)}의 도면 칸({w:0} × {h:0} mm)을 넘습니다. 맞는 축척: {PaperFit.ScaleText(PaperFit.SuggestScale(paper, frame.Width, frame.Height))}");
+            info.TextColor = fits ? SystemColors.ControlText : Colors.Red;
+
+            var has = DrawingService.HasDrawing(frame);
+            updateButton.Text = has ? "도면 갱신" : "도면 만들기";
+            zoomButton.Enabled = has;
+            var last = DrawingService.LastResult(doc, frame.Data.Id);
+            if (last is null) result.Text = "";
+            else
+            {
+                var text = $"선 {last.Lines}개, 채움 {last.Fills}개 · {last.Seconds:0.0}초";
+                if (last.Unclassified > 0) text += $"\n미분류 레이어의 개체 {last.Unclassified}개";
+                foreach (var warning in last.Warnings) text += "\n" + warning;
+                result.Text = text;
+            }
+        }
+        finally { filling = false; }
+    }
+}

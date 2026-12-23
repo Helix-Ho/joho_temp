@@ -59,7 +59,7 @@ public sealed class ProjectInfo
 }
 
 /// <summary>
-/// JohoSection 하나의 데이터. 절단 평면·사각형·깊이는 클리핑 평면 개체의 형상이 가지고,
+/// JohoSection 하나의 데이터. 절단 평면·사각형·깊이는 클리핑 평면 개체가 가지고,
 /// 여기에는 그 밖의 것만 둔다.
 /// </summary>
 public sealed class SectionData
@@ -69,8 +69,6 @@ public sealed class SectionData
     public string Name { get; set; } = "";
     /// <summary>축척의 분모(100 = 1/100).</summary>
     public int Scale { get; set; } = 100;
-    /// <summary>절단면에서 보는 방향으로의 깊이(mm).</summary>
-    public double Depth { get; set; } = 3000;
     /// <summary>절단면 반대편도 그린다(예: 평면에서 위쪽의 선).</summary>
     public bool Opposite { get; set; }
     /// <summary>반대편 깊이(mm).</summary>
@@ -81,8 +79,12 @@ public sealed class SectionData
     public string FileNumber { get; set; } = "";
     /// <summary>날짜. 비어 있으면 도면을 만들 때의 날짜를 쓴다.</summary>
     public string Date { get; set; } = "";
-    /// <summary>모델 공간에서 이 도면의 도곽 왼쪽 아래 [x, y]. null이면 아직 배치되지 않음.</summary>
+    /// <summary>모델 공간에서 이 도면의 도곽 왼쪽 아래 [x, y]. null이면 아직 도면을 만들지 않음.</summary>
     public double[]? Origin { get; set; }
+    /// <summary>도면을 마지막으로 쓴 때의 축척. 축척이 바뀌면 덧그린 것을 함께 옮기는 데 쓴다.</summary>
+    public int? SheetScale { get; set; }
+    /// <summary>이 도면의 레이아웃(종이) id. 없으면 아직 만들지 않음.</summary>
+    public string? Layout { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
     public static SectionData? Parse(string? json)

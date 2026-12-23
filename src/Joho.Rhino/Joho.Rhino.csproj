@@ -10,5 +10,6 @@
   <ItemGroup>
     <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
     <ProjectReference Include="../Joho.Core/Joho.Core.csproj" />
+    <EmbeddedResource Include="../../standard/assets.3dm" LogicalName="Joho.Standard.assets.3dm" />
   </ItemGroup>
 </Project>

@@ -159,9 +159,9 @@
   {"id": "furniture", "name": "가구·설비", "ifc": "IfcFurnishingElement, IfcSanitaryTerminal",
    "note": "가구, 위생기구, 설비, 차량 등.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC"},
   {"id": "ground", "name": "지형·대지", "ifc": "IfcSite",
-   "note": "지형, 대지, 지면.", "cut": "J-SECT-GL", "seen": "J-ELEV-OUT5"},
+   "note": "지형, 대지, 지면.", "cut": "J-SECT-GL", "seen": "J-ELEV-OUT5", "backdrop": true},
   {"id": "context", "name": "주변 건물", "ifc": "IfcBuilding",
-   "note": "주변 건물과 배경 매스.", "cut": "J-ELEV-BHND", "seen": "J-ELEV-BHND"},
+   "note": "주변 건물과 배경 매스.", "cut": "J-ELEV-BHND", "seen": "J-ELEV-BHND", "backdrop": true},
   {"id": "exclude", "name": "제외", "ifc": "",
    "note": "도면에 그리지 않는다(참고선, 작업용 개체 등).", "exclude": true}
  ],
