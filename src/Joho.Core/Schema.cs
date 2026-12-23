@@ -1,0 +1,100 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Joho;
+
+/// <summary>3dm 안에 데이터를 둘 때 쓰는 키. 문서 사용자 텍스트, 레이어·개체 사용자 문자열.</summary>
+public static class JohoKeys
+{
+    // 문서 사용자 텍스트 (section\entry)
+    public const string DocSection = "JOHO";
+    public const string Schema = "schema";
+    public const string Standard = "standard";
+    public const string Project = "project";
+    public const string Settings = "settings";
+
+    // 모델 레이어의 사용자 문자열
+    public const string LayerClass = "joho.class";
+    public const string LayerNote = "joho.note";
+
+    // 개체의 사용자 문자열
+    /// <summary>JohoSection(클리핑 평면 개체)의 데이터(JSON).</summary>
+    public const string Section = "joho.section";
+    /// <summary>생성된 2D 개체가 속한 단면 id. 갱신 때 이 표식이 있는 것만 바꾼다.</summary>
+    public const string Generated = "joho.gen";
+
+    // JOHO가 만드는 레이어
+    public const string RootLayer = "JOHO";
+    public const string SectionLayer = "단면";
+    public const string DrawingLayer = "도면";
+}
+
+/// <summary>파일(3dm)마다 저장하는 설정.</summary>
+public sealed class JohoSettings
+{
+    /// <summary>선두께 프리셋 id.</summary>
+    public string Preset { get; set; } = PenPreset.DefaultId;
+    /// <summary>모델이 바뀌면 도면을 자동으로 다시 만든다.</summary>
+    public bool AutoUpdate { get; set; } = true;
+    [JsonConverter(typeof(JsonStringEnumConverter))]
+    public UnclassifiedMode Unclassified { get; set; } = UnclassifiedMode.Thin;
+    /// <summary>사용자가 도면 위에 덧그린 것을 보인다.</summary>
+    public bool ShowAdditions { get; set; } = true;
+
+    public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
+    public static JohoSettings Parse(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? new() : JsonSerializer.Deserialize<JohoSettings>(json, Standard.Json) ?? new();
+}
+
+/// <summary>표제란에서 모든 도면이 함께 쓰는 항목.</summary>
+public sealed class ProjectInfo
+{
+    public string Project1 { get; set; } = "";
+    public string Project2 { get; set; } = "";
+    public string Project3 { get; set; } = "";
+
+    public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
+    public static ProjectInfo Parse(string? json) =>
+        string.IsNullOrWhiteSpace(json) ? new() : JsonSerializer.Deserialize<ProjectInfo>(json, Standard.Json) ?? new();
+}
+
+/// <summary>
+/// JohoSection 하나의 데이터. 절단 평면·사각형·깊이는 클리핑 평면 개체의 형상이 가지고,
+/// 여기에는 그 밖의 것만 둔다.
+/// </summary>
+public sealed class SectionData
+{
+    public string Id { get; set; } = "";
+    /// <summary>도면명. 표제란의 DRAWING TITLE.</summary>
+    public string Name { get; set; } = "";
+    /// <summary>축척의 분모(100 = 1/100).</summary>
+    public int Scale { get; set; } = 100;
+    /// <summary>절단면에서 보는 방향으로의 깊이(mm).</summary>
+    public double Depth { get; set; } = 3000;
+    /// <summary>절단면 반대편도 그린다(예: 평면에서 위쪽의 선).</summary>
+    public bool Opposite { get; set; }
+    /// <summary>반대편 깊이(mm).</summary>
+    public double OppositeDepth { get; set; } = 1500;
+    /// <summary>도면 번호(DWG NO.).</summary>
+    public string Number { get; set; } = "";
+    /// <summary>파일 번호(DWG FILE NO.).</summary>
+    public string FileNumber { get; set; } = "";
+    /// <summary>날짜. 비어 있으면 도면을 만들 때의 날짜를 쓴다.</summary>
+    public string Date { get; set; } = "";
+    /// <summary>모델 공간에서 이 도면의 도곽 왼쪽 아래 [x, y]. null이면 아직 배치되지 않음.</summary>
+    public double[]? Origin { get; set; }
+
+    public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
+    public static SectionData? Parse(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try { return JsonSerializer.Deserialize<SectionData>(json, Standard.Json); }
+        catch (JsonException) { return null; }
+    }
+
+    public static string NewId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>표제란 날짜. 비어 있으면 주어진 날의 "yyyy.MM".</summary>
+    public string DateText(DateTime today) =>
+        string.IsNullOrWhiteSpace(Date) ? today.ToString("yyyy.MM", System.Globalization.CultureInfo.InvariantCulture) : Date;
+}

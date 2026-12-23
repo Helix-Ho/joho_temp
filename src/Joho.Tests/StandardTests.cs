@@ -1,0 +1,196 @@
+using Xunit;
+
+namespace Joho.Tests;
+
+public class StandardTests
+{
+    private static readonly Standard Std = Standard.LoadBuiltIn();
+
+    [Fact]
+    public void BuiltInStandardIsConsistent() => Assert.Empty(Std.Validate());
+
+    [Fact]
+    public void HasThreePresetsWithStandardDefault()
+    {
+        Assert.Equal(new[] { "standard", "thin", "thick" }, Std.Presets.Select(p => p.Id));
+        Assert.Equal("standard", Std.DefaultPreset.Id);
+    }
+
+    // J_CTB_100.ctb의 값. Drawing1_All.pdf에서 잰 선두께와 같은 집합이다.
+    [Theory]
+    [InlineData("J-WALL-1", 0.30)]
+    [InlineData("J-WALL-2", 0.20)]
+    [InlineData("J-WALL-3", 0.10)]
+    [InlineData("J-FIN-TYP1", 0.13)]
+    [InlineData("J-WIN-GLAS", 0.05)]
+    [InlineData("J-ELEV-OUT1", 0.30)]
+    [InlineData("J-ELEV-OUT3", 0.10)]
+    [InlineData("J-ELEV-OUT4", 0.05)]
+    public void StandardPresetLineweights(string layer, double mm)
+    {
+        var (_, width) = Std.DefaultPreset.Resolve(Std.FindLayer(layer)!.Aci);
+        Assert.Equal(mm, width, 3);
+    }
+
+    [Fact]
+    public void HairlineAndObjectColorPens()
+    {
+        var preset = Std.DefaultPreset;
+        // ACI 1: 검정, 0.00mm → 가장 가는 선
+        Assert.Equal((0x000000, Pen.HairlineMm), preset.Resolve(1));
+        // ACI 252: 개체 색(회색) 그대로
+        Assert.Equal(Aci.ToRgb(252), preset.Resolve(252).Rgb);
+        // ACI 30: 빨강 0.18 (변경 표시)
+        Assert.Equal((0xFF0000, 0.18), preset.Resolve(30));
+        // ACI 7의 개체 색(흰색)은 검정으로, 255는 흰색 그대로
+        var objectColor = new PenPreset { Default = new Pen { Mm = 0.1 } };
+        Assert.Equal(0x000000, objectColor.Resolve(7).Rgb);
+        Assert.Equal(0xFFFFFF, objectColor.Resolve(255).Rgb);
+    }
+
+    [Fact]
+    public void ScreeningFadesTowardWhite()
+    {
+        var preset = new PenPreset { Default = new Pen { Mm = 0.1, Color = "#000000", Screen = 60 } };
+        var (rgb, _) = preset.Resolve(5);
+        Assert.Equal(Aci.Join(102, 102, 102), rgb);
+    }
+
+    [Fact]
+    public void AciRoundTrip()
+    {
+        Assert.Equal(0xFF0000, Aci.ToRgb(1));
+        Assert.Equal(0xFFFF00, Aci.ToRgb(2));
+        Assert.Equal(0xCC6666, Aci.ToRgb(13));
+        Assert.Equal(13, Aci.FromRgb(0xCC6666));
+        Assert.Null(Aci.FromRgb(0x123456));
+        Assert.Throws<ArgumentOutOfRangeException>(() => Aci.ToRgb(0));
+    }
+
+    [Fact]
+    public void JsonRoundTripKeepsEverything()
+    {
+        var copy = Std.Clone();
+        Assert.Equal(Std.ToJson(), copy.ToJson());
+        Assert.Empty(copy.Validate());
+        Assert.Equal(Std.Layers.Count, copy.Layers.Count);
+    }
+
+    [Fact]
+    public void ValidateReportsBrokenReferences()
+    {
+        var broken = Std.Clone();
+        broken.Classes[0].Cut = "J-NOPE";
+        broken.Layers[1].Aci = 300;
+        var problems = broken.Validate();
+        Assert.Contains(problems, p => p.Contains("J-NOPE"));
+        Assert.Contains(problems, p => p.Contains("ACI 300"));
+    }
+
+    [Fact]
+    public void PaperA3MatchesTitleBlock()
+    {
+        var a3 = Std.DefaultPaper;
+        Assert.Equal((420.0, 297.0), (a3.Width, a3.Height));
+        Assert.Equal((352.0, 279.0), (a3.AreaWidth, a3.AreaHeight));
+        Assert.Contains("title", a3.Fields.Keys);
+    }
+}
+
+public class RulesTests
+{
+    private static readonly Standard Std = Standard.LoadBuiltIn();
+
+    [Theory]
+    [InlineData("structure", LineKind.Cut, "J-WALL-1")]
+    [InlineData("structure", LineKind.SceneOutline, "J-ELEV-OUT1")]
+    [InlineData("structure", LineKind.ObjectOutline, "J-ELEV-OUT3")]
+    [InlineData("structure", LineKind.InnerEdge, "J-ELEV-OUT4")]
+    [InlineData("structure", LineKind.Opposite, "J-HIDDEN-ABOV")]
+    [InlineData("glass", LineKind.Cut, "J-WIN-GLAS")]
+    [InlineData("window-frame", LineKind.SceneOutline, "J-WIN")]
+    [InlineData("window-frame", LineKind.InnerEdge, "J-WIN")]
+    [InlineData("exclude", LineKind.Cut, null)]
+    [InlineData("exclude", LineKind.Opposite, null)]
+    public void ClassAndKindPickLayer(string classId, LineKind kind, string? layer) =>
+        Assert.Equal(layer, DrawingRules.LayerFor(Std, Std.FindClass(classId), kind, UnclassifiedMode.Thin));
+
+    [Fact]
+    public void UnclassifiedFollowsMode()
+    {
+        Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.Cut, UnclassifiedMode.Thin));
+        Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.InnerEdge, UnclassifiedMode.Highlight));
+        Assert.Null(DrawingRules.LayerFor(Std, null, LineKind.Cut, UnclassifiedMode.Exclude));
+        var none = Std.FindLayer("J-NONE")!;
+        Assert.Equal(9, DrawingRules.DisplayAci(Std, none, UnclassifiedMode.Thin));
+        Assert.Equal(30, DrawingRules.DisplayAci(Std, none, UnclassifiedMode.Highlight));
+        Assert.Equal(2, DrawingRules.DisplayAci(Std, Std.FindLayer("J-WALL-1")!, UnclassifiedMode.Highlight));
+    }
+
+    [Fact]
+    public void FillOnlyWhereDefined()
+    {
+        Assert.True(DrawingRules.FillFor(Std.FindClass("structure"))!.IsSolid);
+        Assert.Equal("User_45_100", DrawingRules.FillFor(Std.FindClass("insulation"))!.Pattern);
+        Assert.Null(DrawingRules.FillFor(Std.FindClass("finish")));
+        Assert.Null(DrawingRules.FillFor(null));
+    }
+
+    [Fact]
+    public void LayerLinkInheritsFromNearestAncestor()
+    {
+        Guid root = Guid.NewGuid(), mid = Guid.NewGuid(), leaf = Guid.NewGuid(), other = Guid.NewGuid();
+        var own = new Dictionary<Guid, string?> { [root] = "structure", [mid] = null, [leaf] = " ", [other] = "glass" };
+        var parent = new Dictionary<Guid, Guid> { [root] = Guid.Empty, [mid] = root, [leaf] = mid, [other] = root };
+        LayerLink R(Guid id) => ClassLinks.Resolve(id, g => own[g], g => parent[g]);
+
+        Assert.Equal(new LayerLink("structure", false), R(root));
+        Assert.Equal(new LayerLink("structure", true), R(mid));
+        Assert.Equal(new LayerLink("structure", true), R(leaf));
+        Assert.Equal(new LayerLink("glass", false), R(other));
+
+        own[root] = null;
+        Assert.Equal(LayerLink.None, R(leaf));
+    }
+
+    [Fact]
+    public void PaperFitAtScale()
+    {
+        var a3 = Std.DefaultPaper;
+        Assert.Equal((35200.0, 27900.0), PaperFit.ModelSize(a3, 100));
+        Assert.True(PaperFit.Fits(a3, 100, 35200, 27900));
+        Assert.False(PaperFit.Fits(a3, 100, 35201, 1000));
+        Assert.Equal(100, PaperFit.SuggestScale(a3, 30000, 20000));
+        Assert.Equal(150, PaperFit.SuggestScale(a3, 40000, 20000));
+        Assert.Equal("1/150", PaperFit.ScaleText(150));
+    }
+}
+
+public class SchemaTests
+{
+    [Fact]
+    public void SettingsRoundTripAndDefaults()
+    {
+        var s = JohoSettings.Parse(null);
+        Assert.Equal(("standard", true, UnclassifiedMode.Thin, true), (s.Preset, s.AutoUpdate, s.Unclassified, s.ShowAdditions));
+        s.Unclassified = UnclassifiedMode.Highlight;
+        s.Preset = "thick";
+        var back = JohoSettings.Parse(s.ToJson());
+        Assert.Equal((UnclassifiedMode.Highlight, "thick"), (back.Unclassified, back.Preset));
+        Assert.Contains("\"Highlight\"", s.ToJson());
+    }
+
+    [Fact]
+    public void SectionRoundTripAndDate()
+    {
+        var sec = new SectionData { Id = SectionData.NewId(), Name = "지상 1층 평면도", Scale = 150, Opposite = true, Origin = new[] { 1000.0, -2000.0 } };
+        var back = SectionData.Parse(sec.ToJson())!;
+        Assert.Equal((sec.Id, "지상 1층 평면도", 150, true), (back.Id, back.Name, back.Scale, back.Opposite));
+        Assert.Equal(new[] { 1000.0, -2000.0 }, back.Origin);
+        Assert.Equal("2026.12", back.DateText(new DateTime(2026, 12, 24)));
+        back.Date = "2027.01";
+        Assert.Equal("2027.01", back.DateText(new DateTime(2026, 12, 24)));
+        Assert.Null(SectionData.Parse("not json"));
+        Assert.Null(SectionData.Parse(""));
+    }
+}

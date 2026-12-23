@@ -4,4 +4,8 @@
     <RootNamespace>Joho</RootNamespace>
     <Description>JOHO core: standard, schema and rules. No Rhino dependency.</Description>
   </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="../../standard/joho-standard.json" LogicalName="Joho.Standard.joho-standard.json" />
+    <EmbeddedResource Include="../../standard/presets.json" LogicalName="Joho.Standard.presets.json" />
+  </ItemGroup>
 </Project>

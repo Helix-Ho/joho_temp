@@ -1,0 +1,261 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Joho;
+
+/// <summary>
+/// 도면 표준: J 레이어 표, 선종류, 도면 분류, 규칙, 선두께 프리셋, 종이.
+/// 플러그인에 내장된 것이 기본이고, 파일(3dm)마다 사본을 저장해 고칠 수 있다.
+/// </summary>
+public sealed class Standard
+{
+    public string Version { get; set; } = "";
+    public string Source { get; set; } = "";
+    public List<LayerDef> Layers { get; set; } = new();
+    public List<LinetypeDef> Linetypes { get; set; } = new();
+    public List<ClassDef> Classes { get; set; } = new();
+    public RuleSet Rules { get; set; } = new();
+    public List<PenPreset> Presets { get; set; } = new();
+    public Dictionary<string, PaperDef> Paper { get; set; } = new();
+
+    public LayerDef? FindLayer(string? name) =>
+        name is null ? null : Layers.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public ClassDef? FindClass(string? id) =>
+        id is null ? null : Classes.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public LinetypeDef? FindLinetype(string? name) =>
+        name is null ? null : Linetypes.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
+
+    public PenPreset? FindPreset(string? id) =>
+        id is null ? null : Presets.FirstOrDefault(p => string.Equals(p.Id, id, StringComparison.OrdinalIgnoreCase));
+
+    public PenPreset DefaultPreset => FindPreset(PenPreset.DefaultId) ?? Presets.First();
+
+    public PaperDef DefaultPaper => Paper[PaperDef.DefaultId];
+
+    // ---- 읽기·쓰기
+
+    public static readonly JsonSerializerOptions Json = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        ReadCommentHandling = JsonCommentHandling.Skip,
+        AllowTrailingCommas = true,
+    };
+
+    public static Standard Parse(string json) =>
+        JsonSerializer.Deserialize<Standard>(json, Json) ?? throw new JsonException("표준이 비어 있음");
+
+    public string ToJson(bool indented = false) =>
+        JsonSerializer.Serialize(this, indented ? new JsonSerializerOptions(Json) { WriteIndented = true } : Json);
+
+    public Standard Clone() => Parse(ToJson());
+
+    /// <summary>플러그인에 내장된 사내 표준.</summary>
+    public static Standard LoadBuiltIn()
+    {
+        var std = Parse(ReadResource("joho-standard.json"));
+        std.Presets = JsonSerializer.Deserialize<List<PenPreset>>(ReadResource("presets.json"), Json) ?? new();
+        return std;
+    }
+
+    private static string ReadResource(string name)
+    {
+        var asm = typeof(Standard).Assembly;
+        using var stream = asm.GetManifestResourceStream("Joho.Standard." + name)
+            ?? throw new InvalidOperationException("내장 표준 없음: " + name);
+        using var reader = new StreamReader(stream);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>표준 안의 이름들이 서로 맞는지 검사한다. 문제가 없으면 빈 목록.</summary>
+    public List<string> Validate()
+    {
+        var problems = new List<string>();
+        void NeedLayer(string? name, string where)
+        {
+            if (string.IsNullOrEmpty(name)) problems.Add($"{where}: 레이어 이름이 비어 있음");
+            else if (FindLayer(name) is null) problems.Add($"{where}: 표준에 없는 레이어 '{name}'");
+        }
+
+        foreach (var g in Layers.GroupBy(l => l.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            problems.Add($"레이어 이름 중복: {g.Key}");
+        foreach (var l in Layers)
+        {
+            if (!l.Name.StartsWith("J-", StringComparison.Ordinal)) problems.Add($"레이어 '{l.Name}': J- 로 시작해야 함");
+            if (!Aci.IsValid(l.Aci)) problems.Add($"레이어 '{l.Name}': ACI {l.Aci}");
+            if (!l.IsContinuous && FindLinetype(l.Linetype) is null) problems.Add($"레이어 '{l.Name}': 없는 선종류 '{l.Linetype}'");
+        }
+        foreach (var g in Classes.GroupBy(c => c.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            problems.Add($"분류 id 중복: {g.Key}");
+        foreach (var c in Classes)
+        {
+            if (string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name)) problems.Add("분류의 id·이름이 비어 있음");
+            if (c.Exclude) continue;
+            NeedLayer(c.Cut, $"분류 '{c.Id}' 절단선");
+            if (c.Seen is not null) NeedLayer(c.Seen, $"분류 '{c.Id}' 보이는 선");
+            if (c.Fill is not null) NeedLayer(c.Fill.Layer, $"분류 '{c.Id}' 채움");
+        }
+        NeedLayer(Rules.SceneOutline, "규칙 sceneOutline");
+        NeedLayer(Rules.ObjectOutline, "규칙 objectOutline");
+        NeedLayer(Rules.InnerEdge, "규칙 innerEdge");
+        NeedLayer(Rules.Opposite, "규칙 opposite");
+        NeedLayer(Rules.Unclassified, "규칙 unclassified");
+        NeedLayer(Rules.Frame, "규칙 frame");
+        if (!Aci.IsValid(Rules.HighlightAci)) problems.Add($"규칙 highlightAci {Rules.HighlightAci}");
+        if (Presets.Count == 0) problems.Add("선두께 프리셋이 없음");
+        if (!Paper.ContainsKey(PaperDef.DefaultId)) problems.Add("종이 A3 정의가 없음");
+        foreach (var (id, p) in Paper)
+        {
+            if (p.DrawingArea.Length != 4) problems.Add($"종이 {id}: drawingArea는 [x0,y0,x1,y1]");
+            NeedLayer(p.FieldLayer, $"종이 {id} 글자 레이어");
+        }
+        return problems;
+    }
+}
+
+/// <summary>도면에 쓰는 J 레이어 하나.</summary>
+public sealed class LayerDef
+{
+    public string Name { get; set; } = "";
+    public int Aci { get; set; } = 7;
+    public string Linetype { get; set; } = "Continuous";
+    public string Use { get; set; } = "";
+    /// <summary>false면 인쇄하지 않는다.</summary>
+    public bool Plot { get; set; } = true;
+
+    [JsonIgnore]
+    public bool IsContinuous => string.IsNullOrEmpty(Linetype) || Linetype.Equals("Continuous", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>선종류. 무늬는 종이 위 mm: 양수는 선, 음수는 빈칸, 0은 점.</summary>
+public sealed class LinetypeDef
+{
+    public string Name { get; set; } = "";
+    public double[] Pattern { get; set; } = Array.Empty<double>();
+}
+
+/// <summary>도면 분류. Rhino 레이어가 여기에 연결된다(경량 IFC 역할).</summary>
+public sealed class ClassDef
+{
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    /// <summary>대응하는 IFC 분류(사람과 에이전트가 읽는 힌트).</summary>
+    public string Ifc { get; set; } = "";
+    public string Note { get; set; } = "";
+    /// <summary>절단선이 가는 J 레이어.</summary>
+    public string? Cut { get; set; }
+    /// <summary>절단면 채움. 없으면 채우지 않는다.</summary>
+    public FillDef? Fill { get; set; }
+    /// <summary>보이는 선이 가는 J 레이어. null이면 윤곽 종류 규칙을 따른다.</summary>
+    public string? Seen { get; set; }
+    /// <summary>true면 이 분류의 개체는 도면에 그리지 않는다.</summary>
+    public bool Exclude { get; set; }
+}
+
+public sealed class FillDef
+{
+    public string Layer { get; set; } = "";
+    /// <summary>"Solid" 또는 해치 패턴 이름.</summary>
+    public string Pattern { get; set; } = "Solid";
+    public double Scale { get; set; } = 1.0;
+    public double Rotation { get; set; }
+
+    [JsonIgnore]
+    public bool IsSolid => Pattern.Equals("Solid", StringComparison.OrdinalIgnoreCase);
+}
+
+/// <summary>분류와 무관한 공통 규칙.</summary>
+public sealed class RuleSet
+{
+    /// <summary>보이는 선: 도면 전체의 바깥 윤곽.</summary>
+    public string SceneOutline { get; set; } = "";
+    /// <summary>보이는 선: 개체 하나의 윤곽.</summary>
+    public string ObjectOutline { get; set; } = "";
+    /// <summary>보이는 선: 개체 안쪽 모서리.</summary>
+    public string InnerEdge { get; set; } = "";
+    /// <summary>절단면 반대편(예: 평면에서 위쪽)의 선.</summary>
+    public string Opposite { get; set; } = "";
+    /// <summary>분류가 연결되지 않은 레이어의 선.</summary>
+    public string Unclassified { get; set; } = "";
+    /// <summary>미분류 강조 모드에서 쓰는 색.</summary>
+    public int HighlightAci { get; set; } = 30;
+    /// <summary>도면 범위 틀(인쇄하지 않는 보조선).</summary>
+    public string Frame { get; set; } = "";
+}
+
+/// <summary>선두께 프리셋. CTB 하나에서 만든 ACI → 펜 표.</summary>
+public sealed class PenPreset
+{
+    public const string DefaultId = "standard";
+
+    public string Id { get; set; } = "";
+    public string Name { get; set; } = "";
+    public string Source { get; set; } = "";
+    public Pen Default { get; set; } = new();
+    public Dictionary<string, Pen> Pens { get; set; } = new();
+
+    public Pen PenFor(int aci) =>
+        Pens.TryGetValue(aci.ToString(System.Globalization.CultureInfo.InvariantCulture), out var pen) ? pen : Default;
+
+    /// <summary>ACI 색의 레이어를 이 프리셋으로 인쇄할 때의 색(0xRRGGBB)과 선두께(mm).</summary>
+    public (int Rgb, double Mm) Resolve(int aci)
+    {
+        var pen = PenFor(aci);
+        var rgb = pen.Color is null ? Aci.ToRgb(aci) : Aci.ParseHex(pen.Color);
+        // ACI 7의 "개체 색"은 흰 종이에서 검정으로 찍힌다(255는 진짜 흰색이라 그대로 둔다).
+        if (pen.Color is null && aci == 7) rgb = 0x000000;
+        if (pen.Screen is > 0 and < 100)
+        {
+            var (r, g, b) = Aci.Split(rgb);
+            int Fade(byte c) => (int)Math.Round(255 - (255 - c) * pen.Screen / 100.0);
+            rgb = Aci.Join(Fade(r), Fade(g), Fade(b));
+        }
+        var mm = pen.Mm is null or <= 0 ? Pen.HairlineMm : pen.Mm.Value;
+        return (rgb, mm);
+    }
+}
+
+public sealed class Pen
+{
+    /// <summary>CTB의 0.00mm(가장 가는 선)를 Rhino 인쇄폭으로 옮길 때 쓰는 값.</summary>
+    public const double HairlineMm = 0.02;
+
+    /// <summary>선두께(mm). null이면 개체 선두께(= 가장 가는 선으로 취급).</summary>
+    public double? Mm { get; set; }
+    /// <summary>"#rrggbb". null이면 개체(레이어) 색.</summary>
+    public string? Color { get; set; }
+    /// <summary>농도 %. 100이면 그대로.</summary>
+    public int Screen { get; set; } = 100;
+}
+
+/// <summary>종이와 도곽. 길이는 종이 위 mm, 원점은 도곽 왼쪽 아래.</summary>
+public sealed class PaperDef
+{
+    public const string DefaultId = "A3";
+
+    public double Width { get; set; }
+    public double Height { get; set; }
+    public string TitleBlock { get; set; } = "";
+    public string Font { get; set; } = "";
+    /// <summary>도면이 들어가는 칸 [x0, y0, x1, y1].</summary>
+    public double[] DrawingArea { get; set; } = Array.Empty<double>();
+    public Dictionary<string, FieldDef> Fields { get; set; } = new();
+    public string FieldLayer { get; set; } = "";
+
+    [JsonIgnore] public double AreaWidth => DrawingArea[2] - DrawingArea[0];
+    [JsonIgnore] public double AreaHeight => DrawingArea[3] - DrawingArea[1];
+}
+
+/// <summary>표제란의 글자 칸 하나.</summary>
+public sealed class FieldDef
+{
+    public string Label { get; set; } = "";
+    public double X { get; set; }
+    public double Y { get; set; }
+    public double Height { get; set; }
+    /// <summary>BottomLeft, BottomRight, MiddleRight, MiddleCenter …</summary>
+    public string Justify { get; set; } = "BottomLeft";
+}
