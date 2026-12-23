@@ -1,0 +1,7 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>Joho.Core</AssemblyName>
+    <RootNamespace>Joho</RootNamespace>
+    <Description>JOHO core: standard, schema and rules. No Rhino dependency.</Description>
+  </PropertyGroup>
+</Project>

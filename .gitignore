@@ -1,0 +1,15 @@
+# 참고 자료(원본 표준도·샘플 도면·기존 도구)는 저장소에 넣지 않는다.
+# 여기서 뽑아낸 결과(standard/)만 추적한다.
+initial_src/
+
+bin/
+obj/
+out/
+.venv/
+__pycache__/
+*.user
+.DS_Store
+.vs/
+.idea/
+*.3dmbak
+*.rhl

@@ -1,0 +1,15 @@
+<Project>
+  <PropertyGroup>
+    <!-- Rhino 8의 RhinoCommon이 net7.0 기준이라 플러그인도 net7.0으로 맞춘다. -->
+    <TargetFramework>net7.0</TargetFramework>
+    <CheckEolTargetFramework>false</CheckEolTargetFramework>
+    <LangVersion>12.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Version>0.1.0</Version>
+    <Company>JOHO Architecture</Company>
+    <Product>JOHO</Product>
+    <RhinoCommonVersion>8.38.26343.13001</RhinoCommonVersion>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+</Project>
