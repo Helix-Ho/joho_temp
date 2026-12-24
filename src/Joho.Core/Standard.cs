@@ -128,6 +128,20 @@ public sealed class LayerDef
 
     [JsonIgnore]
     public bool IsContinuous => string.IsNullOrEmpty(Linetype) || Linetype.Equals("Continuous", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>모든 J 레이어 이름 앞에 붙는 글. 화면에서는 떼고 보여 준다.</summary>
+    public const string Prefix = "J-";
+
+    /// <summary>"J-"를 뗀 이름.</summary>
+    [JsonIgnore]
+    public string ShortName => Short(Name);
+
+    /// <summary>이름의 둘째 마디(WALL, ELEV, ANNO …). 레이어를 묶어 보여 줄 때 쓴다.</summary>
+    [JsonIgnore]
+    public string Group => ShortName.Split('-')[0];
+
+    public static string Short(string name) =>
+        name.StartsWith(Prefix, StringComparison.OrdinalIgnoreCase) ? name[Prefix.Length..] : name;
 }
 
 /// <summary>선종류. 무늬는 종이 위 mm: 양수는 선, 음수는 빈칸, 0은 점.</summary>
