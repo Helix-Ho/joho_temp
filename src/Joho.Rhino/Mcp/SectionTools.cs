@@ -42,9 +42,9 @@ internal static class SectionTools
                 ["kind"] = McpTool.Enum("How the rectangle is given.", "point", "horizontal", "vertical", "plane"),
                 ["name"] = Prop("string", "Drawing title, e.g. '1층 평면도'. Default '도면 N'."),
                 ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area."),
-                ["depth"] = Prop("number", "How far behind the cut plane to draw, mm. Default 2000 for horizontal, to the far end of the model otherwise."),
-                ["opposite"] = Prop("boolean", "Also draw outlines of what is in front of the cut plane (e.g. beams above a plan) as hidden lines. Default false."),
-                ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm. Default 1500."),
+                ["depth"] = Prop("number", "How far behind the cut plane to draw, mm. Default 3000 for horizontal sections, to the far end of the model otherwise."),
+                ["opposite"] = Prop("boolean", "Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default true for horizontal sections, false otherwise."),
+                ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm. Default 1800 (cut height 1200 + 1800 = a 3000 storey)."),
                 ["center"] = Vec("point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200).", 3),
                 ["plane"] = McpTool.Enum("point: orientation in world axes. Default xy.", "xy", "yz", "zx"),
                 ["flip"] = Prop("boolean", "point: look from the other side. Default false."),
@@ -162,18 +162,18 @@ internal static class SectionTools
         {
             Name = args.Str("name") ?? "",
             Scale = args.Int("scale") ?? 0,
-            Opposite = args.Bool("opposite") ?? false,
         };
         if (args.Num("opposite_depth") is { } od) data.OppositeDepth = od;
         if (args.Int("scale") is <= 0) throw new ArgumentException("'scale' must be 1 or more.");
         var depth = args.Num("depth");
+        var opposite = args.Bool("opposite");
         SectionFrame frame;
         switch (args.NeedStr("kind"))
         {
             case "point":
             {
                 var c = args.Vec("center", 3) ?? throw new ArgumentException("point needs center.");
-                frame = SectionService.CreateAtPoint(doc, new Point3d(c[0], c[1], c[2]), Plane.WorldXY, args.Str("plane") ?? "xy", args.Bool("flip") ?? false, depth, data);
+                frame = SectionService.CreateAtPoint(doc, new Point3d(c[0], c[1], c[2]), Plane.WorldXY, args.Str("plane") ?? "xy", args.Bool("flip") ?? false, depth, opposite, data);
                 break;
             }
             case "horizontal":
@@ -181,7 +181,7 @@ internal static class SectionTools
                 var a = args.Vec("corner_a", 2) ?? throw new ArgumentException("horizontal needs corner_a, corner_b and cut_z.");
                 var b = args.Vec("corner_b", 2) ?? throw new ArgumentException("horizontal needs corner_a, corner_b and cut_z.");
                 var z = args.Num("cut_z") ?? throw new ArgumentException("horizontal needs cut_z.");
-                frame = SectionService.CreateHorizontal(doc, new Point2d(a[0], a[1]), new Point2d(b[0], b[1]), z, (args.Str("look") ?? "down") != "up", depth, data);
+                frame = SectionService.CreateHorizontal(doc, new Point2d(a[0], a[1]), new Point2d(b[0], b[1]), z, (args.Str("look") ?? "down") != "up", depth, opposite, data);
                 break;
             }
             case "vertical":
@@ -191,7 +191,7 @@ internal static class SectionTools
                 var bounds = SectionService.ModelBounds(doc);
                 var bottom = args.Num("bottom_z") ?? (bounds.IsValid ? bounds.Min.Z - 500 : throw new ArgumentException("The model is empty; give bottom_z and top_z."));
                 var top = args.Num("top_z") ?? (bounds.IsValid ? bounds.Max.Z + 500 : throw new ArgumentException("The model is empty; give bottom_z and top_z."));
-                frame = SectionService.CreateVertical(doc, new Point2d(from[0], from[1]), new Point2d(to[0], to[1]), bottom, top, args.Str("look_side") == "right", depth, data);
+                frame = SectionService.CreateVertical(doc, new Point2d(from[0], from[1]), new Point2d(to[0], to[1]), bottom, top, args.Str("look_side") == "right", depth, opposite, data);
                 break;
             }
             case "plane":
@@ -201,7 +201,7 @@ internal static class SectionTools
                 var y = args.Vec("y_axis", 3) ?? throw new ArgumentException("plane needs y_axis.");
                 var w = args.Num("width") ?? throw new ArgumentException("plane needs width.");
                 var h = args.Num("height") ?? throw new ArgumentException("plane needs height.");
-                frame = SectionService.CreateOnPlane(doc, new Point3d(o[0], o[1], o[2]), new Vector3d(x[0], x[1], x[2]), new Vector3d(y[0], y[1], y[2]), w, h, depth, data);
+                frame = SectionService.CreateOnPlane(doc, new Point3d(o[0], o[1], o[2]), new Vector3d(x[0], x[1], x[2]), new Vector3d(y[0], y[1], y[2]), w, h, depth, opposite, data);
                 break;
             }
             default: throw new ArgumentException("kind must be point, horizontal, vertical or plane.");

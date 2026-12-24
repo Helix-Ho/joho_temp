@@ -83,7 +83,7 @@ public sealed class SectionData
     /// <summary>절단면 반대편도 그린다(예: 평면에서 위쪽의 선).</summary>
     public bool Opposite { get; set; }
     /// <summary>반대편 깊이(mm).</summary>
-    public double OppositeDepth { get; set; } = 1500;
+    public double OppositeDepth { get; set; } = SectionDefaults.PlanAbove;
     /// <summary>도면 번호(DWG NO.).</summary>
     public string Number { get; set; } = "";
     /// <summary>파일 번호(DWG FILE NO.).</summary>

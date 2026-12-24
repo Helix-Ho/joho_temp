@@ -326,6 +326,27 @@ public class Revision1Tests
     }
 }
 
+public class SectionDefaultTests
+{
+    [Fact]
+    public void 평면도의_기본값은_절단_1200_아래_3000_위_1800()
+    {
+        Assert.Equal(1200, SectionDefaults.CutHeight);
+        Assert.Equal(3000, SectionDefaults.PlanDepth);
+        Assert.Equal(1800, SectionDefaults.PlanAbove);
+        // 절단 높이 + 위쪽 거리 = 층고 3000: 위층 슬래브 아랫면까지만 읽는다.
+        Assert.Equal(3000, SectionDefaults.CutHeight + SectionDefaults.PlanAbove);
+    }
+
+    [Fact]
+    public void 반대편_깊이를_적지_않은_단면은_1800()
+    {
+        Assert.Equal(1800, new SectionData().OppositeDepth);
+        Assert.Equal(1800, SectionData.Parse("{\"id\":\"a\",\"name\":\"b\"}")!.OppositeDepth);
+        Assert.Equal(1500, SectionData.Parse("{\"id\":\"a\",\"oppositeDepth\":1500}")!.OppositeDepth);
+    }
+}
+
 public class PaperOverflowTests
 {
     private static readonly PaperDef Paper = Standard.LoadBuiltIn().DefaultPaper;

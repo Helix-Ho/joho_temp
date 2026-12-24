@@ -18,6 +18,8 @@ namespace Joho.Commands;
 /// - 2점: 작업 평면과 나란한 사각형의 대각 두 모서리.
 /// - 3점: 밑변 두 점과 높이. 어떤 기울기든 된다.
 /// 그리는 동안의 미리보기는 완성된 단면과 같은 모습이다.
+/// 수평 단면(평면도)은 찍은 자리(바닥)에서 CutHeight만큼 위에서 자르고, 아래로 Depth, 위로 Above만큼 읽는다.
+/// 수직 단면은 찍은 자리에서 자르고 모델 끝까지 본다(Above는 쓰지 않는다. 반대편은 패널에서 켠다).
 /// </summary>
 public sealed class JohoSectionCommand : Command
 {
@@ -32,7 +34,8 @@ public sealed class JohoSectionCommand : Command
     private static Mode mode = Mode.Point;
     private static int scale = PaperFit.DefaultScale;
     private static double depth;      // 0 = 자동
-    private static double offset;
+    private static double cutHeight = SectionDefaults.CutHeight;
+    private static double above = SectionDefaults.PlanAbove;
     private static bool flip;
     private static int planeIndex;    // PlaneNames의 색인
 
@@ -41,7 +44,8 @@ public sealed class JohoSectionCommand : Command
     {
         public OptionInteger Scale = new(scale, 1, 100_000);
         public OptionDouble Depth = new(depth, 0, 1e7);
-        public OptionDouble Offset = new(offset);
+        public OptionDouble CutHeight = new(cutHeight);
+        public OptionDouble Above = new(above, 0, 1e7);
         public OptionToggle Flip = new(flip, "No", "Yes");
         private int planeOption = -1;
 
@@ -53,8 +57,9 @@ public sealed class JohoSectionCommand : Command
             get.AddOptionInteger("Scale", ref Scale, "축척의 분모 (200 = 1/200)");
             if (mode == Mode.Point) planeOption = get.AddOptionList("Plane", PlaneNames, planeIndex);
             get.AddOptionToggle("Flip", ref Flip);
-            get.AddOptionDouble("Depth", ref Depth, "보는 깊이 mm (0 = 자동)");
-            get.AddOptionDouble("Offset", ref Offset, "찍은 자리에서 보는 사람 쪽으로 띄우는 거리 mm");
+            get.AddOptionDouble("CutHeight", ref CutHeight, "평면도의 절단 높이: 찍은 자리(바닥)에서 위로 mm");
+            get.AddOptionDouble("Depth", ref Depth, "절단면에서 보는 방향으로 읽는 거리 mm (0 = 자동: 평면도 3000, 그 밖에는 모델 끝까지)");
+            get.AddOptionDouble("Above", ref Above, "평면도에서 절단면 위쪽으로 읽는 거리 mm (0 = 끔)");
         }
 
         /// <summary>옵션을 골랐을 때. 그리기 방식이 바뀌었으면 true.</summary>
@@ -73,7 +78,8 @@ public sealed class JohoSectionCommand : Command
         {
             scale = Scale.CurrentValue;
             depth = Depth.CurrentValue;
-            offset = Offset.CurrentValue;
+            cutHeight = CutHeight.CurrentValue;
+            above = Above.CurrentValue;
             flip = Flip.CurrentValue;
         }
     }
@@ -121,8 +127,11 @@ public sealed class JohoSectionCommand : Command
         SectionFrame frame;
         try
         {
+            var up = AboveFor(rect);
+            var data = new SectionData { Scale = scale };
+            if (up > 0) data.OppositeDepth = up;
             frame = SectionService.CreateOnPlane(doc, rect.Plane.Origin, rect.Plane.XAxis, rect.Plane.YAxis, rect.Width, rect.Height,
-                DepthFor(rect), new SectionData { Scale = scale });
+                DepthFor(rect), up > 0, data);
         }
         catch (ArgumentException error) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
 
@@ -133,7 +142,7 @@ public sealed class JohoSectionCommand : Command
         doc.Objects.Select(frame.ObjectId);
         Rhino.UI.Panels.OpenPanel(UI.JohoPanel.PanelId);
         UI.JohoPanel.RequestSelect(doc, frame.Data.Id);
-        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Orientation}, {frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
+        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Orientation}, {frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
         doc.Views.Redraw();
         return Result.Success;
     }
@@ -176,17 +185,19 @@ public sealed class JohoSectionCommand : Command
     private void Draw(DisplayPipeline display, Rect rect) =>
         SectionGlyph.Draw(display, Shape(rect), color, GlyphParts.All & ~GlyphParts.Label, paper);
 
-    private GlyphShape Shape(Rect rect) => new(rect.Plane, rect.Width, rect.Height, DepthFor(rect), 0, options.Scale.CurrentValue, null);
+    private GlyphShape Shape(Rect rect) => new(rect.Plane, rect.Width, rect.Height, DepthFor(rect), AboveFor(rect), options.Scale.CurrentValue, null);
 
-    /// <summary>뒤집기와 띄우기를 적용한다.</summary>
+    private static bool IsHorizontal(Rect rect) => SectionService.IsHorizontal(rect.Plane);
+
+    /// <summary>뒤집기와 절단 높이를 적용한다. 절단 높이는 수평 단면에만: 보는 방향과 상관없이 세계의 위쪽으로 올린다.</summary>
     private Rect Finish(Rect rect)
     {
         var plane = rect.Plane;
         if (options.Flip.CurrentValue)
             // 같은 사각형을 반대쪽에서 본다: 도면의 위는 그대로, 좌우가 바뀐다.
             plane = new Plane(plane.PointAt(rect.Width, 0), -plane.XAxis, plane.YAxis);
-        if (Math.Abs(options.Offset.CurrentValue) > 0)
-            plane.Origin += plane.ZAxis * options.Offset.CurrentValue;
+        if (IsHorizontal(rect))
+            plane.Origin += Vector3d.ZAxis * options.CutHeight.CurrentValue;
         return rect with { Plane = plane };
     }
 
@@ -194,12 +205,15 @@ public sealed class JohoSectionCommand : Command
     private double DepthFor(Rect rect)
     {
         if (options.Depth.CurrentValue > 0) return options.Depth.CurrentValue;
-        if (Math.Abs(rect.Plane.ZAxis * Vector3d.ZAxis) > 0.999) return SectionService.DefaultPlanDepth;
+        if (IsHorizontal(rect)) return SectionService.DefaultPlanDepth;
         if (!model.IsValid) return 5000;
         // 도면 좌표의 Z는 보는 사람 쪽이므로, 보는 방향의 끝은 Z가 가장 작은 곳이다.
         var far = model.GetCorners().Min(corner => (corner - rect.Plane.Origin) * rect.Plane.ZAxis);
         return Math.Max(1000, Math.Ceiling((-far + 100) / 100) * 100);
     }
+
+    /// <summary>반대편(평면도에서는 위쪽)으로 읽는 거리. 수평 단면에만 쓴다. 0이면 끈다.</summary>
+    private double AboveFor(Rect rect) => IsHorizontal(rect) ? options.Above.CurrentValue : 0;
 
     private static Plane CPlane(RhinoViewport? viewport) => viewport?.ConstructionPlane() ?? Plane.WorldXY;
 
