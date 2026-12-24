@@ -17,6 +17,7 @@ DWG는 Rhino가 내보낼 때 스스로 다시 읽어 견준다(joho_export 결�
 import argparse
 import collections
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -62,6 +63,42 @@ def entities(doc):
             continue
         for e in block:
             yield e
+
+
+def text_measure(family):
+    """표준 글꼴로 글자 폭을 재는 함수(대문자 높이 1일 때의 폭). 글꼴 파일이 없으면 None."""
+    import glob
+    from PIL import ImageFont
+    folders = ["~/Library/Fonts", "/Library/Fonts", "/System/Library/Fonts", "~/.fonts", "/usr/share/fonts", "C:/Windows/Fonts"]
+    wanted = family.replace(" ", "").lower()
+    for folder in folders:
+        for path in sorted(glob.glob(os.path.join(os.path.expanduser(folder), "**", "*.[ot]tf"), recursive=True)):
+            name = os.path.splitext(os.path.basename(path))[0].replace(" ", "").lower()
+            if name in (wanted, wanted + "r", wanted + "regular", wanted + "-regular"):
+                font = ImageFont.truetype(path, 1000)
+                top, bottom = font.getbbox("H")[1], font.getbbox("H")[3]
+                cap = float(bottom - top)
+                return lambda text: font.getlength(text) / cap
+    return None
+
+
+def text_extent(entity, measure):
+    """글자 개체의 실제 범위(여러 줄·회전은 없다고 본다: JOHO가 쓰는 글자는 모두 한 줄, 수평이다)."""
+    from ezdxf.math import Vec3
+    if entity.dxftype() == "MTEXT":
+        text, height, at = entity.plain_text(), entity.dxf.char_height, Vec3(entity.dxf.insert)
+        attach = entity.dxf.get("attachment_point", 1)
+        column, row = (attach - 1) % 3, (attach - 1) // 3          # 0 왼쪽·1 가운데·2 오른쪽 / 0 위·1 중간·2 아래
+    else:
+        text, height = entity.dxf.text, entity.dxf.height
+        column, row = min(entity.dxf.get("halign", 0), 2), {0: 2, 1: 2, 2: 1, 3: 0}.get(entity.dxf.get("valign", 0), 2)
+        at = Vec3(entity.dxf.align_point if (column or entity.dxf.get("valign", 0)) and entity.dxf.hasattr("align_point") else entity.dxf.insert)
+    if measure is None:
+        return [at]
+    width = measure(text) * height
+    left = at.x - width * column / 2
+    bottom = at.y - height * (2 - row) / 2
+    return [Vec3(left, bottom), Vec3(left + width, bottom + height)]
 
 
 def check_dxf(path, std, report):
@@ -116,10 +153,19 @@ def check_dxf(path, std, report):
             bad = [e for e in doc.modelspace() if e.dxf.layer == name and abs(e.dxf.get("ltscale", 1.0) - scale) > 1e-6]
             report.check(not bad, f"{name}: 선종류 축척이 도면 축척({scale})과 다른 개체 {len(bad)}개")
 
-    # 도면이 도곽 안에 있는가
+    # 도면이 도곽 안에 있는가.
+    # 글자는 따로 잰다: Rhino가 쓰는 MTEXT의 폭(group 41)은 줄바꿈용 상자라 실제 글자보다 두 배쯤 넓다.
+    # 그 상자로 재면 왼쪽 정렬된 큰 글자(회사 이름)가 종이 밖으로 나간 것처럼 보인다. 표준 글꼴로 실제 폭을 잰다.
     if scale:
         from ezdxf import bbox
-        box = bbox.extents(doc.modelspace(), fast=True)
+        from ezdxf.math import BoundingBox
+        texts = [e for e in doc.modelspace() if e.dxftype() in ("TEXT", "MTEXT")]
+        box = bbox.extents((e for e in doc.modelspace() if e.dxftype() not in ("TEXT", "MTEXT")), fast=True)
+        measure = text_measure(paper["font"])
+        if measure is None:
+            report.note(f"글꼴 파일({paper['font']})을 찾지 못해 글자는 기준점만 봄")
+        for e in texts:
+            box.extend(text_extent(e, measure))
         w, h = paper["width"] * scale, paper["height"] * scale
         tol = w * 1e-4
         report.check(box.extmin.x > -tol and box.extmin.y > -tol and box.extmax.x < w + tol and box.extmax.y < h + tol,

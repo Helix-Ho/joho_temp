@@ -58,6 +58,11 @@ public sealed class ProjectInfo
     public string Project1 { get; set; } = "";
     public string Project2 { get; set; } = "";
     public string Project3 { get; set; } = "";
+    /// <summary>
+    /// 표제란 아래 회사 연락처(위에서 아래로 한 줄씩). null이면 이 파일에서 아직 정하지 않았다:
+    /// 그 컴퓨터가 기억한 값이나 표준 기본값을 쓰고, 도면을 처음 만들 때 여기에 적어 둔다.
+    /// </summary>
+    public List<string>? Contact { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
     public static ProjectInfo Parse(string? json) =>

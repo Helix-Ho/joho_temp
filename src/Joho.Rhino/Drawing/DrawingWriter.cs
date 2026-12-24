@@ -18,6 +18,7 @@ public readonly record struct SheetPlace(Point3d Origin, int Scale, PaperDef Pap
     public Point3d AreaCenter => At((Paper.DrawingArea[0] + Paper.DrawingArea[2]) / 2, (Paper.DrawingArea[1] + Paper.DrawingArea[3]) / 2);
 }
 
+/// <param name="FitsPaper">그려진 내용이 종이의 도면 칸 안에 있는가(단면 사각형이 칸보다 큰 것은 상관없다).</param>
 public sealed record WriteResult(int Lines, int Fills, Dictionary<string, int> ByLayer, bool FitsPaper, List<string> Warnings, double Seconds, int Unclassified);
 
 /// <summary>
@@ -133,6 +134,15 @@ public static class DrawingWriter
         return new SheetPlace(new Point3d(Math.Ceiling(x / 1000) * 1000, Math.Floor(y / 1000) * 1000, 0), frame.Data.Scale, paper);
     }
 
+    /// <summary>그려진 선과 채움의 범위 [x0, y0, x1, y1] (도면 좌표). 그려진 것이 없으면 null.</summary>
+    public static double[]? ContentBounds(EngineOutput output)
+    {
+        var box = BoundingBox.Empty;
+        foreach (var line in output.Lines) box.Union(line.Curve.GetBoundingBox(true));
+        foreach (var region in output.Regions) box.Union(region.Outer.GetBoundingBox(true));
+        return box.IsValid ? new[] { box.Min.X, box.Min.Y, box.Max.X, box.Max.Y } : null;
+    }
+
     /// <summary>도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 도면 칸 가운데에 둔다.</summary>
     public static Transform ToSheet(SectionFrame frame, SheetPlace place)
     {
@@ -151,11 +161,17 @@ public static class DrawingWriter
             warnings.Add($"모델 단위가 mm가 아닙니다({doc.ModelUnitSystem}). JOHO는 mm 모델을 기준으로 하므로 종이 크기와 축척이 맞지 않습니다.");
         var place = Place(doc, frame, allocate: true);
         var paper = place.Paper;
-        var fits = PaperFit.Fits(paper, place.Scale, frame.Width, frame.Height, 0.01);
+        // 종이에 들어가는지는 단면 사각형이 아니라 그려진 내용으로 본다. 사각형을 넉넉히 잡아도 내용이 도면 칸 안이면 문제없는 도면이다.
+        // 넘더라도 줄이지 않는다: 도면은 언제나 정한 축척 그대로다.
+        var content = ContentBounds(output);
+        var (overX, overY) = PaperFit.Overflow(paper, place.Scale, frame.Width, frame.Height, content);
+        var fits = overX <= 0 && overY <= 0;
         if (!fits)
         {
-            var (w, h) = PaperFit.ModelSize(paper, place.Scale);
-            warnings.Add($"단면 범위({frame.Width:0}×{frame.Height:0}mm)가 A3 {PaperFit.ScaleText(place.Scale)}의 도면 칸({w:0}×{h:0}mm)보다 큽니다.");
+            var parts = new List<string>();
+            if (overX > 0) parts.Add($"가로 {overX:0}mm");
+            if (overY > 0) parts.Add($"세로 {overY:0}mm");
+            warnings.Add($"도면 내용이 A3 {PaperFit.ScaleText(place.Scale)}의 도면 칸 밖으로 나갑니다({string.Join(", ", parts)}). 맞는 축척: {PaperFit.ScaleText(PaperFit.SuggestScaleForContent(paper, frame.Width, frame.Height, content))}");
         }
         var toSheet = ToSheet(frame, place);
         var id = frame.Data.Id;
@@ -272,17 +288,35 @@ public static class DrawingWriter
                         break;
                 }
             }
+            // 표제란 칸. 값이 없는 칸은 표준의 기본 글을 쓰고, 고정 칸(회사 이름)은 언제나 기본 글이다.
+            // 여러 줄 칸(회사 연락처)은 마지막 줄이 칸의 자리에 오고 앞줄이 그 위로 쌓인다.
+            JohoDoc.PinContact(doc);
             var values = new Dictionary<string, string>
             {
                 ["project1"] = project.Project1, ["project2"] = project.Project2, ["project3"] = project.Project3,
                 ["title"] = frame.Data.Name, ["date"] = frame.Data.DateText(DateTime.Now), ["scale"] = PaperFit.ScaleText(place.Scale),
                 ["number"] = frame.Data.Number, ["fileNumber"] = frame.Data.FileNumber,
+                [TitleLines.Contact] = string.Join("\n", JohoDoc.GetContact(doc)),
             };
+            // 회사 이름 칸의 왼쪽 끝 ~ 연락처 칸의 오른쪽 끝이 회사 정보 칸의 폭이다. 그보다 긴 연락처 줄은 알린다.
+            var contactRoom = paper.Fields.TryGetValue(TitleLines.Company, out var companyField) && paper.Fields.TryGetValue(TitleLines.Contact, out var contactField)
+                ? Math.Abs(contactField.X - companyField.X) * place.Scale
+                : double.MaxValue;
             foreach (var (key, field) in paper.Fields)
             {
-                if (!values.TryGetValue(key, out var value) || string.IsNullOrWhiteSpace(value)) continue;
+                var rows = field.Fixed || !values.TryGetValue(key, out var value) ? field.DefaultLines : TitleLines.Parse(value);
+                if (rows.Length == 0) continue;
                 var justification = Enum.TryParse<TextJustification>(field.Justify, out var parsed) ? parsed : TextJustification.BottomLeft;
-                doc.Objects.AddText(MakeText(doc, value, place.At(field.X, field.Y), field.Height, place.Scale, justification, font), Attributes(paper.FieldLayer));
+                var spacing = field.LineSpacing > 0 ? field.LineSpacing : field.Height * 1.6;
+                for (var i = 0; i < rows.Length; i++)
+                {
+                    var text = MakeText(doc, rows[i], place.At(field.X, field.Y + (rows.Length - 1 - i) * spacing), field.Height, place.Scale, justification, font);
+                    doc.Objects.AddText(text, Attributes(paper.FieldLayer));
+                    if (key != TitleLines.Contact) continue;
+                    var box = text.GetBoundingBox(true);
+                    var width = box.IsValid ? (box.Max.X - box.Min.X) * (doc.LayoutSpaceAnnotationScalingEnabled ? place.Scale : 1) : 0;
+                    if (width > contactRoom) warnings.Add($"회사 연락처의 '{rows[i]}' 줄이 표제란 칸보다 깁니다.");
+                }
             }
 
             // 종이(레이아웃)

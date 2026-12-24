@@ -247,11 +247,18 @@ public sealed class PaperDef
     public string Font { get; set; } = "";
     /// <summary>도면이 들어가는 칸 [x0, y0, x1, y1].</summary>
     public double[] DrawingArea { get; set; } = Array.Empty<double>();
+    /// <summary>
+    /// 점 하나로 단면을 만들 때의 사각형 크기 [폭, 높이](종이 위 mm). 도면 칸에서 축선 기호와 치수 자리를 뺀 크기다.
+    /// 없으면 도면 칸에서 사방 35mm를 뺀다.
+    /// </summary>
+    public double[]? FitArea { get; set; }
     public Dictionary<string, FieldDef> Fields { get; set; } = new();
     public string FieldLayer { get; set; } = "";
 
     [JsonIgnore] public double AreaWidth => DrawingArea[2] - DrawingArea[0];
     [JsonIgnore] public double AreaHeight => DrawingArea[3] - DrawingArea[1];
+    [JsonIgnore] public double FitWidth => FitArea is { Length: 2 } f && f[0] > 0 ? Math.Min(f[0], AreaWidth) : Math.Max(AreaWidth - 70, AreaWidth / 2);
+    [JsonIgnore] public double FitHeight => FitArea is { Length: 2 } f && f[1] > 0 ? Math.Min(f[1], AreaHeight) : Math.Max(AreaHeight - 70, AreaHeight / 2);
 }
 
 /// <summary>표제란의 글자 칸 하나.</summary>
@@ -263,4 +270,41 @@ public sealed class FieldDef
     public double Height { get; set; }
     /// <summary>BottomLeft, BottomRight, MiddleRight, MiddleCenter …</summary>
     public string Justify { get; set; } = "BottomLeft";
+    /// <summary>입력이 없을 때 쓰는 글. 여러 줄이면 줄바꿈으로 나눈다. 도곽 블록 안의 같은 글자는 이 칸이 대신한다.</summary>
+    public string? Default { get; set; }
+    /// <summary>true면 고칠 수 없다(언제나 Default).</summary>
+    public bool Fixed { get; set; }
+    /// <summary>여러 줄일 때 줄 간격(mm). (X, Y)는 마지막 줄의 자리이고 앞줄은 그 위로 쌓인다.</summary>
+    public double LineSpacing { get; set; }
+
+    [JsonIgnore]
+    public string[] DefaultLines => TitleLines.Parse(Default);
+}
+
+/// <summary>표제란의 여러 줄 칸(회사 연락처)을 다룬다.</summary>
+public static class TitleLines
+{
+    /// <summary>회사 이름 칸(고정)과 연락처 칸의 이름.</summary>
+    public const string Company = "company";
+    public const string Contact = "contact";
+    public const int MaxLines = 5;
+
+    /// <summary>글을 줄로 나눈다. 빈 줄과 앞뒤 빈칸은 버리고, 많으면 앞에서부터 MaxLines줄만 쓴다.</summary>
+    public static string[] Parse(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? Array.Empty<string>() : Clean(text.Split('\n'));
+
+    public static string[] Clean(IEnumerable<string?>? lines) =>
+        lines is null ? Array.Empty<string>() : lines.Select(l => (l ?? "").Trim()).Where(l => l.Length > 0).Take(MaxLines).ToArray();
+
+    /// <summary>쓸 값: 이 파일에 저장된 것 → 이 컴퓨터가 기억한 것 → 표준 기본값.</summary>
+    public static string[] Resolve(IEnumerable<string>? file, IEnumerable<string>? machine, FieldDef? field)
+    {
+        if (file is not null) return Clean(file);
+        if (machine is not null && Clean(machine) is { Length: > 0 } remembered) return remembered;
+        return field?.DefaultLines ?? Array.Empty<string>();
+    }
+
+    /// <summary>도곽 블록의 글자와 칸의 기본 글을 견줄 때 쓰는 꼴(빈칸 차이는 무시).</summary>
+    public static string Normalize(string? text) =>
+        string.Join(" ", (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 }

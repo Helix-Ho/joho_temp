@@ -27,7 +27,22 @@ public static class SectionStore
         return doc.Layers.Add(new Layer { Name = child, ParentLayerId = doc.Layers[root].Id, Color = color });
     }
 
-    public static int SectionLayer(RhinoDoc doc) => EnsureLayer(doc, JohoKeys.SectionLayer, Color.FromArgb(220, 60, 40));
+    /// <summary>예전 판이 단면 레이어에 주던 기본색(빨강).</summary>
+    private static readonly Color OldSectionColor = Color.FromArgb(220, 60, 40);
+
+    /// <summary>단면 레이어의 처음 색: 먹색. 뷰 바탕이 어두우면 밝은 회색. 단면은 이 레이어의 색으로 그려지고, 색을 바꾸면 따라간다.</summary>
+    public static Color DefaultSectionColor => DrawingLayers.DarkViewport ? Color.FromArgb(235, 235, 235) : Color.FromArgb(34, 34, 34);
+
+    public static int SectionLayer(RhinoDoc doc) => EnsureLayer(doc, JohoKeys.SectionLayer, DefaultSectionColor);
+
+    /// <summary>예전 판이 만든 단면 레이어가 그때의 기본색 그대로면 지금의 기본색으로 바꾼다. 사용자가 고른 색은 두고, 바꿨으면 true.</summary>
+    public static bool RefreshSectionLayerColor(RhinoDoc doc)
+    {
+        var index = doc.Layers.FindByFullPath(JohoKeys.RootLayer + "::" + JohoKeys.SectionLayer, -1);
+        if (index < 0 || doc.Layers[index].Color.ToArgb() != OldSectionColor.ToArgb()) return false;
+        doc.Layers[index].Color = DefaultSectionColor;
+        return true;
+    }
 
     // ---- 읽기
 

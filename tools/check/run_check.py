@@ -73,12 +73,12 @@ def main():
     plan = existing["1층 평면도"]
     check("평면: 아래를 봄", plan["view_direction"] == [0, 0, -1] and plan["orientation"] == "horizontal", plan)
     check("평면: 크기", plan["width"] == 18000 and plan["height"] == 14000, plan)
-    check("평면: A3에 들어가는 가장 큰 축척(1/60)을 제안", plan["scale"] == 60 and plan["fits_a3"], plan)
+    check("평면: A3에 들어가는 가장 큰 축척(1/60)을 제안", plan["scale"] == 60 and plan["rect_fits_a3"], plan)
     sect = existing["A-A 단면도"]
     check("수직: 선의 왼쪽(북)을 봄", sect["view_direction"] == [0, 1, 0] and sect["orientation"] == "vertical", sect)
     elev = existing["남측 입면도"]
     check("입면: 깊이는 모델 끝까지", elev["depth"] and elev["depth"] >= 20000, elev)
-    check("입면: 넓은 범위는 1/100을 제안", elev["scale"] == 100 and elev["fits_a3"], elev)
+    check("입면: 넓은 범위는 1/100을 제안", elev["scale"] == 100 and elev["rect_fits_a3"], elev)
 
     print("도면")
     results = {}
@@ -109,12 +109,36 @@ def main():
 
     print("단면 수정")
     updated = must("joho_section_update", {"section": "1층 평면도", "number": "A-101", "scale": 30})
-    check("축척 1/30에서는 A3를 넘음", updated["scale"] == 30 and not updated["fits_a3"], updated)
+    check("축척 1/30에서는 사각형이 A3 도면 칸보다 큼", updated["scale"] == 30 and not updated["rect_fits_a3"], updated)
     updated = must("joho_section_update", {"section": "1층 평면도", "scale": 100, "depth": 1500})
-    check("깊이 변경", updated["depth"] == 1500 and updated["fits_a3"], updated)
+    check("깊이 변경", updated["depth"] == 1500 and updated["rect_fits_a3"], updated)
     flipped = must("joho_section_update", {"section": "A-A 단면도", "flip": True})
     check("뒤집으면 남쪽을 봄", flipped["view_direction"] == [0, -1, 0] and flipped["width"] == sect["width"], flipped)
     must("joho_section_update", {"section": "A-A 단면도", "flip": True})
+
+    print("점으로 만들기")
+    p = must("joho_section_create", {"kind": "point", "name": "점 평면", "center": [6000, 4000, 1200]})
+    check("기본 축척 1/200, 크기는 종이 위 280×210mm", p["scale"] == 200 and p["width"] == 56000 and p["height"] == 42000 and p["rect_fits_a3"], p)
+    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 28000, 4000 - 21000, 1200] and p["view_direction"] == [0, 0, -1] and p["depth"] == 2000, p)
+    must("joho_section_delete", {"section": p["id"]})
+    p = must("joho_section_create", {"kind": "point", "name": "점 정면", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100})
+    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 28000, p)
+    must("joho_section_delete", {"section": p["id"]})
+    p = must("joho_section_create", {"kind": "point", "name": "점 우측", "center": [20000, 4000, 3000], "plane": "yz", "scale": 100, "flip": True})
+    check("yz + flip: 왼쪽에서(+X 쪽을) 봄", p["view_direction"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1], p)
+    must("joho_section_delete", {"section": p["id"]})
+
+    print("종이에 맞는지는 그려진 내용으로 본다")
+    # 주변 건물(6×9m)의 꼭대기만 자르는, 넉넉한 사각형(22×30m).
+    big = must("joho_section_create", {"kind": "horizontal", "name": "큰 사각형", "corner_a": [10000, -10000], "corner_b": [32000, 20000],
+                                       "cut_z": 9000, "depth": 300, "scale": 50})
+    check("사각형은 1/50 도면 칸보다 큼", not big["rect_fits_a3"], big)
+    drawn = must("joho_drawing_update", {"section": big["id"]})["drawings"][0]
+    check("내용이 칸 안이면 맞는 것으로 보고 경고하지 않음", drawn["fits_a3"] and drawn["lines"] > 0 and not any("도면 칸" in w for w in drawn.get("warnings", [])), drawn)
+    must("joho_section_update", {"section": big["id"], "scale": 20})
+    drawn = must("joho_drawing_update", {"section": big["id"]})["drawings"][0]
+    check("1/20에서는 내용이 칸을 넘어 경고(넘는 양, 맞는 축척)", not drawn["fits_a3"] and any("밖으로" in w and "맞는 축척" in w for w in drawn.get("warnings", [])), drawn)
+    must("joho_section_delete", {"section": big["id"]})
 
     print("설정")
     settings = must("joho_settings_update", {"unclassified": "exclude", "auto_update": False})["settings"]
@@ -136,6 +160,12 @@ def main():
     check("공사명", sheet["project"]["project1"] == "JOHO 시험 주택", sheet["project"])
     check("도면번호는 그대로, 파일번호 추가", sheet["sheet"]["number"] == "A-101" and sheet["sheet"]["file_number"] == "F-001", sheet["sheet"])
 
+    # 회사 연락처: 줄 수를 바꿔도 되고, 고친 값은 파일에 남는다(이 컴퓨터도 기억한다. 검사가 끝나면 기본값으로 되돌린다).
+    sheet = must("joho_sheet_update", {"contact": ["JOHO-CHECK-ADDRESS 1", "JOHO-CHECK-TEL"]})
+    check("연락처 두 줄", sheet["contact"] == ["JOHO-CHECK-ADDRESS 1", "JOHO-CHECK-TEL"], sheet)
+    _, failed = call("joho_sheet_update", {"contact": ["1", "2", "3", "4", "5", "6"]})
+    check("연락처는 5줄까지", failed)
+
     print("내보내기")
     folder = tempfile.mkdtemp(prefix="joho_check_")
     try:
@@ -148,6 +178,14 @@ def main():
         check("CAD 파일을 다시 읽어 견준 결과", all(f.get("check", {}).get("ok") for f in cad), [f for f in cad if not f.get("check", {}).get("ok")])
         _, failed = call("joho_export", {"folder": folder, "formats": ["bmp"]})
         check("없는 형식은 거절", failed)
+        dxf = open(next(f["path"] for f in files if f["format"] == "dxf"), encoding="utf-8", errors="replace").read()
+        check("DXF에 고친 연락처와 회사 이름", "JOHO-CHECK-TEL" in dxf and "JOHO-CHECK-ADDRESS 1" in dxf and "ARCHITECTURE" in dxf)
+        check("DXF에 예전 기본 연락처는 없음", "02)6257-9101" not in dxf)
+        sheet = must("joho_sheet_update", {"contact": []})
+        check("빈 목록은 기본 연락처 세 줄로", len(sheet["contact"]) == 3 and sheet["contact"][-1] == "02)6257-9101", sheet)
+        files = must("joho_export", {"folder": folder, "formats": ["dxf"], "sections": ["1층 평면도"]})["files"]
+        dxf = open(files[0]["path"], encoding="utf-8", errors="replace").read()
+        check("기본 연락처가 DXF에", "02)6257-9101" in dxf and "JOHO-CHECK-TEL" not in dxf)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     reply = rpc("tools/call", {"name": "joho_drawing_image", "arguments": {"section": "1층 평면도", "dpi": 60}})

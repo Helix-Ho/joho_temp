@@ -23,24 +23,31 @@ internal static class SectionTools
         McpHost.Add("joho_section_list",
             "List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: " +
             "horizontal = plan, vertical = section, placed outside the building = elevation. Frame: origin = lower-left corner of the drawing, " +
-            "x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward.",
+            "x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself " +
+            "is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).",
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true,
             args => new JsonObject { ["sections"] = SectionList(CoreTools.Doc(args)) });
 
         McpHost.Add("joho_section_create",
-            "Create a JohoSection. kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). " +
+            "Create a JohoSection. kind=point (what the JohoSection command does by default): a rectangle centred on 'center', sized so that it fits " +
+            "the A3 drawing area at 'scale' with room left for grid lines and dimensions (280×210 mm on paper; scale defaults to 200); " +
+            "plane=xy looks down (plan), zx looks from −Y toward +Y (like the Front view), yz looks from +X toward −X (like the Right view); flip=true looks from the other side. " +
+            "kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). " +
             "kind=vertical: a section/elevation along the line from→to between bottom_z and top_z, looking to the LEFT of the from→to direction " +
             "(look_side=right for the other side). kind=plane: any orientation from origin, x_axis, y_axis, width, height (the view looks along " +
             "−(x_axis × y_axis)). Only what lies inside the rectangle and within depth behind it is drawn. Does not create the drawing; call joho_drawing_update.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
-                ["kind"] = McpTool.Enum("How the rectangle is given.", "horizontal", "vertical", "plane"),
+                ["kind"] = McpTool.Enum("How the rectangle is given.", "point", "horizontal", "vertical", "plane"),
                 ["name"] = Prop("string", "Drawing title, e.g. '1층 평면도'. Default '도면 N'."),
-                ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: the largest common scale at which the rectangle fits the A3 drawing area."),
+                ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area."),
                 ["depth"] = Prop("number", "How far behind the cut plane to draw, mm. Default 2000 for horizontal, to the far end of the model otherwise."),
                 ["opposite"] = Prop("boolean", "Also draw outlines of what is in front of the cut plane (e.g. beams above a plan) as hidden lines. Default false."),
                 ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm. Default 1500."),
+                ["center"] = Vec("point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200).", 3),
+                ["plane"] = McpTool.Enum("point: orientation in world axes. Default xy.", "xy", "yz", "zx"),
+                ["flip"] = Prop("boolean", "point: look from the other side. Default false."),
                 ["corner_a"] = Vec("horizontal: one corner [x, y].", 2),
                 ["corner_b"] = Vec("horizontal: opposite corner [x, y].", 2),
                 ["cut_z"] = Prop("number", "horizontal: height of the cut plane (model Z), typically floor level + 1200."),
@@ -99,7 +106,8 @@ internal static class SectionTools
         McpHost.Add("joho_drawing_update",
             "Generate or regenerate the 2D drawing of a section (all sections that already have a drawing when 'section' is omitted). The drawing is " +
             "placed in model space at 1:1 with a title block scaled by the drawing scale, on layers JOHO::도면::J-…. Returns counts per J layer, fills, " +
-            "the number of unclassified objects and warnings. User-drawn additions are never touched.",
+            "the number of unclassified objects and warnings. fits_a3 = the drawn content stays inside the A3 drawing area at the section's scale " +
+            "(the drawing is never scaled down to fit; if false, choose a smaller scale or move the section). User-drawn additions are never touched.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
@@ -131,7 +139,7 @@ internal static class SectionTools
             ["depth"] = frame.Depth >= SectionFrame.UnlimitedDepth ? null : Round(frame.Depth),
             ["opposite"] = frame.Data.Opposite,
             ["opposite_depth"] = frame.Data.OppositeDepth,
-            ["fits_a3"] = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01),
+            ["rect_fits_a3"] = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01),
             ["has_drawing"] = DrawingService.HasDrawing(frame),
             ["preview"] = frame.PreviewViewports.Length > 0,
         };
@@ -162,6 +170,12 @@ internal static class SectionTools
         SectionFrame frame;
         switch (args.NeedStr("kind"))
         {
+            case "point":
+            {
+                var c = args.Vec("center", 3) ?? throw new ArgumentException("point needs center.");
+                frame = SectionService.CreateAtPoint(doc, new Point3d(c[0], c[1], c[2]), Plane.WorldXY, args.Str("plane") ?? "xy", args.Bool("flip") ?? false, depth, data);
+                break;
+            }
             case "horizontal":
             {
                 var a = args.Vec("corner_a", 2) ?? throw new ArgumentException("horizontal needs corner_a, corner_b and cut_z.");
@@ -190,7 +204,7 @@ internal static class SectionTools
                 frame = SectionService.CreateOnPlane(doc, new Point3d(o[0], o[1], o[2]), new Vector3d(x[0], x[1], x[2]), new Vector3d(y[0], y[1], y[2]), w, h, depth, data);
                 break;
             }
-            default: throw new ArgumentException("kind must be horizontal, vertical or plane.");
+            default: throw new ArgumentException("kind must be point, horizontal, vertical or plane.");
         }
         doc.Views.Redraw();
         return Describe(doc, frame);

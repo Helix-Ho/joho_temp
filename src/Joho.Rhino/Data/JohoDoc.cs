@@ -83,6 +83,46 @@ public static class JohoDoc
         RaiseChanged(doc, JohoChange.Project);
     }
 
+    // ---- 표제란의 회사 연락처
+
+    private static FieldDef? ContactField(RhinoDoc doc) =>
+        GetStandard(doc).DefaultPaper.Fields.TryGetValue(TitleLines.Contact, out var field) ? field : null;
+
+    /// <summary>표제란에 쓸 회사 연락처(위에서 아래로): 이 파일에 저장된 값 → 이 컴퓨터가 기억한 값 → 표준 기본값.</summary>
+    public static string[] GetContact(RhinoDoc doc) =>
+        TitleLines.Resolve(GetProject(doc).Contact, MachineSettings.Contact, ContactField(doc));
+
+    /// <summary>회사 연락처를 고친다. 이 파일에 저장하고, 이 컴퓨터도 기억해서 다음 새 파일의 기본값이 된다.</summary>
+    public static void SetContact(RhinoDoc doc, IEnumerable<string?> lines, bool remember = true)
+    {
+        var cleaned = TitleLines.Clean(lines);
+        var project = GetProject(doc);
+        project.Contact = cleaned.ToList();
+        if (remember) MachineSettings.Contact = cleaned;
+        SetProject(doc, project);
+    }
+
+    /// <summary>회사 연락처를 표준 기본값으로 되돌리고, 이 컴퓨터가 기억한 값도 지운다.</summary>
+    public static void ResetContact(RhinoDoc doc)
+    {
+        MachineSettings.Contact = null;
+        var project = GetProject(doc);
+        project.Contact = (ContactField(doc)?.DefaultLines ?? Array.Empty<string>()).ToList();
+        SetProject(doc, project);
+    }
+
+    /// <summary>
+    /// 이 파일에 연락처가 아직 적혀 있지 않으면 지금 쓰는 값을 적어 둔다(도면을 처음 만들 때).
+    /// 그래야 다른 컴퓨터에서 열어도 같은 도면이 나온다.
+    /// </summary>
+    public static void PinContact(RhinoDoc doc)
+    {
+        var project = GetProject(doc);
+        if (project.Contact is not null) return;
+        project.Contact = GetContact(doc).ToList();
+        SetProject(doc, project);
+    }
+
     // ---- 레이어
 
     /// <summary>JOHO가 만든 레이어(JOHO 아래)인가.</summary>

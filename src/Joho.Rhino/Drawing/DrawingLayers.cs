@@ -151,12 +151,17 @@ public static class DrawingLayers
 
     private static readonly Dictionary<string, List<TitleMember>> TitleBlocks = new();
 
-    /// <summary>표준 도곽 블록의 내용(내장 자산에서 읽는다).</summary>
+    /// <summary>
+    /// 표준 도곽 블록의 내용(내장 자산에서 읽는다). 표제란 칸이 대신 쓰는 글자(회사 이름, 연락처처럼 칸에 기본 글이 있는 것)는 뺀다.
+    /// </summary>
     public static IReadOnlyList<TitleMember> TitleBlock(Standard std, PaperDef paper)
     {
+        var replaced = paper.Fields.Values.SelectMany(f => f.DefaultLines).Select(TitleLines.Normalize).Where(t => t.Length > 0)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var key = paper.TitleBlock + "\n" + string.Join("\n", replaced.OrderBy(t => t, StringComparer.Ordinal));
         lock (TitleBlocks)
         {
-            if (TitleBlocks.TryGetValue(paper.TitleBlock, out var cached)) return cached;
+            if (TitleBlocks.TryGetValue(key, out var cached)) return cached;
             var file = Assets();
             var definition = file.AllInstanceDefinitions.FirstOrDefault(d => d.Name == paper.TitleBlock)
                 ?? throw new InvalidOperationException($"도곽 블록이 없습니다: {paper.TitleBlock}");
@@ -165,10 +170,11 @@ public static class DrawingLayers
             {
                 var member = file.Objects.FindId(id);
                 if (member is null) continue;
+                if (member.Geometry is TextEntity text && replaced.Contains(TitleLines.Normalize(text.PlainText))) continue;
                 var sourceLayer = file.AllLayers.FindIndex(member.Attributes.LayerIndex)?.Name;
                 members.Add(new TitleMember(member.Geometry, std.FindLayer(sourceLayer) is null ? "J-BORD-FORM" : sourceLayer!));
             }
-            return TitleBlocks[paper.TitleBlock] = members;
+            return TitleBlocks[key] = members;
         }
     }
 

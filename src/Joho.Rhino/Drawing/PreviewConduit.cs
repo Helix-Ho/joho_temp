@@ -2,14 +2,17 @@ using System.Drawing;
 using Joho.Data;
 using Rhino;
 using Rhino.Display;
+using Rhino.DocObjects;
 using Rhino.Geometry;
 
 namespace Joho.Drawing;
 
 /// <summary>
-/// 3D 뷰에 JohoSection을 그린다.
-/// - 모든 단면: 사각형 틀과 이름.
-/// - 미리보기 중인 단면(그 뷰포트에서만): 깊이 상자, A3 안내선, 사각형 안의 절단면 채움과 절단선.
+/// 3D 뷰에 JohoSection을 그린다. 단면의 실체는 Rhino의 클리핑 평면 개체지만, Rhino가 그리는 클리핑 평면의 모습은 숨기고
+/// JOHO의 모습(<see cref="SectionGlyph"/>)으로 대신 그린다. 색은 그 개체의 색(보통 'JOHO::단면' 레이어 색)을 따른다.
+/// - 모든 단면: 굵은 사각형, 꼭짓점 화살표, 이름.
+/// - 고른 단면과 미리보기 중인 단면: 깊이 상자, 반대편 상자, A3 안내선.
+/// - 미리보기 중인 단면(그 뷰포트에서만): 사각형 안의 절단면 채움과 절단선.
 ///   사각형 밖은 Rhino가 자르기만 하고 JOHO는 아무것도 그리지 않는다. 그래서 "도면이 되는 곳"이 구분된다.
 /// Rhino 레이어의 단면 스타일은 건드리지 않는다.
 /// </summary>
@@ -28,11 +31,12 @@ public sealed class PreviewConduit : DisplayConduit
     }
 
     private readonly Dictionary<uint, Cache> caches = new();
-    private static readonly Color FrameColor = Color.FromArgb(220, 60, 40);
-    private static readonly Color GuideColor = Color.FromArgb(40, 110, 220);
     private static readonly Color PaperColor = Color.FromArgb(250, 250, 248);
 
     private PreviewConduit() { }
+
+    /// <summary>JohoSection 명령으로 그리는 중인 단면(아직 문서에 없다). 뷰가 그 범위를 알게 하려고 둔다.</summary>
+    public GlyphShape? Pending { get; set; }
 
     public void Start()
     {
@@ -142,15 +146,46 @@ public sealed class PreviewConduit : DisplayConduit
         }
     }
 
+    // 그리는 것 전부의 범위를 Rhino에 알린다. 빠진 것이 있으면 뷰를 움직일 때 화면의 앞·뒤 자르기 면에 걸려 잘린다.
     protected override void CalculateBoundingBox(CalculateBoundingBoxEventArgs e)
     {
-        if (e.RhinoDoc is null || !caches.TryGetValue(e.RhinoDoc.RuntimeSerialNumber, out var cache)) return;
+        if (e.RhinoDoc is null) return;
+        var paper = JohoDoc.GetStandard(e.RhinoDoc).DefaultPaper;
+        if (Pending is { } pending) e.IncludeBoundingBox(SectionGlyph.Bounds(pending, GlyphParts.All, paper));
+        if (!caches.TryGetValue(e.RhinoDoc.RuntimeSerialNumber, out var cache)) return;
         foreach (var frame in cache.Frames)
-        {
-            foreach (var corner in frame.Corners()) e.IncludeBoundingBox(new BoundingBox(corner, corner));
-            if (frame.Depth < SectionFrame.UnlimitedDepth)
-                foreach (var corner in frame.Corners(-frame.Depth)) e.IncludeBoundingBox(new BoundingBox(corner, corner));
-        }
+            e.IncludeBoundingBox(SectionGlyph.Bounds(GlyphShape.Of(frame), GlyphParts.All, paper));
+    }
+
+    private static bool IsSection(RhinoObject? obj) =>
+        obj is ClippingPlaneObject && !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Section));
+
+    // 모델 뷰에만 그린다. 레이아웃(종이)과 인쇄에는 그리지 않는다.
+    private static bool DrawsIn(DrawEventArgs e) =>
+        e.Viewport is { ViewportType: ViewportType.StandardModelingViewport } && !e.Display.IsPrinting;
+
+    /// <summary>
+    /// Rhino가 JOHO 단면(클리핑 평면 개체)을 그리려 할 때: Rhino의 모습은 그리지 않게 한다.
+    /// 검볼로 끌고 있는 동안에는(모델 변환이 걸려 있다) 그 자리에서 JOHO의 모습을 그려, 움직이는 것이 보이게 한다.
+    /// </summary>
+    protected override void PreDrawObject(DrawObjectEventArgs e)
+    {
+        if (!IsSection(e.RhinoObject)) return;
+        e.DrawObject = false;
+        if (e.Display.ModelTransformIsIdentity || e.RhinoDoc is null || !DrawsIn(e)) return;
+        if (SectionFrame.From(e.RhinoObject) is not { } frame) return;
+        var paper = JohoDoc.GetStandard(e.RhinoDoc).DefaultPaper;
+        e.Display.EnableClippingPlanes(false);
+        try { SectionGlyph.Draw(e.Display, GlyphShape.Of(frame), Rhino.ApplicationSettings.AppearanceSettings.SelectedObjectColor, GlyphParts.All & ~GlyphParts.Label, paper); }
+        finally { e.Display.EnableClippingPlanes(true); }
+    }
+
+    /// <summary>단면의 색: 고르면 Rhino의 선택 색, 잠기면 잠금 색, 아니면 개체의 색(보통 레이어 색).</summary>
+    private static Color ColorOf(RhinoDoc doc, RhinoObject obj, Guid viewportId)
+    {
+        if (obj.IsSelected(false) > 0) return Rhino.ApplicationSettings.AppearanceSettings.SelectedObjectColor;
+        if (obj.IsLocked) return Rhino.ApplicationSettings.AppearanceSettings.LockedObjectColor;
+        return obj.Attributes.DrawColor(doc, viewportId);
     }
 
     protected override void PostDrawObjects(DrawEventArgs e)
@@ -167,32 +202,31 @@ public sealed class PreviewConduit : DisplayConduit
             cache.PreviewId = previewed?.Data.Id;
             cache.Stale = false;
         }
-        if (cache.Frames.Count == 0) return;
-        // 레이아웃(종이)에는 그리지 않는다.
-        if (e.Viewport.ViewportType == ViewportType.PageViewMainViewport) return;
+        if (cache.Frames.Count == 0 || !DrawsIn(e)) return;
 
+        var paper = JohoDoc.GetStandard(doc).DefaultPaper;
         // 틀과 채움은 잘리지 않게 그린다.
         e.Display.EnableClippingPlanes(false);
         try
         {
             foreach (var frame in cache.Frames)
             {
-                var corners = frame.Corners();
-                // 사각형 자체는 Rhino가 클리핑 평면 개체로 그린다. 이름과 축척만 덧붙인다.
-                e.Display.Draw2dText($"{frame.Data.Name}  {PaperFit.ScaleText(frame.Data.Scale)}", FrameColor, corners[3], false, 13);
-                if (!frame.PreviewViewports.Contains(e.Viewport.Id)) continue;
-                DrawPreview(e, doc, frame, cache);
-                e.Display.DrawPolyline(corners.Append(corners[0]).ToArray(), FrameColor, 3);
-                // 보는 방향: 아래 변 가운데에서 보는 쪽으로
-                var mid = frame.Plane.PointAt(frame.Width / 2, 0);
-                e.Display.DrawArrow(new Line(mid, mid + frame.ViewDir * Math.Min(frame.Width, frame.Height) * 0.06), FrameColor);
+                var previewed = frame.PreviewViewports.Contains(e.Viewport.Id);
+                if (previewed) DrawPreview(e, doc, cache);
+                // 숨겼거나 레이어를 끈 단면은 그리지 않는다(미리보기의 절단면은 남는다).
+                if (doc.Objects.FindId(frame.ObjectId) is not { } obj || obj.IsHidden || doc.Layers[obj.Attributes.LayerIndex] is not { IsVisible: true }) continue;
+                var selected = obj.IsSelected(false) > 0;
+                SectionGlyph.Draw(e.Display, GlyphShape.Of(frame), ColorOf(doc, obj, e.Viewport.Id), selected || previewed ? GlyphParts.All : GlyphParts.Basic, paper);
             }
         }
         finally { e.Display.EnableClippingPlanes(true); }
     }
 
-    private static void DrawPreview(DrawEventArgs e, RhinoDoc doc, SectionFrame frame, Cache cache)
+    // 사각형 안의 절단면: 분류별 채움과 절단선. 도면이 되는 곳만 그려진다.
+    private static void DrawPreview(DrawEventArgs e, RhinoDoc doc, Cache cache)
     {
+        var frame = cache.Frames.FirstOrDefault(f => f.Data.Id == cache.PreviewId);
+        if (frame is null) return;
         // 절단면 위에 살짝 띄워 그린다(같은 평면의 개체 단면과 겹쳐 깜빡이지 않게).
         var lift = Math.Max(doc.ModelAbsoluteTolerance * 20, 1.0);
         e.Display.PushModelTransform(Transform.Translation(frame.Plane.ZAxis * lift));
@@ -205,35 +239,5 @@ public sealed class PreviewConduit : DisplayConduit
                 e.Display.DrawCurve(curve, Color.Black, thickness);
         }
         finally { e.Display.PopModelTransform(); }
-
-        // 깊이 상자
-        if (frame.Depth < SectionFrame.UnlimitedDepth)
-        {
-            var front = frame.Corners();
-            var back = frame.Corners(-frame.Depth);
-            e.Display.DrawDottedPolyline(back, FrameColor, true);
-            for (var i = 0; i < 4; i++) e.Display.DrawDottedLine(front[i], back[i], FrameColor);
-        }
-        // 반대편 상자
-        if (frame.Opposite)
-        {
-            var front = frame.Corners();
-            var near = frame.Corners(frame.Data.OppositeDepth);
-            e.Display.DrawDottedPolyline(near, GuideColor, true);
-            for (var i = 0; i < 4; i++) e.Display.DrawDottedLine(front[i], near[i], GuideColor);
-        }
-        // A3 안내선: 이 축척에서 종이의 도면 칸이 담는 범위(단면 사각형과 가운데를 맞춘다)
-        var paper = JohoDoc.GetStandard(doc).DefaultPaper;
-        var (w, h) = PaperFit.ModelSize(paper, frame.Data.Scale);
-        var x0 = (frame.Width - w) / 2;
-        var y0 = (frame.Height - h) / 2;
-        var guide = new[]
-        {
-            frame.Plane.PointAt(x0, y0), frame.Plane.PointAt(x0 + w, y0), frame.Plane.PointAt(x0 + w, y0 + h), frame.Plane.PointAt(x0, y0 + h),
-        };
-        var fits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
-        e.Display.DrawDottedPolyline(guide, fits ? GuideColor : Color.Red, true);
-        e.Display.Draw2dText(fits ? $"A3 {PaperFit.ScaleText(frame.Data.Scale)}" : $"A3 {PaperFit.ScaleText(frame.Data.Scale)} 범위를 넘습니다",
-            fits ? GuideColor : Color.Red, guide[0], false, 12);
     }
 }

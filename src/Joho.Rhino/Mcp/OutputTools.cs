@@ -29,13 +29,15 @@ internal static class OutputTools
 
         McpHost.Add("joho_sheet_update",
             "Fill in the title block. project1..3 are the three project-name lines shared by every sheet of this file. With 'section', also sets that " +
-            "sheet's own fields. The scale and the date (yyyy.MM, when 'date' is empty) are filled in automatically.",
+            "sheet's own fields. The scale and the date (yyyy.MM, when 'date' is empty) are filled in automatically. 'contact' replaces the company contact lines " +
+            "under the company name (the name itself is fixed); it is saved in the file and also remembered on this computer as the default for new files.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
                 ["project1"] = Prop("string", "Project name, line 1. Empty string clears it."),
                 ["project2"] = Prop("string", "Project name, line 2."),
                 ["project3"] = Prop("string", "Project name, line 3."),
+                ["contact"] = ArrayOf(Prop("string", "One line."), "Company contact lines, top to bottom (address, website, e-mail, phone …), at most 5. They are right-aligned and stack upward from the bottom-right corner. An empty array restores the company default."),
                 ["section"] = Prop("string", "Section id or name whose sheet fields to set."),
                 ["title"] = Prop("string", "DRAWING TITLE (also the section's name)."),
                 ["number"] = Prop("string", "DWG NO."),
@@ -102,6 +104,12 @@ internal static class OutputTools
             if (args.Str("project2") is { } p2) { project.Project2 = p2.Trim(); changed = true; }
             if (args.Str("project3") is { } p3) { project.Project3 = p3.Trim(); changed = true; }
             if (changed) JohoDoc.SetProject(doc, project);
+            if (args.StrList("contact") is { } contact)
+            {
+                if (contact.Count > TitleLines.MaxLines) throw new ArgumentException($"'contact' takes at most {TitleLines.MaxLines} lines.");
+                if (contact.Count == 0) JohoDoc.ResetContact(doc);
+                else JohoDoc.SetContact(doc, contact);
+            }
             if (args.Str("section") is { } key && sectionFields.Count > 0)
             {
                 var frame = SectionStore.Find(doc, key);
@@ -116,7 +124,12 @@ internal static class OutputTools
             }
         }
         finally { doc.EndUndoRecord(undo); }
-        var result = new JsonObject { ["project"] = CoreTools.ToNode(JohoDoc.GetProject(doc)) };
+        var saved = JohoDoc.GetProject(doc);
+        var result = new JsonObject
+        {
+            ["project"] = new JsonObject { ["project1"] = saved.Project1, ["project2"] = saved.Project2, ["project3"] = saved.Project3 },
+            ["contact"] = new JsonArray(JohoDoc.GetContact(doc).Select(l => (JsonNode?)JsonValue.Create(l)).ToArray()),
+        };
         if (args.Str("section") is { } shown) result["sheet"] = SectionTools.Describe(doc, SectionStore.Find(doc, shown));
         return result;
     }

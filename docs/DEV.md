@@ -16,7 +16,10 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 
 1. Rhino에서 `Joho` 명령으로 패널을 연다.
 2. **레이어** 탭: Rhino 레이어를 골라 도면 분류에 '연결'한다. 하위 레이어는 물려받는다. 분류 자체는 '분류 편집…'에서 고친다(이 파일에만 저장).
-3. **도면** 탭: '새 단면…'(`JohoSection` 명령)으로 사각형과 깊이를 정한다. 수평·수직·3점 어느 것이든 된다.
+3. **도면** 탭: '새 단면…'(`JohoSection` 명령)으로 도면이 될 사각형을 만든다. 방식은 셋이고 명령 옵션으로 바꾼다.
+   - `Point`(기본): 점 하나. 그 점이 중심이고 크기는 그 축척의 종이에 맞는 크기(종이 위 280×210mm). `Plane`으로 작업 평면의 XY·YZ·ZX를 고른다.
+   - `TwoPoint`: 작업 평면과 나란한 사각형의 대각 두 모서리. `ThreePoint`: 밑변 두 점과 높이(어떤 기울기든).
+   - 공통 옵션: `Scale`(기본 200), `Flip`(보는 방향), `Depth`(0 = 자동), `Offset`(찍은 자리에서 보는 사람 쪽으로 띄우기).
    '3D 미리보기'로 잘린 모습을 보고, '도면 만들기'로 모델 공간에 1:1 도면과 A3 레이아웃을 만든다. 표제란도 여기서 적는다.
 4. **출력** 탭: 선두께 프리셋을 고르고 형식과 도면을 골라 내보낸다. AI에서 쓰려면 'MCP 서버 켜기'.
 
@@ -49,6 +52,19 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | DWG 쓰기: 이어진 직선+호 | `SplitPolycurves = true`면 LINE·ARC로 나뉜다. false면 스플라인이 된다 |
 | DWG 쓰기: 선종류 축척 | 개체의 `LinetypePatternScale`이 엔티티 ltscale로 나간다. `$LTSCALE`은 1 |
 | DWG 글꼴 | 글자의 Font 개체 이름이 스타일의 트루타입 이름으로 나간다(컴퓨터에 그 글꼴이 없어도) |
+
+## 수정 1차에서 확인한 동작 (단면 표현, 표제란)
+
+| 항목 | 결과 |
+|---|---|
+| 클리핑 평면의 그림 숨기기 | `DisplayConduit.PreDrawObject`에서 그 개체만 `e.DrawObject = false`로 하면 Rhino의 클리핑 평면 그림이 사라진다. 개체는 그대로 선택·이동되고 자르기도 계속된다 |
+| `DrawPatternedLine` | Mac에서는 무늬를 그리지 않고 실선이 된다. `DrawDottedLine`은 된다 → 점선은 화면 픽셀 크기에 맞춰 토막을 직접 나눈다(`SectionGlyph.Dashed`) |
+| `DrawArrowHead` | 화면에서 너무 가늘다 → 화면을 향하는 채운 세모를 직접 그린다(`SectionGlyph.Head`) |
+| 컨듀잇의 범위 | `CalculateBoundingBox`에 넣지 않은 것은 뷰를 움직일 때 화면 앞뒤에서 잘린다. 그리는 것 전부의 범위를 넣는다(`SectionGlyph.Bounds`) |
+| 레이어 색 | `ObjectAttributes.DrawColor(doc, viewportId)`를 그릴 때마다 읽으면 레이어 색 변경이 바로 반영된다 |
+| DXF·DWG의 글자 폭 | Rhino는 MTEXT의 폭(group 41)을 실제 글자보다 두 배쯤 넓게 쓴다(줄바꿈용 상자). 글자 범위를 볼 때 이 값을 쓰면 안 된다 → `verify_export.py`는 표준 글꼴로 직접 잰다 |
+| 플러그인 설정 | `PlugIn.Settings`에 쓴 뒤 `SaveSettings()`를 부르면 Rhino를 껐다 켜도 남는다(회사 연락처 기억에 쓴다) |
+| 화면 캡처 | 표시 모드를 바꾼 직후의 `CaptureToBitmap`은 이전 모드로 찍힐 수 있다(`RhinoApp.Wait()` 뒤에 찍는다) |
 | 은선 제거의 재현성 | 같은 입력에서도 선 조각 수가 한두 개 달라질 수 있다(다중 스레드). 모양은 같다 |
 | 속도 | 시험 모델(개체 85개)에서 도면 한 장 0.3~0.7초. 화면이 꺼져 있으면 macOS가 Rhino를 느리게 돌려 2~3초가 된다 |
 
@@ -59,6 +75,9 @@ dotnet test Joho.sln                                    Rhino 없이 도는 단�
 python3 tools/check/run_check.py                        Rhino 안의 JOHO를 MCP로 검사(시험 모델 + MCP 서버 켜기)
 tools/verify/.venv/bin/python tools/verify/verify_export.py <내보낸 폴더> --preset standard --ctb <J_CTB_100.ctb>
 ```
+
+`run_check.py`는 회사 연락처를 바꿔 보고 끝에 기본값으로 되돌린다(이 컴퓨터가 기억한 연락처도 지워진다).
+다른 포트의 서버를 볼 때는 `JOHO_MCP_URL=http://127.0.0.1:<포트>/mcp/`.
 
 `verify_export.py`는 AutoCAD 없이 DXF 감사, 표준 대조, PDF 선두께, CTB를 입힌 CAD 그림과 Rhino PDF의 겹침을 본다.
 DWG는 내보낼 때 플러그인이 스스로 다시 읽어 견준다(`joho_export` 결과의 `check`).

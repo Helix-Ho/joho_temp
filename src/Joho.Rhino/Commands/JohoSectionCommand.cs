@@ -1,7 +1,9 @@
+using Joho.Data;
 using Joho.Drawing;
 using Joho.Services;
 using Rhino;
 using Rhino.Commands;
+using Rhino.Display;
 using Rhino.Geometry;
 using Rhino.Input;
 using Rhino.Input.Custom;
@@ -9,36 +11,120 @@ using Rhino.Input.Custom;
 namespace Joho.Commands;
 
 /// <summary>
-/// JohoSection: 도면이 될 사각형(절단면이자 보는 방향)과 깊이를 만든다.
-/// 수평이면 평면도, 수직이면 단면도, 건물 밖에 두면 입면도다.
+/// JohoSection: 도면이 될 사각형(절단면이자 보는 방향)을 그린다. 수평이면 평면도, 수직이면 단면도, 건물 밖에 두면 입면도다.
+/// 그리는 방식은 셋이다.
+/// - 점(기본): 찍은 점을 중심으로, 그 축척에서 A3에 축선·치수 자리까지 남기고 담기는 크기의 사각형.
+///   방향은 작업 평면(CPlane)의 XY·YZ·ZX 가운데 고른다.
+/// - 2점: 작업 평면과 나란한 사각형의 대각 두 모서리.
+/// - 3점: 밑변 두 점과 높이. 어떤 기울기든 된다.
+/// 그리는 동안의 미리보기는 완성된 단면과 같은 모습이다.
 /// </summary>
 public sealed class JohoSectionCommand : Command
 {
     public override string EnglishName => "JohoSection";
 
-    private enum Mode { Horizontal, Vertical, ThreePoint }
+    private enum Mode { Point, TwoPoint, ThreePoint }
 
-    private static Mode mode = Mode.Horizontal;
-    private static double cutHeight = 1200;
-    private static double planDepth = SectionService.DefaultPlanDepth;
-    private static bool lookUp;
+    private static readonly string[] ModeNames = { "Point", "TwoPoint", "ThreePoint" };
+    private static readonly string[] PlaneNames = { "XY", "YZ", "ZX" };
+
+    // 마지막으로 쓴 값(Rhino를 끌 때까지 기억한다)
+    private static Mode mode = Mode.Point;
+    private static int scale = PaperFit.DefaultScale;
+    private static double depth;      // 0 = 자동
+    private static double offset;
     private static bool flip;
+    private static int planeIndex;    // PlaneNames의 색인
 
-    protected override Result RunCommand(RhinoDoc doc, RunMode runMode)
+    /// <summary>이번 실행의 옵션. 점을 받는 동안 사용자가 바꾸면 미리보기에 바로 반영된다.</summary>
+    private sealed class Options
     {
-        SectionFrame? frame;
-        while (true)
+        public OptionInteger Scale = new(scale, 1, 100_000);
+        public OptionDouble Depth = new(depth, 0, 1e7);
+        public OptionDouble Offset = new(offset);
+        public OptionToggle Flip = new(flip, "No", "Yes");
+        private int planeOption = -1;
+
+        public void AddTo(GetPoint get)
         {
-            var result = mode switch
-            {
-                Mode.Horizontal => Horizontal(doc, out frame),
-                Mode.Vertical => Vertical(doc, out frame),
-                _ => ThreePoint(doc, out frame),
-            };
-            if (result == Result.Nothing) continue; // 방식을 바꿨다
-            if (result != Result.Success || frame is null) return result;
-            break;
+            planeOption = -1;
+            foreach (var name in ModeNames)
+                if (name != ModeNames[(int)mode]) get.AddOption(name);
+            get.AddOptionInteger("Scale", ref Scale, "축척의 분모 (200 = 1/200)");
+            if (mode == Mode.Point) planeOption = get.AddOptionList("Plane", PlaneNames, planeIndex);
+            get.AddOptionToggle("Flip", ref Flip);
+            get.AddOptionDouble("Depth", ref Depth, "보는 깊이 mm (0 = 자동)");
+            get.AddOptionDouble("Offset", ref Offset, "찍은 자리에서 보는 사람 쪽으로 띄우는 거리 mm");
         }
+
+        /// <summary>옵션을 골랐을 때. 그리기 방식이 바뀌었으면 true.</summary>
+        public bool Picked(GetPoint get)
+        {
+            var option = get.Option();
+            if (option is null) return false;
+            if (option.Index == planeOption) planeIndex = option.CurrentListOptionIndex;
+            var chosen = Array.IndexOf(ModeNames, option.EnglishName);
+            if (chosen < 0) return false;
+            mode = (Mode)chosen;
+            return true;
+        }
+
+        public void Remember()
+        {
+            scale = Scale.CurrentValue;
+            depth = Depth.CurrentValue;
+            offset = Offset.CurrentValue;
+            flip = Flip.CurrentValue;
+        }
+    }
+
+    /// <summary>그릴 단면 하나: 도면 좌표계와 크기.</summary>
+    private readonly record struct Rect(Plane Plane, double Width, double Height)
+    {
+        public bool IsValid => Plane.IsValid && Width >= SectionStore.MinSize && Height >= SectionStore.MinSize;
+    }
+
+    private RhinoDoc doc = null!;
+    private Options options = null!;
+    private PaperDef paper = null!;
+    private BoundingBox model;
+    private System.Drawing.Color color;
+
+    protected override Result RunCommand(RhinoDoc document, RunMode runMode)
+    {
+        doc = document;
+        options = new Options();
+        paper = JohoDoc.GetStandard(doc).DefaultPaper;
+        model = SectionService.ModelBounds(doc);
+        var layer = doc.Layers.FindByFullPath(JohoKeys.RootLayer + "::" + JohoKeys.SectionLayer, -1);
+        color = layer >= 0 ? doc.Layers[layer].Color : SectionStore.DefaultSectionColor;
+
+        Rect rect;
+        try
+        {
+            while (true)
+            {
+                var result = mode switch
+                {
+                    Mode.Point => ByPoint(out rect),
+                    Mode.TwoPoint => ByTwoPoints(out rect),
+                    _ => ByThreePoints(out rect),
+                };
+                if (result == Result.Nothing) continue; // 방식을 바꿨다
+                options.Remember();
+                if (result != Result.Success) return result;
+                break;
+            }
+        }
+        finally { PreviewConduit.Instance.Pending = null; }
+
+        SectionFrame frame;
+        try
+        {
+            frame = SectionService.CreateOnPlane(doc, rect.Plane.Origin, rect.Plane.XAxis, rect.Plane.YAxis, rect.Width, rect.Height,
+                DepthFor(rect), new SectionData { Scale = scale });
+        }
+        catch (ArgumentException error) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
 
         // 원근 뷰에서 만들었으면 바로 미리보기를 켠다.
         var viewport = doc.Views.ActiveView?.ActiveViewport;
@@ -52,168 +138,165 @@ public sealed class JohoSectionCommand : Command
         return Result.Success;
     }
 
-    private static void AddModeOptions(GetPoint get)
-    {
-        if (mode != Mode.Horizontal) get.AddOption("Horizontal");
-        if (mode != Mode.Vertical) get.AddOption("Vertical");
-        if (mode != Mode.ThreePoint) get.AddOption("ThreePoint");
-    }
+    // ---- 점을 받는 공통 부분
 
-    private static bool PickMode(GetPoint get)
+    /// <summary>점 하나를 받는다. 옵션을 바꾸면 다시 묻는다. 방식이 바뀌면 Nothing.</summary>
+    private Result Get(string prompt, Action<GetPoint>? setup, Func<Point3d, RhinoViewport?, Rect?> preview, out Point3d point, out RhinoViewport? viewport)
     {
-        switch (get.Option()?.EnglishName)
-        {
-            case "Horizontal": mode = Mode.Horizontal; return true;
-            case "Vertical": mode = Mode.Vertical; return true;
-            case "ThreePoint": mode = Mode.ThreePoint; return true;
-            default: return false;
-        }
-    }
-
-    // 수평: 두 모서리. 절단 높이는 첫 점의 Z + Height.
-    private static Result Horizontal(RhinoDoc doc, out SectionFrame? frame)
-    {
-        frame = null;
-        var height = new OptionDouble(cutHeight);
-        var depth = new OptionDouble(planDepth, 1, 1e7);
-        var up = new OptionToggle(lookUp, "Down", "Up");
-        Point3d first;
+        point = Point3d.Unset;
+        viewport = null;
         while (true)
         {
             var get = new GetPoint();
-            get.SetCommandPrompt("수평 단면(평면도) 범위의 첫 모서리");
-            get.AddOptionDouble("Height", ref height, "첫 점에서 절단면까지의 높이");
-            get.AddOptionDouble("Depth", ref depth, "절단면에서 보는 방향으로의 깊이");
-            get.AddOptionToggle("Look", ref up);
-            AddModeOptions(get);
-            var got = get.Get();
-            if (got == GetResult.Option) { if (PickMode(get)) return Result.Nothing; continue; }
-            if (got != GetResult.Point) return Result.Cancel;
-            first = get.Point();
-            break;
-        }
-        cutHeight = height.CurrentValue;
-        planDepth = depth.CurrentValue;
-        lookUp = up.CurrentValue;
-        var z = first.Z + cutHeight;
-
-        var second = new GetPoint();
-        second.SetCommandPrompt("반대쪽 모서리");
-        second.SetBasePoint(first, false);
-        second.ConstrainToConstructionPlane(false);
-        second.DynamicDraw += (_, e) =>
-        {
-            var p = e.CurrentPoint;
-            var corners = new[]
+            get.SetCommandPrompt(prompt);
+            options.AddTo(get);
+            setup?.Invoke(get);
+            get.DynamicDraw += (_, e) =>
             {
-                new Point3d(first.X, first.Y, z), new Point3d(p.X, first.Y, z), new Point3d(p.X, p.Y, z), new Point3d(first.X, p.Y, z), new Point3d(first.X, first.Y, z),
+                if (preview(e.CurrentPoint, e.Viewport) is { IsValid: true } rect) Draw(e.Display, Finish(rect));
             };
-            e.Display.DrawPolyline(corners, System.Drawing.Color.FromArgb(220, 60, 40), 2);
+            get.MouseMove += (_, e) =>
+            {
+                // 뷰가 미리보기의 범위를 알아야 화면 앞뒤에서 잘리지 않는다.
+                PreviewConduit.Instance.Pending = preview(e.Point, e.Viewport) is { IsValid: true } rect ? Shape(Finish(rect)) : null;
+            };
+            var got = get.Get();
+            if (got == GetResult.Option)
+            {
+                if (options.Picked(get)) return Result.Nothing;
+                continue;
+            }
+            if (got != GetResult.Point) return Result.Cancel;
+            point = get.Point();
+            viewport = get.View()?.ActiveViewport ?? doc.Views.ActiveView?.ActiveViewport;
+            return Result.Success;
+        }
+    }
+
+    private void Draw(DisplayPipeline display, Rect rect) =>
+        SectionGlyph.Draw(display, Shape(rect), color, GlyphParts.All & ~GlyphParts.Label, paper);
+
+    private GlyphShape Shape(Rect rect) => new(rect.Plane, rect.Width, rect.Height, DepthFor(rect), 0, options.Scale.CurrentValue, null);
+
+    /// <summary>뒤집기와 띄우기를 적용한다.</summary>
+    private Rect Finish(Rect rect)
+    {
+        var plane = rect.Plane;
+        if (options.Flip.CurrentValue)
+            // 같은 사각형을 반대쪽에서 본다: 도면의 위는 그대로, 좌우가 바뀐다.
+            plane = new Plane(plane.PointAt(rect.Width, 0), -plane.XAxis, plane.YAxis);
+        if (Math.Abs(options.Offset.CurrentValue) > 0)
+            plane.Origin += plane.ZAxis * options.Offset.CurrentValue;
+        return rect with { Plane = plane };
+    }
+
+    /// <summary>보는 깊이. 옵션이 0이면 자동: 수평이면 평면도의 기본 깊이, 아니면 모델의 끝까지.</summary>
+    private double DepthFor(Rect rect)
+    {
+        if (options.Depth.CurrentValue > 0) return options.Depth.CurrentValue;
+        if (Math.Abs(rect.Plane.ZAxis * Vector3d.ZAxis) > 0.999) return SectionService.DefaultPlanDepth;
+        if (!model.IsValid) return 5000;
+        // 도면 좌표의 Z는 보는 사람 쪽이므로, 보는 방향의 끝은 Z가 가장 작은 곳이다.
+        var far = model.GetCorners().Min(corner => (corner - rect.Plane.Origin) * rect.Plane.ZAxis);
+        return Math.Max(1000, Math.Ceiling((-far + 100) / 100) * 100);
+    }
+
+    private static Plane CPlane(RhinoViewport? viewport) => viewport?.ConstructionPlane() ?? Plane.WorldXY;
+
+    // ---- 점: 중심점 하나
+
+    private Result ByPoint(out Rect rect)
+    {
+        rect = default;
+        var result = Get("단면의 중심점", null, AtPoint, out var center, out var viewport);
+        if (result != Result.Success) return result;
+        rect = Finish(AtPoint(center, viewport)!.Value);
+        return Result.Success;
+    }
+
+    /// <summary>
+    /// 작업 평면 기준의 방향: XY = 위에서 내려다본다(Top), ZX = Front처럼, YZ = Right처럼.
+    /// 크기는 이 축척에서 A3에 담기는 크기(축선과 치수 자리를 남긴다).
+    /// </summary>
+    private Rect? AtPoint(Point3d center, RhinoViewport? viewport)
+    {
+        var c = CPlane(viewport);
+        var (x, y) = planeIndex switch
+        {
+            1 => (c.YAxis, c.ZAxis),
+            2 => (c.XAxis, c.ZAxis),
+            _ => (c.XAxis, c.YAxis),
         };
-        if (second.Get() != GetResult.Point) return Result.Cancel;
-        var other = second.Point();
-        try
+        var (width, height) = PaperFit.FitSize(paper, options.Scale.CurrentValue);
+        return new Rect(new Plane(center - x * (width / 2) - y * (height / 2), x, y), width, height);
+    }
+
+    // ---- 2점: 작업 평면과 나란한 사각형의 대각 모서리
+
+    private Result ByTwoPoints(out Rect rect)
+    {
+        rect = default;
+        var result = Get("단면 사각형의 첫 모서리", null, (_, _) => null, out var first, out var viewport);
+        if (result != Result.Success) return result;
+        var c = CPlane(viewport);
+        var plane = new Plane(first, c.XAxis, c.YAxis);
+        Rect? Corner(Point3d p, RhinoViewport? _)
         {
-            frame = SectionService.CreateHorizontal(doc, new Point2d(first.X, first.Y), new Point2d(other.X, other.Y), z, !lookUp, planDepth, new SectionData());
+            plane.ClosestParameter(p, out var u, out var v);
+            return new Rect(new Plane(plane.PointAt(Math.Min(0, u), Math.Min(0, v)), plane.XAxis, plane.YAxis), Math.Abs(u), Math.Abs(v));
         }
-        catch (ArgumentException error) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
+        result = Get("반대쪽 모서리", get =>
+        {
+            get.SetBasePoint(first, false);
+            get.Constrain(plane, false);
+        }, Corner, out var second, out _);
+        if (result == Result.Nothing) return Result.Nothing;
+        if (result != Result.Success) return result;
+        if (Corner(second, null) is not { IsValid: true } made) { RhinoApp.WriteLine("JOHO: 두 점이 너무 가깝습니다."); return Result.Failure; }
+        rect = Finish(made);
         return Result.Success;
     }
 
-    // 수직: 단면선의 두 점. 선의 왼쪽을 본다. 높이 범위는 모델 전체.
-    private static Result Vertical(RhinoDoc doc, out SectionFrame? frame)
-    {
-        frame = null;
-        var flipped = new OptionToggle(flip, "Left", "Right");
-        Point3d first;
-        while (true)
-        {
-            var get = new GetPoint();
-            get.SetCommandPrompt("수직 단면(단면도·입면도) 선의 시작점");
-            get.AddOptionToggle("LookSide", ref flipped);
-            AddModeOptions(get);
-            var got = get.Get();
-            if (got == GetResult.Option) { if (PickMode(get)) return Result.Nothing; continue; }
-            if (got != GetResult.Point) return Result.Cancel;
-            first = get.Point();
-            break;
-        }
-        flip = flipped.CurrentValue;
-        var second = new GetPoint();
-        second.SetCommandPrompt("단면선의 끝점 (선의 " + (flip ? "오른쪽" : "왼쪽") + "을 봅니다)");
-        second.SetBasePoint(first, true);
-        second.DrawLineFromPoint(first, true);
-        if (second.Get() != GetResult.Point) return Result.Cancel;
-        var other = second.Point();
+    // ---- 3점: 밑변 두 점과 높이
 
-        var bounds = SectionService.ModelBounds(doc);
-        var bottom = bounds.IsValid ? Math.Floor((bounds.Min.Z - 500) / 100) * 100 : Math.Min(first.Z, other.Z) - 500;
-        var top = bounds.IsValid ? Math.Ceiling((bounds.Max.Z + 500) / 100) * 100 : Math.Max(first.Z, other.Z) + 3500;
-        try
+    private Result ByThreePoints(out Rect rect)
+    {
+        rect = default;
+        var result = Get("단면 사각형 밑변의 시작점 (도면에서의 왼쪽 아래)", null, (_, _) => null, out var origin, out _);
+        if (result != Result.Success) return result;
+        result = Get("밑변의 끝점 (도면에서의 오른쪽 아래)", get =>
         {
-            frame = SectionService.CreateVertical(doc, new Point2d(first.X, first.Y), new Point2d(other.X, other.Y), bottom, top, flip, null, new SectionData());
-        }
-        catch (ArgumentException error) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
+            get.SetBasePoint(origin, true);
+            get.DrawLineFromPoint(origin, true);
+        }, (_, _) => null, out var right, out _);
+        if (result != Result.Success) return result;
+        if (right.DistanceTo(origin) < SectionStore.MinSize) { RhinoApp.WriteLine("JOHO: 두 점이 너무 가깝습니다."); return Result.Failure; }
+
+        Rect? Up(Point3d p, RhinoViewport? _) => FromThree(origin, right, p);
+        result = Get("높이를 정하는 점", get => get.SetBasePoint(origin, false), Up, out var third, out _);
+        if (result != Result.Success) return result;
+        if (Up(third, null) is not { IsValid: true } made) { RhinoApp.WriteLine("JOHO: 세 점이 한 줄에 있습니다."); return Result.Failure; }
+        rect = Finish(made);
         return Result.Success;
     }
 
-    // 세 점: 왼쪽 아래, 오른쪽 아래, 위. 어떤 방향의 평면이든 된다.
-    private static Result ThreePoint(RhinoDoc doc, out SectionFrame? frame)
+    /// <summary>
+    /// 밑변과 셋째 점(밑변에 수직인 성분만 쓴다)으로 사각형을 정한다.
+    /// 수평이 아닌 사각형은 도면의 위가 세계의 위쪽이 되게 맞춘다(보는 방향은 그대로).
+    /// </summary>
+    private static Rect? FromThree(Point3d origin, Point3d right, Point3d third)
     {
-        frame = null;
-        Point3d origin;
-        while (true)
-        {
-            var get = new GetPoint();
-            get.SetCommandPrompt("단면 사각형의 왼쪽 아래 모서리 (도면에서의 왼쪽 아래)");
-            AddModeOptions(get);
-            var got = get.Get();
-            if (got == GetResult.Option) { if (PickMode(get)) return Result.Nothing; continue; }
-            if (got != GetResult.Point) return Result.Cancel;
-            origin = get.Point();
-            break;
-        }
-        var second = new GetPoint();
-        second.SetCommandPrompt("오른쪽 아래 모서리");
-        second.SetBasePoint(origin, true);
-        second.DrawLineFromPoint(origin, true);
-        if (second.Get() != GetResult.Point) return Result.Cancel;
-        var right = second.Point();
         var x = right - origin;
         var width = x.Length;
-        if (width < SectionStore.MinSize) { RhinoApp.WriteLine("JOHO: 두 점이 너무 가깝습니다."); return Result.Failure; }
-
-        var third = new GetPoint();
-        third.SetCommandPrompt("위쪽 높이를 정하는 점");
-        third.SetBasePoint(origin, true);
-        third.DynamicDraw += (_, e) =>
-        {
-            if (!TryUp(origin, x, e.CurrentPoint, out var y, out var h)) return;
-            var corners = new[] { origin, right, right + y * h, origin + y * h, origin };
-            e.Display.DrawPolyline(corners, System.Drawing.Color.FromArgb(220, 60, 40), 2);
-        };
-        if (third.Get() != GetResult.Point) return Result.Cancel;
-        if (!TryUp(origin, x, third.Point(), out var up, out var height) || height < SectionStore.MinSize)
-        {
-            RhinoApp.WriteLine("JOHO: 세 점이 한 줄에 있습니다.");
-            return Result.Failure;
-        }
-        try
-        {
-            frame = SectionService.CreateOnPlane(doc, origin, x, up, width, height, null, new SectionData());
-        }
-        catch (ArgumentException error) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
-        return Result.Success;
-    }
-
-    // 셋째 점에서 X에 수직인 성분만 위 방향으로 쓴다.
-    private static bool TryUp(Point3d origin, Vector3d x, Point3d point, out Vector3d up, out double height)
-    {
-        var unit = x;
-        unit.Unitize();
-        var v = point - origin;
-        up = v - unit * (v * unit);
-        height = up.Length;
-        return up.Unitize();
+        if (!x.Unitize()) return null;
+        var v = third - origin;
+        var y = v - x * (v * x);
+        var height = y.Length;
+        if (!y.Unitize()) return null;
+        var plane = new Plane(origin, x, y);
+        var horizontal = Math.Abs(plane.ZAxis * Vector3d.ZAxis) > 0.999;
+        if (!horizontal && y * Vector3d.ZAxis < -1e-9)
+            plane = new Plane(plane.PointAt(width, height), -x, -y);
+        return new Rect(plane, width, height);
     }
 }

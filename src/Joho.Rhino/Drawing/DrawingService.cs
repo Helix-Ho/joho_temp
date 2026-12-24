@@ -26,7 +26,7 @@ public static class DrawingService
         return string.Join("|",
             input.Signature.ToString("x"), input.Items.Count,
             p.Origin, p.XAxis, p.YAxis, frame.Width.ToString("r"), frame.Height.ToString("r"), frame.Depth.ToString("r"),
-            frame.Data.ToJson(), settings.Unclassified, JohoDoc.GetProject(doc).ToJson(),
+            frame.Data.ToJson(), settings.Unclassified, JohoDoc.GetProject(doc).ToJson(), string.Join("\n", JohoDoc.GetContact(doc)),
             JohoDoc.HasCustomStandard(doc) ? JohoDoc.GetStandard(doc).ToJson().GetHashCode() : 0,
             doc.ModelAbsoluteTolerance.ToString("r"),
             doc.LayoutSpaceAnnotationScalingEnabled);
@@ -140,7 +140,11 @@ public static class AutoUpdater
         RhinoDoc.EndOpenDocument += (_, e) =>
         {
             if (e.Document is null || e.Merge || e.Reference) return;
-            using (DrawingWriter.Quiet()) DrawingLayers.Refresh(e.Document);
+            using (DrawingWriter.Quiet())
+            {
+                DrawingLayers.Refresh(e.Document);
+                SectionStore.RefreshSectionLayerColor(e.Document);
+            }
         };
         JohoDoc.Changed += OnJohoChanged;
         RhinoApp.Idle += OnIdle;

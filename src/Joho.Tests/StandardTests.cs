@@ -247,3 +247,119 @@ public class M5RuleTests
         Assert.Null(SectionData.Parse("{ not json"));
     }
 }
+
+public class Revision1Tests
+{
+    private static readonly Standard Std = Standard.LoadBuiltIn();
+
+    // 점 하나로 만드는 단면의 크기: 종이 위 280×210mm.
+    [Theory]
+    [InlineData(200, 56_000, 42_000)]
+    [InlineData(100, 28_000, 21_000)]
+    [InlineData(50, 14_000, 10_500)]
+    public void FitSizeLeavesRoomForGridAndDimensions(int scale, double width, double height)
+    {
+        var paper = Std.DefaultPaper;
+        Assert.Equal((width, height), PaperFit.FitSize(paper, scale));
+        Assert.True(PaperFit.Fits(paper, scale, width, height));
+        // 사방에 30mm 이상 남는다.
+        Assert.True(paper.AreaWidth - paper.FitWidth >= 60 && paper.AreaHeight - paper.FitHeight >= 60);
+    }
+
+    [Fact]
+    public void FitSizeFallsBackWhenStandardHasNone()
+    {
+        var paper = Std.Clone().DefaultPaper;
+        paper.FitArea = null;
+        Assert.Equal((paper.AreaWidth - 70, paper.AreaHeight - 70), (paper.FitWidth, paper.FitHeight));
+    }
+
+    [Fact]
+    public void DefaultScaleIsCommon() => Assert.Contains(PaperFit.DefaultScale, PaperFit.CommonScales);
+
+    [Fact]
+    public void CompanyNameIsFixedAndLarge()
+    {
+        var field = Std.DefaultPaper.Fields[TitleLines.Company];
+        Assert.True(field.Fixed);
+        Assert.Equal(2.5, field.Height);
+        Assert.Equal("JOHO ARCHITECTURE", TitleLines.Normalize(field.Default));
+    }
+
+    [Fact]
+    public void ContactDefaultsToThreeLines()
+    {
+        var field = Std.DefaultPaper.Fields[TitleLines.Contact];
+        Assert.False(field.Fixed);
+        Assert.Equal(new[] { "www.johoarchitecture.com", "joho@johoarchitecture.com", "02)6257-9101" }, field.DefaultLines);
+        Assert.True(field.LineSpacing > field.Height);
+    }
+
+    [Fact]
+    public void ContactFollowsFileThenMachineThenStandard()
+    {
+        var field = Std.DefaultPaper.Fields[TitleLines.Contact];
+        var file = new[] { "서울시 ○○구", "02)000-0000" };
+        var machine = new[] { "a", "b", "c", "d" };
+        Assert.Equal(file, TitleLines.Resolve(file, machine, field));
+        Assert.Equal(machine, TitleLines.Resolve(null, machine, field));
+        Assert.Equal(field.DefaultLines, TitleLines.Resolve(null, null, field));
+        // 기억한 값이 비어 있으면 기본값. 파일에 빈 목록을 적어 두었으면 그대로 비운다.
+        Assert.Equal(field.DefaultLines, TitleLines.Resolve(null, Array.Empty<string>(), field));
+        Assert.Empty(TitleLines.Resolve(Array.Empty<string>(), machine, field));
+    }
+
+    [Fact]
+    public void ContactLinesAreCleaned()
+    {
+        Assert.Equal(new[] { "a", "b" }, TitleLines.Parse("  a \n\n b\r\n"));
+        Assert.Equal(TitleLines.MaxLines, TitleLines.Parse("1\n2\n3\n4\n5\n6\n7").Length);
+    }
+
+    [Fact]
+    public void ProjectInfoKeepsContact()
+    {
+        var info = new ProjectInfo { Project1 = "가", Contact = new() { "x", "y" } };
+        var back = ProjectInfo.Parse(info.ToJson());
+        Assert.Equal(new[] { "x", "y" }, back.Contact);
+        Assert.Null(ProjectInfo.Parse(new ProjectInfo().ToJson()).Contact);
+    }
+}
+
+public class PaperOverflowTests
+{
+    private static readonly PaperDef Paper = Standard.LoadBuiltIn().DefaultPaper;
+
+    // 사용자가 겪은 경우: 1/20, 사각형 12.3×16.7m(도면 칸 7.04×5.58m보다 큼), 그려진 것은 가운데의 2.7m 상자.
+    [Fact]
+    public void LargeRectangleWithSmallContentFits()
+    {
+        double w = 12_252, h = 16_650;
+        Assert.False(PaperFit.Fits(Paper, 20, w, h));
+        var content = new[] { w / 2 - 1350, h / 2 - 1350, w / 2 + 1350, h / 2 + 1350 };
+        Assert.Equal((0, 0), PaperFit.Overflow(Paper, 20, w, h, content));
+        Assert.Equal(20, PaperFit.SuggestScaleForContent(Paper, w, h, content));
+    }
+
+    [Fact]
+    public void ContentOutsideTheAreaIsReportedByAmount()
+    {
+        double w = 12_000, h = 6_000;
+        // 도면 칸 7,040×5,580 → 가로 허용 범위 2,480~9,520, 세로 210~5,790
+        var content = new[] { 2_000.0, 300, 9_600, 5_900 };
+        var (x, y) = PaperFit.Overflow(Paper, 20, w, h, content);
+        Assert.Equal(480 + 80, x, 6);
+        Assert.Equal(110, y, 6);
+        Assert.Equal(30, PaperFit.SuggestScaleForContent(Paper, w, h, content));
+    }
+
+    [Fact]
+    public void NothingDrawnFits() => Assert.Equal((0, 0), PaperFit.Overflow(Paper, 20, 1e6, 1e6, null));
+
+    [Fact]
+    public void ContentInsideAFittingRectangleAlwaysFits()
+    {
+        var (w, h) = PaperFit.FitSize(Paper, 100);
+        Assert.Equal((0, 0), PaperFit.Overflow(Paper, 100, w, h, new[] { 0, 0, w, h }));
+    }
+}

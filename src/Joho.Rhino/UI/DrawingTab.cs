@@ -43,6 +43,8 @@ internal sealed class DrawingTab : Panel
     private readonly TextBox project1Box = new();
     private readonly TextBox project2Box = new();
     private readonly TextBox project3Box = new();
+    private readonly TextArea contactBox = new() { Height = 78, Wrap = false, AcceptsReturn = true, AcceptsTab = false };
+    private readonly Button contactResetButton = new() { Text = "기본값으로" };
     private readonly CheckBox autoBox = new() { Text = "모델이 바뀌면 자동으로 갱신" };
     private readonly CheckBox additionsBox = new() { Text = "덧그린 것 보이기" };
     private readonly Button updateAllButton = new() { Text = "모든 도면 갱신" };
@@ -137,6 +139,13 @@ internal sealed class DrawingTab : Panel
             if (dateBox.Text != frame.Data.Date) SectionStore.SetData(doc, frame, d => d.Date = (dateBox.Text ?? "").Trim());
         }));
         foreach (var box in new[] { project1Box, project2Box, project3Box }) Commit(box, ApplyProject);
+        // 여러 줄 칸이라 Enter는 줄바꿈이다. 칸을 떠날 때 적용한다.
+        contactBox.LostFocus += (_, _) => { if (!filling) ApplyContact(); };
+        contactResetButton.Click += (_, _) =>
+        {
+            if (Doc is not { } doc) return;
+            Guard(() => JohoDoc.ResetContact(doc));
+        };
 
         autoBox.CheckedChanged += (_, _) => ApplySettings(s => s.AutoUpdate = autoBox.Checked == true);
         additionsBox.CheckedChanged += (_, _) => ApplySettings(s => s.ShowAdditions = additionsBox.Checked == true);
@@ -172,6 +181,26 @@ internal sealed class DrawingTab : Panel
                 new TableRow(detail),
                 new TableRow(new Label { Text = "공사명 (모든 도면 공통)", Font = SystemFonts.Bold() }),
                 new TableRow(new TableLayout { Spacing = new Size(0, 4), Rows = { new TableRow(project1Box), new TableRow(project2Box), new TableRow(project3Box) } }),
+                new TableRow(new Expander
+                {
+                    Header = new Label { Text = "회사 연락처 (모든 도면 공통)", Font = SystemFonts.Bold() },
+                    Expanded = false,
+                    Content = new TableLayout
+                    {
+                        Padding = new Padding(0, 4, 0, 0),
+                        Spacing = new Size(0, 4),
+                        Rows =
+                        {
+                            new TableRow(contactBox),
+                            new TableRow(new Label
+                            {
+                                Text = $"회사 이름 아래에 들어갑니다. 한 줄에 하나씩, {TitleLines.MaxLines}줄까지. 오른쪽 아래부터 위로 쌓입니다. 고치면 이 컴퓨터가 기억해 새 파일에도 씁니다.",
+                                Wrap = WrapMode.Word,
+                            }),
+                            new TableRow(new TableLayout { Rows = { new TableRow(new TableCell(null, true), contactResetButton) } }),
+                        },
+                    },
+                }),
                 new TableRow(autoBox),
                 new TableRow(additionsBox),
                 new TableRow(updateAllButton),
@@ -237,6 +266,14 @@ internal sealed class DrawingTab : Panel
         JohoDoc.SetProject(doc, new ProjectInfo { Project1 = (project1Box.Text ?? "").Trim(), Project2 = (project2Box.Text ?? "").Trim(), Project3 = (project3Box.Text ?? "").Trim() });
     }
 
+    private void ApplyContact()
+    {
+        if (Doc is not { } doc) return;
+        var lines = TitleLines.Parse(contactBox.Text);
+        if (lines.SequenceEqual(JohoDoc.GetContact(doc))) return;
+        Guard(() => JohoDoc.SetContact(doc, lines));
+    }
+
     private void ApplySettings(Action<JohoSettings> edit)
     {
         if (filling || Doc is not { } doc) return;
@@ -285,6 +322,7 @@ internal sealed class DrawingTab : Panel
             if (!project1Box.HasFocus) project1Box.Text = project.Project1;
             if (!project2Box.HasFocus) project2Box.Text = project.Project2;
             if (!project3Box.HasFocus) project3Box.Text = project.Project3;
+            if (!contactBox.HasFocus) contactBox.Text = string.Join("\n", JohoDoc.GetContact(doc));
             updateAllButton.Enabled = frames.Any(DrawingService.HasDrawing);
         }
         finally { filling = false; }
@@ -302,7 +340,7 @@ internal sealed class DrawingTab : Panel
             deleteButton.Enabled = frame is not null;
             if (doc is null || frame is null)
             {
-                info.Text = "‘새 단면…’으로 도면이 될 사각형을 만드세요. 수평이면 평면도, 수직이면 단면도·입면도입니다.";
+                info.Text = "‘새 단면…’으로 도면이 될 사각형을 만드세요. 점 하나를 찍으면 그 축척의 종이에 맞는 사각형이 생깁니다. 수평이면 평면도, 수직이면 단면도·입면도입니다.";
                 result.Text = "";
                 return;
             }
@@ -317,17 +355,18 @@ internal sealed class DrawingTab : Panel
             if (!fileNumberBox.HasFocus) fileNumberBox.Text = frame.Data.FileNumber;
             if (!dateBox.HasFocus) dateBox.Text = frame.Data.Date;
 
+            // 사각형이 도면 칸보다 큰 것은 잘못이 아니다(내용이 칸 안이면 된다). 알려만 주고, 실제로 넘는지는 도면을 만든 결과로 본다.
             var paper = JohoDoc.GetStandard(doc).DefaultPaper;
-            var fits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
+            var rectFits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
             var (w, h) = PaperFit.ModelSize(paper, frame.Data.Scale);
             info.Text = $"{frame.Orientation} · {frame.Width:0} × {frame.Height:0} mm"
-                + (fits ? "" : $"\nA3 {PaperFit.ScaleText(frame.Data.Scale)}의 도면 칸({w:0} × {h:0} mm)을 넘습니다. 맞는 축척: {PaperFit.ScaleText(PaperFit.SuggestScale(paper, frame.Width, frame.Height))}");
-            info.TextColor = fits ? SystemColors.ControlText : Colors.Red;
+                + (rectFits ? "" : $"\n사각형이 A3 {PaperFit.ScaleText(frame.Data.Scale)}의 도면 칸({w:0} × {h:0} mm)보다 큽니다. 그려진 내용이 칸 안에 들어가면 괜찮습니다.");
 
             var has = DrawingService.HasDrawing(frame);
             updateButton.Text = has ? "도면 갱신" : "도면 만들기";
             zoomButton.Enabled = has;
             var last = DrawingService.LastResult(doc, frame.Data.Id);
+            result.TextColor = last is { FitsPaper: false } ? Colors.Red : SystemColors.ControlText;
             if (last is null) result.Text = "";
             else
             {

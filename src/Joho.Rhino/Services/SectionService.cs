@@ -6,7 +6,7 @@ using Rhino.Geometry;
 
 namespace Joho.Services;
 
-/// <summary>JohoSection을 만드는 세 가지 방법. 명령과 MCP가 함께 쓴다.</summary>
+/// <summary>JohoSection을 만드는 방법들. 명령과 MCP가 함께 쓴다.</summary>
 public static class SectionService
 {
     public const double DefaultPlanDepth = 2000;
@@ -44,6 +44,28 @@ public static class SectionService
         var plane = new Plane(origin, xAxis, yAxis);
         if (!plane.IsValid) throw new ArgumentException("x_axis와 y_axis가 평면을 이루지 못합니다.");
         return SectionStore.Create(doc, plane, width, height, depth ?? SuggestDepth(doc, plane), data);
+    }
+
+    /// <summary>
+    /// 점 하나로 만드는 단면. 그 점이 사각형의 중심이고, 크기는 그 축척에서 A3에 축선·치수 자리까지 남기고 담기는 크기다.
+    /// </summary>
+    /// <param name="basis">기준 평면(명령에서는 작업 평면, MCP에서는 세계 좌표).</param>
+    /// <param name="plane">"xy" = 기준 평면을 위에서 내려다본다, "zx" = 앞에서(−Y 쪽에서), "yz" = 오른쪽에서(+X 쪽에서).</param>
+    public static SectionFrame CreateAtPoint(RhinoDoc doc, Point3d center, Plane basis, string plane, bool flip, double? depth, SectionData data)
+    {
+        if (data.Scale <= 0) data.Scale = PaperFit.DefaultScale;
+        var (x, y) = plane.ToLowerInvariant() switch
+        {
+            "xy" => (basis.XAxis, basis.YAxis),
+            "yz" => (basis.YAxis, basis.ZAxis),
+            "zx" => (basis.XAxis, basis.ZAxis),
+            _ => throw new ArgumentException("plane은 xy, yz, zx 가운데 하나입니다."),
+        };
+        var (width, height) = PaperFit.FitSize(JohoDoc.GetStandard(doc).DefaultPaper, data.Scale);
+        var drawing = new Plane(center - x * (width / 2) - y * (height / 2), x, y);
+        if (flip) drawing = new Plane(drawing.PointAt(width, 0), -drawing.XAxis, drawing.YAxis);
+        var horizontal = Math.Abs(drawing.ZAxis * Vector3d.ZAxis) > 0.999;
+        return SectionStore.Create(doc, drawing, width, height, depth ?? (horizontal ? DefaultPlanDepth : SuggestDepth(doc, drawing)), data);
     }
 
     /// <summary>모델의 범위(JOHO 레이어 제외).</summary>

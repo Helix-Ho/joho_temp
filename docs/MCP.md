@@ -83,7 +83,7 @@ Change this file's drawing settings (saved in the 3dm). preset = lineweight pres
 
 ## `joho_sheet_update`
 
-Fill in the title block. project1..3 are the three project-name lines shared by every sheet of this file. With 'section', also sets that sheet's own fields. The scale and the date (yyyy.MM, when 'date' is empty) are filled in automatically.
+Fill in the title block. project1..3 are the three project-name lines shared by every sheet of this file. With 'section', also sets that sheet's own fields. The scale and the date (yyyy.MM, when 'date' is empty) are filled in automatically. 'contact' replaces the company contact lines under the company name (the name itself is fixed); it is saved in the file and also remembered on this computer as the default for new files.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -91,6 +91,7 @@ Fill in the title block. project1..3 are the three project-name lines shared by 
 | `project1` | string |  | Project name, line 1. Empty string clears it. |
 | `project2` | string |  | Project name, line 2. |
 | `project3` | string |  | Project name, line 3. |
+| `contact` | array of string |  | Company contact lines, top to bottom (address, website, e-mail, phone …), at most 5. They are right-aligned and stack upward from the bottom-right corner. An empty array restores the company default. |
 | `section` | string |  | Section id or name whose sheet fields to set. |
 | `title` | string |  | DRAWING TITLE (also the section's name). |
 | `number` | string |  | DWG NO. |
@@ -121,7 +122,7 @@ Look at a drawing: returns the A3 sheet as a PNG image (printed colours and line
 
 ## `joho_section_list`
 
-List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: horizontal = plan, vertical = section, placed outside the building = elevation. Frame: origin = lower-left corner of the drawing, x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward.
+List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: horizontal = plan, vertical = section, placed outside the building = elevation. Frame: origin = lower-left corner of the drawing, x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -129,17 +130,20 @@ List the JohoSections of a document. A JohoSection is a rectangle that is both t
 
 ## `joho_section_create`
 
-Create a JohoSection. kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). kind=vertical: a section/elevation along the line from→to between bottom_z and top_z, looking to the LEFT of the from→to direction (look_side=right for the other side). kind=plane: any orientation from origin, x_axis, y_axis, width, height (the view looks along −(x_axis × y_axis)). Only what lies inside the rectangle and within depth behind it is drawn. Does not create the drawing; call joho_drawing_update.
+Create a JohoSection. kind=point (what the JohoSection command does by default): a rectangle centred on 'center', sized so that it fits the A3 drawing area at 'scale' with room left for grid lines and dimensions (280×210 mm on paper; scale defaults to 200); plane=xy looks down (plan), zx looks from −Y toward +Y (like the Front view), yz looks from +X toward −X (like the Right view); flip=true looks from the other side. kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). kind=vertical: a section/elevation along the line from→to between bottom_z and top_z, looking to the LEFT of the from→to direction (look_side=right for the other side). kind=plane: any orientation from origin, x_axis, y_axis, width, height (the view looks along −(x_axis × y_axis)). Only what lies inside the rectangle and within depth behind it is drawn. Does not create the drawing; call joho_drawing_update.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
-| `kind` | string (horizontal, vertical, plane) | 예 | How the rectangle is given. |
+| `kind` | string (point, horizontal, vertical, plane) | 예 | How the rectangle is given. |
 | `name` | string |  | Drawing title, e.g. '1층 평면도'. Default '도면 N'. |
-| `scale` | integer |  | Scale denominator (100 = 1/100). Default: the largest common scale at which the rectangle fits the A3 drawing area. |
+| `scale` | integer |  | Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area. |
 | `depth` | number |  | How far behind the cut plane to draw, mm. Default 2000 for horizontal, to the far end of the model otherwise. |
 | `opposite` | boolean |  | Also draw outlines of what is in front of the cut plane (e.g. beams above a plan) as hidden lines. Default false. |
 | `opposite_depth` | number |  | Depth of the opposite side, mm. Default 1500. |
+| `center` | array of number |  | point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200). |
+| `plane` | string (xy, yz, zx) |  | point: orientation in world axes. Default xy. |
+| `flip` | boolean |  | point: look from the other side. Default false. |
 | `corner_a` | array of number |  | horizontal: one corner [x, y]. |
 | `corner_b` | array of number |  | horizontal: opposite corner [x, y]. |
 | `cut_z` | number |  | horizontal: height of the cut plane (model Z), typically floor level + 1200. |
@@ -197,7 +201,7 @@ Turn the 3D preview on or off. On: the active viewport is clipped by the section
 
 ## `joho_drawing_update`
 
-Generate or regenerate the 2D drawing of a section (all sections that already have a drawing when 'section' is omitted). The drawing is placed in model space at 1:1 with a title block scaled by the drawing scale, on layers JOHO::도면::J-…. Returns counts per J layer, fills, the number of unclassified objects and warnings. User-drawn additions are never touched.
+Generate or regenerate the 2D drawing of a section (all sections that already have a drawing when 'section' is omitted). The drawing is placed in model space at 1:1 with a title block scaled by the drawing scale, on layers JOHO::도면::J-…. Returns counts per J layer, fills, the number of unclassified objects and warnings. fits_a3 = the drawn content stays inside the A3 drawing area at the section's scale (the drawing is never scaled down to fit; if false, choose a smaller scale or move the section). User-drawn additions are never touched.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|

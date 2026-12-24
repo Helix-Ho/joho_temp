@@ -101,6 +101,44 @@ public static class PaperFit
         return width <= w + tolerance && height <= h + tolerance;
     }
 
+    /// <summary>
+    /// 1:scale에서 점 하나로 만드는 단면 사각형의 크기(모델 단위 mm). 도면 칸에 축선과 치수를 그릴 자리를 남긴 크기다.
+    /// </summary>
+    public static (double Width, double Height) FitSize(PaperDef paper, int scale) =>
+        (paper.FitWidth * scale, paper.FitHeight * scale);
+
+    /// <summary>새 단면의 기본 축척(분모).</summary>
+    public const int DefaultScale = 200;
+
+    /// <summary>
+    /// 그려진 내용이 종이의 도면 칸 밖으로 나간 길이(모델 mm, 가로·세로). 둘 다 0이면 들어간다.
+    /// 도면은 단면 사각형의 중심을 도면 칸의 중심에 두고 놓으므로, 사각형이 칸보다 커도 내용이 칸 안에 있으면 괜찮다.
+    /// </summary>
+    /// <param name="width">단면 사각형의 폭.</param>
+    /// <param name="height">단면 사각형의 높이.</param>
+    /// <param name="content">그려진 내용의 범위 [x0, y0, x1, y1] (도면 좌표: 원점 = 사각형 왼쪽 아래). null이면 내용이 없다.</param>
+    public static (double X, double Y) Overflow(PaperDef paper, int scale, double width, double height, double[]? content, double tolerance = 0.01)
+    {
+        if (content is not { Length: 4 }) return (0, 0);
+        var (w, h) = ModelSize(paper, scale);
+        double Over(double min, double max, double size, double area)
+        {
+            var low = (size - area) / 2;
+            var high = (size + area) / 2;
+            var over = Math.Max(0, low - min) + Math.Max(0, max - high);
+            return over <= tolerance ? 0 : over;
+        }
+        return (Over(content[0], content[2], width, w), Over(content[1], content[3], height, h));
+    }
+
+    /// <summary>내용이 도면 칸에 들어가는 가장 큰 상용 축척. 없으면 가장 작은 축척.</summary>
+    public static int SuggestScaleForContent(PaperDef paper, double width, double height, double[]? content)
+    {
+        foreach (var s in CommonScales)
+            if (Overflow(paper, s, width, height, content) is (0, 0)) return s;
+        return CommonScales[^1];
+    }
+
     /// <summary>자주 쓰는 축척(분모).</summary>
     public static readonly int[] CommonScales = { 20, 30, 50, 60, 100, 150, 200, 300, 500, 600, 1000, 1200 };
 

@@ -8,10 +8,12 @@
 Rhino에서 JOHO 패널의 출력 탭 → 'MCP 서버 켜기'가 켜져 있어야 한다.
 """
 import json
+import os
 import sys
 import urllib.request
 
-URL = "http://127.0.0.1:18941/mcp/"
+# 다른 포트로 띄운 서버를 볼 때는 JOHO_MCP_URL로 바꾼다.
+URL = os.environ.get("JOHO_MCP_URL", "http://127.0.0.1:18941/mcp/")
 
 
 def rpc(method, params=None):
