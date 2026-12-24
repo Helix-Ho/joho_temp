@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using Joho.Data;
 using Joho.Drawing;
 using Joho.Export;
+using Joho.Services;
 using Rhino;
 using static Joho.Mcp.McpTool;
 
@@ -21,11 +22,59 @@ internal static class OutputTools
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
-                ["preset"] = Prop("string", "Lineweight preset id: standard, thin or thick."),
+                ["preset"] = Prop("string", "Lineweight preset id: standard, thin, thick, or one imported/duplicated in this file."),
                 ["auto_update"] = Prop("boolean", "Regenerate drawings automatically when the model changes."),
                 ["unclassified"] = McpTool.Enum("thin = thin neutral lines (default), exclude = not drawn, highlight = one distinct colour.", "thin", "exclude", "highlight"),
                 ["show_additions"] = Prop("boolean", "Show or hide what the user drew on top of the drawings."),
             }, [], readOnly: false, SettingsUpdate);
+
+        McpHost.Add("joho_preset_update",
+            "Edit a lineweight preset (the plugin's form of an AutoCAD CTB: per ACI colour number 1–255 a pen width in mm, a print colour and a screening %). " +
+            "Saved only in this 3dm; use joho_ctb_export / joho_ctb_import to move it to AutoCAD or another file. Existing drawings follow the change. " +
+            "action: edit (default) changes pens and/or the name; duplicate makes a copy (name = the copy's name) and returns its id; " +
+            "delete removes an imported or duplicated preset; reset restores a built-in preset (standard, thin, thick) to the company values.",
+            new()
+            {
+                ["document_id"] = CoreTools.DocProp(),
+                ["preset"] = Prop("string", "Preset id from joho_standard_read part=presets. Omit for the preset in use."),
+                ["action"] = McpTool.Enum("What to do. Default edit.", "edit", "duplicate", "delete", "reset"),
+                ["name"] = Prop("string", "New display name (edit), or the name of the copy (duplicate)."),
+                ["pens"] = ArrayOf(new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["aci"] = Prop("integer", "ACI colour number 1–255."),
+                        ["mm"] = new JsonObject { ["type"] = new JsonArray("number", "null"), ["description"] = "Pen width in mm, 0–5 (0 = thinnest). null = use the object's own lineweight. Omit to keep." },
+                        ["color"] = new JsonObject { ["type"] = new JsonArray("string", "null"), ["description"] = "Print colour \"#rrggbb\", or null = the object's (layer's) colour. Omit to keep." },
+                        ["screen"] = Prop("integer", "Screening 0–100 % (100 = full ink). Omit to keep."),
+                    },
+                    ["required"] = new JsonArray("aci"),
+                    ["additionalProperties"] = false,
+                }, "Pens to change (action edit)."),
+                ["use"] = Prop("boolean", "duplicate only: switch the drawings to the copy. Default true."),
+            }, [], readOnly: false, PresetUpdate, destructive: true);
+
+        McpHost.Add("joho_ctb_import",
+            "Load an AutoCAD plot style file (.ctb) as a lineweight preset of this 3dm. Reads pen width, print colour and screening per colour number. " +
+            "A file name imported before replaces that earlier import; built-in presets are never replaced.",
+            new()
+            {
+                ["document_id"] = CoreTools.DocProp(),
+                ["path"] = Prop("string", "Absolute path of the .ctb file."),
+                ["name"] = Prop("string", "Display name. Default: the file name."),
+                ["use"] = Prop("boolean", "Switch the drawings to this preset. Default true."),
+            }, ["path"], readOnly: false, CtbImport);
+
+        McpHost.Add("joho_ctb_export",
+            "Write a lineweight preset as an AutoCAD plot style file (.ctb) so the exported DWG/DXF prints the same in AutoCAD. " +
+            "An existing file at the path is overwritten. Everything except pen width, print colour and screening is written with the company CTB's values.",
+            new()
+            {
+                ["document_id"] = CoreTools.DocProp(),
+                ["preset"] = Prop("string", "Preset id. Omit for the preset in use."),
+                ["path"] = Prop("string", "Absolute path of the file to write, or of a folder (the file is then named after the preset). Ask the user where to save if they have not said."),
+            }, ["path"], readOnly: false, CtbExport, destructive: true);
 
         McpHost.Add("joho_sheet_update",
             "Fill in the title block. project1..3 are the three project-name lines shared by every sheet of this file. With 'section', also sets that " +
@@ -87,6 +136,65 @@ internal static class OutputTools
         if (args.Bool("show_additions") is { } show) settings.ShowAdditions = show;
         JohoDoc.SetSettings(doc, settings);
         return new JsonObject { ["settings"] = CoreTools.ToNode(settings) };
+    }
+
+    private static JsonNode PresetUpdate(JsonObject args)
+    {
+        var doc = CoreTools.Doc(args);
+        var preset = PresetService.Find(doc, args.Str("preset"));
+        var result = new JsonObject();
+        switch (args.Str("action") ?? "edit")
+        {
+            case "duplicate":
+                preset = PresetService.Duplicate(doc, preset.Id, args.Str("name"), args.Bool("use") ?? true);
+                break;
+            case "delete":
+                PresetService.Remove(doc, preset.Id);
+                result["deleted"] = preset.Id;
+                result["in_use"] = PresetService.Current(doc).Id;
+                return result;
+            case "reset":
+                PresetService.Restore(doc, preset.Id);
+                break;
+            case "edit":
+                if (args.Str("name") is { } name) PresetService.Rename(doc, preset.Id, name);
+                if (args["pens"] is JsonArray pens)
+                {
+                    var changes = new List<(int, Pen)>();
+                    foreach (var node in pens)
+                    {
+                        if (node is not JsonObject patch) throw new ArgumentException("Each pen must be an object.");
+                        var aci = patch.Int("aci") ?? throw new ArgumentException("pens[].aci is required.");
+                        if (!Aci.IsValid(aci)) throw new ArgumentException($"aci {aci}: 1–255.");
+                        var pen = preset.PenFor(aci).Clone();
+                        if (patch.ContainsKey("mm")) pen.Mm = patch["mm"] is null ? null : Math.Round(patch.Num("mm") ?? throw new ArgumentException("mm must be a number or null."), 2);
+                        if (patch.ContainsKey("color")) pen.Color = patch["color"] is null ? null : patch.Str("color")?.ToLowerInvariant();
+                        if (patch.Int("screen") is { } screen) pen.Screen = screen;
+                        changes.Add((aci, pen));
+                    }
+                    result["changed"] = PresetService.SetPens(doc, preset.Id, changes);
+                }
+                break;
+            default: throw new ArgumentException("action: edit, duplicate, delete or reset.");
+        }
+        result["preset"] = CoreTools.PresetNode(PresetService.Find(doc, preset.Id), full: true);
+        result["in_use"] = PresetService.Current(doc).Id;
+        return result;
+    }
+
+    private static JsonNode CtbImport(JsonObject args)
+    {
+        var doc = CoreTools.Doc(args);
+        var preset = PresetService.Import(doc, args.NeedStr("path"), args.Str("name"), args.Bool("use") ?? true);
+        return new JsonObject { ["preset"] = CoreTools.PresetNode(preset, full: true), ["in_use"] = PresetService.Current(doc).Id };
+    }
+
+    private static JsonNode CtbExport(JsonObject args)
+    {
+        var doc = CoreTools.Doc(args);
+        var preset = PresetService.Find(doc, args.Str("preset"));
+        var path = PresetService.Export(doc, preset.Id, args.NeedStr("path"));
+        return new JsonObject { ["path"] = path, ["preset"] = preset.Id, ["bytes"] = new FileInfo(path).Length };
     }
 
     private static JsonNode SheetUpdate(JsonObject args)

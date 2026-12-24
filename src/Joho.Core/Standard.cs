@@ -106,6 +106,9 @@ public sealed class Standard
         NeedLayer(Rules.Frame, "규칙 frame");
         if (!Aci.IsValid(Rules.HighlightAci)) problems.Add($"규칙 highlightAci {Rules.HighlightAci}");
         if (Presets.Count == 0) problems.Add("선두께 프리셋이 없음");
+        foreach (var g in Presets.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            problems.Add($"선두께표 id 중복: {g.Key}");
+        foreach (var preset in Presets) problems.AddRange(preset.Validate());
         if (!Paper.ContainsKey(PaperDef.DefaultId)) problems.Add("종이 A3 정의가 없음");
         foreach (var (id, p) in Paper)
         {
@@ -219,6 +222,58 @@ public sealed class PenPreset
     public Pen PenFor(int aci) =>
         Pens.TryGetValue(aci.ToString(System.Globalization.CultureInfo.InvariantCulture), out var pen) ? pen : Default;
 
+    public static bool Same(Pen a, Pen b) =>
+        a.Mm == b.Mm && a.Screen == b.Screen && string.Equals(a.Color, b.Color, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>색 번호 하나의 펜을 바꾼다. 기본값과 같아지면 따로 적지 않는다.</summary>
+    public void Set(int aci, Pen pen)
+    {
+        if (!Aci.IsValid(aci)) throw new ArgumentOutOfRangeException(nameof(aci), $"색 번호 {aci} (1~255)");
+        var key = aci.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        if (Same(pen, Default)) Pens.Remove(key);
+        else Pens[key] = pen.Clone();
+    }
+
+    public PenPreset Clone() => new()
+    {
+        Id = Id, Name = Name, Source = Source, Default = Default.Clone(),
+        Pens = Pens.ToDictionary(p => p.Key, p => p.Value.Clone()),
+    };
+
+    /// <summary>펜 255개([0]이 1번)로 표를 만든다. 가장 흔한 펜이 기본값이 된다.</summary>
+    public static PenPreset FromPens(IReadOnlyList<Pen> pens, string id, string name, string source)
+    {
+        if (pens.Count != 255) throw new ArgumentException("펜은 255개여야 합니다.");
+        var common = pens.GroupBy(p => (p.Mm, p.Color, p.Screen)).OrderByDescending(g => g.Count()).First().First();
+        var preset = new PenPreset { Id = id, Name = name, Source = source, Default = common.Clone() };
+        for (var aci = 1; aci <= 255; aci++) preset.Set(aci, pens[aci - 1]);
+        return preset;
+    }
+
+    /// <summary>값이 맞는지. 문제가 없으면 빈 목록.</summary>
+    public List<string> Validate()
+    {
+        var problems = new List<string>();
+        if (string.IsNullOrWhiteSpace(Id) || string.IsNullOrWhiteSpace(Name)) problems.Add("선두께표의 id·이름이 비어 있음");
+        void Check(string where, Pen pen)
+        {
+            if (pen.Mm is < 0 or > MaxMm) problems.Add($"선두께표 '{Name}' {where}: 선두께 {pen.Mm} (0~{MaxMm} mm)");
+            if (pen.Screen is < 0 or > 100) problems.Add($"선두께표 '{Name}' {where}: 농도 {pen.Screen} (0~100)");
+            if (pen.Color is not null && !System.Text.RegularExpressions.Regex.IsMatch(pen.Color, "^#[0-9a-fA-F]{6}$"))
+                problems.Add($"선두께표 '{Name}' {where}: 색 '{pen.Color}' (#rrggbb)");
+        }
+        Check("기본값", Default);
+        foreach (var (key, pen) in Pens)
+        {
+            if (!int.TryParse(key, out var aci) || !Aci.IsValid(aci)) problems.Add($"선두께표 '{Name}': 색 번호 '{key}' (1~255)");
+            else Check($"색 {aci}", pen);
+        }
+        return problems;
+    }
+
+    /// <summary>선두께의 위 끝(mm). AutoCAD 선두께표의 가장 굵은 값이 2.11이다.</summary>
+    public const double MaxMm = 5;
+
     /// <summary>ACI 색의 레이어를 이 프리셋으로 인쇄할 때의 색(0xRRGGBB)과 선두께(mm).</summary>
     public (int Rgb, double Mm) Resolve(int aci)
     {
@@ -248,6 +303,8 @@ public sealed class Pen
     public string? Color { get; set; }
     /// <summary>농도 %. 100이면 그대로.</summary>
     public int Screen { get; set; } = 100;
+
+    public Pen Clone() => new() { Mm = Mm, Color = Color, Screen = Screen };
 }
 
 /// <summary>종이와 도곽. 길이는 종이 위 mm, 원점은 도곽 왼쪽 아래.</summary>

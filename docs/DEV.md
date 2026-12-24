@@ -15,7 +15,15 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 ## 쓰는 순서
 
 1. Rhino에서 `Joho` 명령으로 패널을 연다.
-2. **레이어** 탭: Rhino 레이어를 골라 도면 분류에 '연결'한다. 하위 레이어는 물려받는다. 분류 자체는 '분류 편집…'에서 고친다(이 파일에만 저장).
+2. **레이어** 탭: 줄마다 있는 드롭다운으로 Rhino 레이어를 도면 분류에 연결한다(`— 해제`로 푼다). 하위 레이어는 물려받는다(`↳`).
+   여러 줄을 골라 그중 한 줄을 바꾸면 모두에 적용된다.
+   - 분류 이름 앞의 기호: 정사각형 틀의 왼쪽 반 = 절단선의 색, 오른쪽 반원 = 보이는 선의 색(화면의 색 번호 색). 반원 안의 겹테두리는 '윤곽 규칙'이라는 뜻.
+   - 정렬 셋: `레이어 순서`(기본) · `분류`(분류마다 구분 줄, 접을 수 있다. 구분 줄의 드롭다운은 그 묶음을 통째로 옮긴다) · `이름`.
+     어느 것도 Rhino의 레이어 순서를 바꾸지 않는다. 고른 정렬은 이 컴퓨터에 기억한다.
+   - 아래 정보란: 고른 레이어의 위계, 절단선·보이는 선(레이어 · 색 번호 · 두께), 인쇄 모습 미리보기.
+   **분류** 탭: 분류가 쓰는 선을 고친다(이 파일에만 저장). 선은 표현(두께 · 선종류 · 색 번호)으로 고르고, 같은 표현의 J 레이어가 여럿이면
+   옆 칸에서 이름을 고른다. 맨 위 '공통 선'은 모든 분류가 함께 쓰는 윤곽 규칙이다.
+   **CTB** 탭: 색 번호별 선두께 · 인쇄 색 · 농도를 고친다(이 파일에만 저장). `.ctb`로 내보내 AutoCAD에서 쓰고, `.ctb`를 불러와 쓸 수 있다.
 3. **도면** 탭: '새 단면…'(`JohoSection` 명령)으로 도면이 될 사각형을 만든다. 방식은 셋이고 명령 옵션으로 바꾼다.
    - `Point`(기본): 점 하나. 그 점이 중심이고 크기는 그 축척의 종이에 맞는 크기(종이 위 280×210mm).
    - `TwoPoint`: 사각형의 대각 두 모서리. `ThreePoint`: 왼쪽 아래 → 오른쪽 아래 → 높이(어떤 기울기든, 찍은 그대로).
@@ -25,7 +33,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
      `Above`(반대편으로 읽는 거리, 0 = 끔). 기본은 `Offset` 0, `Depth` 0, `Above` 0이고 마지막에 쓴 값을 Rhino를 끌 때까지 기억한다.
    - 코드는 단면이 수평인지 수직인지 따지지 않는다. MCP의 `joho_section_create`도 같은 세 방식(`point`·`two_point`·`three_point`)이다.
    '3D 미리보기'로 잘린 모습을 보고, '도면 만들기'로 모델 공간에 1:1 도면과 A3 레이아웃을 만든다. 표제란도 여기서 적는다.
-4. **출력** 탭: 선두께 프리셋을 고르고 형식과 도면을 골라 내보낸다. AI에서 쓰려면 'MCP 서버 켜기'.
+4. **출력** 탭: 선두께표(CTB 탭과 같은 선택)를 고르고 형식과 도면을 골라 내보낸다. AI에서 쓰려면 'MCP 서버 켜기'.
 
 ## M0에서 실제로 확인한 동작 (Rhino 8.38, macOS)
 
@@ -71,6 +79,20 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | 화면 캡처 | 표시 모드를 바꾼 직후의 `CaptureToBitmap`은 이전 모드로 찍힐 수 있다(`RhinoApp.Wait()` 뒤에 찍는다) |
 | 은선 제거의 재현성 | 같은 입력에서도 선 조각 수가 한두 개 달라질 수 있다(다중 스레드). 모양은 같다 |
 | 속도 | 시험 모델(개체 85개)에서 도면 한 장 0.3~0.7초. 화면이 꺼져 있으면 macOS가 Rhino를 느리게 돌려 2~3초가 된다 |
+
+## 수정 2차에서 확인한 동작 (패널의 표, CTB)
+
+| 항목 | 결과 |
+|---|---|
+| Eto `Label`의 정렬 | 이 Rhino의 Eto에서는 정렬을 주지 않은 `Label`이 오른쪽에 붙어 그려진다. 만든 직후에 `Left`를 줘도 화면에 올라올 때 다시 풀린다 → 패널의 `OnLoadComplete`에서 모든 `Label`에 `TextAlignment.Left`를 준다(`UiFix.LeftAlignLabels`) |
+| 표 칸의 드롭다운·그림 | `TreeGridView`·`GridView`에서 `ComboBoxCell`(항목은 `ListItem`의 Key/Text, 값은 Key)과 `ImageViewCell`이 Mac에서 줄마다 그려진다. 고르면 `CellEdited`가 오고 값은 `item.GetValue(열)`의 Key |
+| `SegmentedButton` | `SelectionMode = Single`, `SelectedIndexChanged`로 토글처럼 쓸 수 있다 |
+| `namespace Joho.UI` 안의 `Pen` | `Joho.Pen`(선두께표의 펜)으로 읽힌다. Eto의 펜을 쓰려면 `using Pen = Eto.Drawing.Pen;`을 namespace 줄 **뒤**에 둔다 |
+| 패널을 그림으로 뽑기 | Eto 컨트롤의 `NSView`에서 `BitmapImageRepForCachingDisplayInRect` + `CacheDisplay`로 PNG를 만든다. 바탕이 투명하므로 어두운 바탕에 얹어서 본다 |
+| 표 다시 채우기 | `DataStore`를 새로 주면 스크롤과 선택이 풀린다. 줄 구성이 같으면 값만 바꾸고 `ReloadData(범위)` |
+| CTB 파일 | 머리말 `PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec` + 숫자 셋(검사합, 원래 길이, 압축 길이) + zlib으로 압축한 글. 검사합은 **압축한 데이터의 adler32**(회사 CTB `JOHO(A3)`·`JOHO_DTL`에서 확인. `J_CTB_100`·`SD용`의 값은 이 식과 다르다) |
+| CTB의 색 | `color=-1`이 개체 색. `0xC3RRGGBB`가 지정 색인데, `0xC3FFFFFF`는 "지정 색" 표시(`color_policy`의 4)가 없으면 개체 색으로 읽는다. 선두께는 `custom_lineweight_table`의 칸 번호 + 1 (0 = 개체 선두께). 표는 27칸 |
+| CTB 쓰기 검증 | 쓴 파일을 `standard/extract/ctb_to_presets.py`의 읽기와 ezdxf(`acadctb`)로 다시 읽어 회사 원본과 255색 모두 같음을 확인. **AutoCAD에서 여는 것은 이 컴퓨터에서 확인하지 못했다** |
 
 ## 검사
 

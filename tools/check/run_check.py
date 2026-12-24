@@ -183,6 +183,60 @@ def main():
     for preset in ("thin", "thick", "standard"):
         check("프리셋 " + preset, must("joho_settings_update", {"preset": preset})["settings"]["preset"] == preset)
 
+    print("분류의 선, 선두께표(CTB)")
+    cls = {c["id"]: c for c in must("joho_standard_read", {"part": "classes"})["classes"]}
+    lines = cls["structure"]["lines"]
+    check("구조체: 절단선 J-WALL-1 · 색 2 · 0.30, 보이는 선은 윤곽 규칙",
+          lines["cut"] == {"layer": "J-WALL-1", "aci": 2, "linetype": "Continuous", "mm": 0.3} and lines["seen_by_rule"] is True
+          and lines["seen"]["layer"] == "J-ELEV-OUT3" and lines["fill"]["aci"] == 252, lines)
+    lines = cls["window-frame"]["lines"]
+    check("창호 프레임: 보이는 선은 J-WIN 하나", lines["seen"]["layer"] == "J-WIN" and lines["seen_by_rule"] is False and lines["fill"] is None, lines)
+    check("그리지 않는 분류에는 선이 없음", "lines" not in cls["exclude"], cls["exclude"])
+    listed = must("joho_standard_read", {"part": "presets"})
+    check("내장 선두께표 셋, 고치지 않음", [p["id"] for p in listed["presets"]] == ["standard", "thin", "thick"]
+          and all(p["built_in"] and not p["edited"] for p in listed["presets"]) and listed["in_use"] == "standard", listed)
+    edited = must("joho_preset_update", {"preset": "standard", "pens": [{"aci": 2, "mm": 0.5}, {"aci": 3, "color": None, "screen": 40}, {"aci": 4}]})
+    pens = edited["preset"]["pens"]
+    check("펜 고치기: 바뀐 것만 셈, 주지 않은 값은 그대로",
+          edited["changed"] == 2 and pens["2"] == {"mm": 0.5, "color": "#000000", "screen": 100} and pens["3"] == {"mm": 0.2, "color": None, "screen": 40}
+          and edited["preset"]["edited"], edited)
+    lines = {c["id"]: c for c in must("joho_standard_read", {"part": "classes"})["classes"]}["structure"]["lines"]
+    check("분류의 절단선 두께가 따라 바뀜", lines["cut"]["mm"] == 0.5, lines)
+    for bad in ({"aci": 2, "mm": 9}, {"aci": 300, "mm": 0.1}, {"aci": 2, "color": "red"}, {"aci": 2, "screen": 140}):
+        _, failed = call("joho_preset_update", {"preset": "standard", "pens": [bad]})
+        check("틀린 펜은 거절 %s" % json.dumps(bad), failed)
+    ctb_folder = tempfile.mkdtemp(prefix="joho_ctb_")
+    try:
+        out = must("joho_ctb_export", {"preset": "standard", "path": ctb_folder})
+        raw = open(out["path"], "rb").read()
+        check("CTB 내보내기: 폴더를 주면 회사 CTB의 이름으로", os.path.basename(out["path"]) == "J_CTB_100.ctb" and len(raw) == out["bytes"] > 3000, out)
+        check("CTB 머리말", raw.startswith(b"PIAFILEVERSION_2.0,CTBVER1,compress\r\npmzlibcodec"))
+        imported = must("joho_ctb_import", {"path": out["path"], "name": "검사용"})
+        got = imported["preset"]
+        check("CTB 불러오기: 새 표가 되고 그 표를 씀", got["id"] == "검사용" and not got["built_in"] and imported["in_use"] == "검사용" and got["source"] == "J_CTB_100.ctb", imported)
+        check("불러온 값이 내보낸 값과 같음", got["pens"] == pens and got["default"] == edited["preset"]["default"])
+        again = must("joho_ctb_import", {"path": out["path"]})
+        check("같은 파일을 다시 불러오면 그 표를 바꿈(늘지 않음)", again["preset"]["id"] == "검사용" and len(must("joho_standard_read", {"part": "presets"})["presets"]) == 4, again["preset"]["id"])
+        copy = must("joho_preset_update", {"preset": "검사용", "action": "duplicate", "name": "검사용 둘", "use": False})
+        check("복제: 새 id, 쓰는 표는 그대로", copy["preset"]["id"] == "검사용-둘" and copy["in_use"] == "검사용" and copy["preset"]["pens"] == pens, copy["preset"]["id"])
+        renamed = must("joho_preset_update", {"preset": "검사용-둘", "name": "검사용 셋"})
+        check("이름 바꾸기(id는 그대로)", renamed["preset"]["name"] == "검사용 셋" and renamed["preset"]["id"] == "검사용-둘", renamed["preset"])
+        must("joho_preset_update", {"preset": "검사용-둘", "action": "delete"})
+        gone = must("joho_preset_update", {"preset": "검사용", "action": "delete"})
+        check("쓰던 표를 지우면 기본 표로", gone["in_use"] == "standard" and len(must("joho_standard_read", {"part": "presets"})["presets"]) == 3, gone)
+        _, failed = call("joho_preset_update", {"preset": "standard", "action": "delete"})
+        check("내장 표는 지울 수 없음", failed)
+        _, failed = call("joho_ctb_import", {"path": os.path.join(ctb_folder, "none.ctb")})
+        check("없는 파일은 거절", failed)
+        open(os.path.join(ctb_folder, "bad.ctb"), "w").write("not a ctb")
+        _, failed = call("joho_ctb_import", {"path": os.path.join(ctb_folder, "bad.ctb")})
+        check("CTB가 아닌 파일은 거절", failed)
+    finally:
+        shutil.rmtree(ctb_folder, ignore_errors=True)
+    restored = must("joho_preset_update", {"preset": "standard", "action": "reset"})
+    check("원래대로", not restored["preset"]["edited"] and restored["preset"]["pens"]["2"]["mm"] == 0.3 and "3" in restored["preset"]["pens"], restored["preset"]["edited"])
+    must("joho_standard_update", {"reset": True})
+
     print("표제란")
     sheet = must("joho_sheet_update", {"project1": "JOHO 시험 주택", "project2": "신축공사", "section": "1층 평면도", "file_number": "F-001"})
     check("공사명", sheet["project"]["project1"] == "JOHO 시험 주택", sheet["project"])

@@ -49,12 +49,13 @@ Link Rhino layers to drawing classes and/or set a short note per layer. Stored o
 
 ## `joho_standard_read`
 
-Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy.
+Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use; seen_by_rule=true means the seen line follows the outline rules (scene outline / object outline / inner edge), and 'seen' is then the object outline.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
 | `part` | string (classes, layers, rules, presets, paper) |  | Which part to return. Default classes. |
+| `preset` | string |  | With part=presets: a preset id to get its full pen table (default pen + the colours that differ). Omit for the list. |
 
 ## `joho_standard_update`
 
@@ -76,10 +77,44 @@ Change this file's drawing settings (saved in the 3dm). preset = lineweight pres
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
-| `preset` | string |  | Lineweight preset id: standard, thin or thick. |
+| `preset` | string |  | Lineweight preset id: standard, thin, thick, or one imported/duplicated in this file. |
 | `auto_update` | boolean |  | Regenerate drawings automatically when the model changes. |
 | `unclassified` | string (thin, exclude, highlight) |  | thin = thin neutral lines (default), exclude = not drawn, highlight = one distinct colour. |
 | `show_additions` | boolean |  | Show or hide what the user drew on top of the drawings. |
+
+## `joho_preset_update`
+
+Edit a lineweight preset (the plugin's form of an AutoCAD CTB: per ACI colour number 1–255 a pen width in mm, a print colour and a screening %). Saved only in this 3dm; use joho_ctb_export / joho_ctb_import to move it to AutoCAD or another file. Existing drawings follow the change. action: edit (default) changes pens and/or the name; duplicate makes a copy (name = the copy's name) and returns its id; delete removes an imported or duplicated preset; reset restores a built-in preset (standard, thin, thick) to the company values.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+| `preset` | string |  | Preset id from joho_standard_read part=presets. Omit for the preset in use. |
+| `action` | string (edit, duplicate, delete, reset) |  | What to do. Default edit. |
+| `name` | string |  | New display name (edit), or the name of the copy (duplicate). |
+| `pens` | array of object |  | Pens to change (action edit). |
+| `use` | boolean |  | duplicate only: switch the drawings to the copy. Default true. |
+
+## `joho_ctb_import`
+
+Load an AutoCAD plot style file (.ctb) as a lineweight preset of this 3dm. Reads pen width, print colour and screening per colour number. A file name imported before replaces that earlier import; built-in presets are never replaced.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+| `path` | string | 예 | Absolute path of the .ctb file. |
+| `name` | string |  | Display name. Default: the file name. |
+| `use` | boolean |  | Switch the drawings to this preset. Default true. |
+
+## `joho_ctb_export`
+
+Write a lineweight preset as an AutoCAD plot style file (.ctb) so the exported DWG/DXF prints the same in AutoCAD. An existing file at the path is overwritten. Everything except pen width, print colour and screening is written with the company CTB's values.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+| `preset` | string |  | Preset id. Omit for the preset in use. |
+| `path` | string | 예 | Absolute path of the file to write, or of a folder (the file is then named after the preset). Ask the user where to save if they have not said. |
 
 ## `joho_sheet_update`
 

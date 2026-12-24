@@ -33,6 +33,9 @@ public static class JohoDoc
     // ---- 표준
 
     private static readonly Lazy<Standard> BuiltIn = new(Standard.LoadBuiltIn);
+
+    /// <summary>플러그인에 든 사내 표준(고치지 않은 것). 읽기만 한다.</summary>
+    public static Standard BuiltInStandard => BuiltIn.Value;
     private static readonly Dictionary<uint, (string Json, Standard Standard)> StandardCache = new();
 
     /// <summary>이 파일에 적용되는 표준. 파일에 고친 사본이 있으면 그것, 없으면 내장 표준.</summary>
@@ -61,7 +64,10 @@ public static class JohoDoc
             var problems = standard.Validate();
             if (problems.Count > 0) throw new InvalidOperationException("표준이 맞지 않습니다: " + string.Join("; ", problems.Take(5)));
         }
-        Write(doc, JohoKeys.Standard, standard?.ToJson());
+        // 사내 표준과 똑같아졌으면 사본을 두지 않는다(나중에 사내 표준이 바뀌면 따라가게).
+        var json = standard?.ToJson();
+        if (json is not null && json == BuiltIn.Value.ToJson()) json = null;
+        Write(doc, JohoKeys.Standard, json);
         RaiseChanged(doc, JohoChange.Standard);
     }
 

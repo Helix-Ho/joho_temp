@@ -62,11 +62,14 @@ internal static class CoreTools
 
         McpHost.Add("joho_standard_read",
             "Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), " +
-            "rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy.",
+            "rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. " +
+            "Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use; " +
+            "seen_by_rule=true means the seen line follows the outline rules (scene outline / object outline / inner edge), and 'seen' is then the object outline.",
             new()
             {
                 ["document_id"] = DocProp(),
                 ["part"] = McpTool.Enum("Which part to return. Default classes.", "classes", "layers", "rules", "presets", "paper"),
+                ["preset"] = Prop("string", "With part=presets: a preset id to get its full pen table (default pen + the colours that differ). Omit for the list."),
             }, [], readOnly: true, StandardRead);
 
         McpHost.Add("joho_standard_update",
@@ -170,16 +173,43 @@ internal static class CoreTools
         var result = new JsonObject { ["version"] = std.Version, ["custom"] = JohoDoc.HasCustomStandard(doc) };
         switch (args.Str("part") ?? "classes")
         {
-            case "classes": result["classes"] = ToNode(std.Classes); break;
+            case "classes":
+                var pen = PresetService.Current(doc);
+                var mode = JohoDoc.GetSettings(doc).Unclassified;
+                result["preset"] = pen.Id;
+                result["classes"] = new JsonArray(std.Classes.Select(c =>
+                {
+                    var node = (JsonObject)ToNode(c);
+                    var look = ClassLook.Resolve(std, c, pen, mode);
+                    if (!look.Hidden)
+                    {
+                        node["lines"] = new JsonObject
+                        {
+                            ["cut"] = LineNode(look.Cut),
+                            ["seen"] = LineNode(look.Seen),
+                            ["seen_by_rule"] = look.SeenByRule,
+                            ["fill"] = LineNode(look.FillLayer),
+                        };
+                    }
+                    return (JsonNode?)node;
+                }).ToArray());
+                break;
             case "layers": result["layers"] = ToNode(std.Layers); result["linetypes"] = ToNode(std.Linetypes); break;
             case "rules": result["rules"] = ToNode(std.Rules); break;
             case "presets":
+                result["in_use"] = PresetService.Current(doc).Id;
+                if (args.Str("preset") is { } one)
+                {
+                    result["preset"] = PresetNode(PresetService.Find(doc, one), full: true);
+                    break;
+                }
                 // 펜 표 전체는 길다. J 레이어가 실제로 쓰는 색만 돌려준다.
                 var used = std.Layers.Select(l => l.Aci).Distinct().OrderBy(a => a).ToList();
-                result["presets"] = new JsonArray(std.Presets.Select(p => (JsonNode?)new JsonObject
+                result["presets"] = new JsonArray(std.Presets.Select(p =>
                 {
-                    ["id"] = p.Id, ["name"] = p.Name, ["source"] = p.Source,
-                    ["mm_by_aci"] = new JsonObject(used.Select(a => new KeyValuePair<string, JsonNode?>(a.ToString(), p.Resolve(a).Mm))),
+                    var node = PresetNode(p, full: false);
+                    node["mm_by_aci"] = new JsonObject(used.Select(a => new KeyValuePair<string, JsonNode?>(a.ToString(), p.Resolve(a).Mm)));
+                    return (JsonNode?)node;
                 }).ToArray());
                 break;
             case "paper": result["paper"] = ToNode(std.Paper); break;
@@ -187,6 +217,29 @@ internal static class CoreTools
         }
         return result;
     }
+
+    private static JsonNode? LineNode(LineLook? line) => line is null ? null : new JsonObject
+    {
+        ["layer"] = line.Layer, ["aci"] = line.Aci, ["linetype"] = line.Linetype, ["mm"] = line.Mm,
+    };
+
+    /// <summary>선두께표 하나. full이면 펜 표(기본 펜 + 다른 색들)까지.</summary>
+    internal static JsonObject PresetNode(PenPreset preset, bool full)
+    {
+        var node = new JsonObject
+        {
+            ["id"] = preset.Id, ["name"] = preset.Name, ["source"] = preset.Source,
+            ["built_in"] = PresetService.IsBuiltIn(preset.Id), ["edited"] = PresetService.IsEdited(preset),
+        };
+        if (full)
+        {
+            node["default"] = PenNode(preset.Default);
+            node["pens"] = new JsonObject(preset.Pens.OrderBy(p => int.Parse(p.Key)).Select(p => new KeyValuePair<string, JsonNode?>(p.Key, PenNode(p.Value))));
+        }
+        return node;
+    }
+
+    internal static JsonObject PenNode(Pen pen) => new() { ["mm"] = pen.Mm, ["color"] = pen.Color, ["screen"] = pen.Screen };
 
     private static JsonNode StandardUpdate(JsonObject args)
     {
