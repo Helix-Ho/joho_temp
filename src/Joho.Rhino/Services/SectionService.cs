@@ -14,13 +14,13 @@ public static class SectionService
     public static bool IsHorizontal(Plane plane) => Math.Abs(plane.ZAxis * Vector3d.ZAxis) > 0.999;
 
     /// <summary>
-    /// 만들기의 공통 끝. 반대편을 정하지 않았으면(null) 수평 단면은 켜고(위쪽 선) 수직 단면은 끈다.
+    /// 만들기의 공통 끝. 반대편은 정하지 않으면(null) 끈다(단면의 방향으로 짐작하지 않는다).
     /// 깊이를 정하지 않았으면 수평 단면은 기본 깊이, 수직 단면은 모델 끝까지다.
     /// </summary>
     private static SectionFrame Make(RhinoDoc doc, Plane plane, double width, double height, double? depth, bool? opposite, SectionData data)
     {
         var horizontal = IsHorizontal(plane);
-        data.Opposite = opposite ?? horizontal;
+        data.Opposite = opposite ?? false;
         return SectionStore.Create(doc, plane, width, height, depth ?? (horizontal ? DefaultPlanDepth : SuggestDepth(doc, plane)), data);
     }
 

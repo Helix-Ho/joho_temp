@@ -139,8 +139,8 @@ Create a JohoSection. kind=point (what the JohoSection command does by default):
 | `name` | string |  | Drawing title, e.g. '1층 평면도'. Default '도면 N'. |
 | `scale` | integer |  | Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area. |
 | `depth` | number |  | How far behind the cut plane to draw, mm. Default 3000 for horizontal sections, to the far end of the model otherwise. |
-| `opposite` | boolean |  | Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default true for horizontal sections, false otherwise. |
-| `opposite_depth` | number |  | Depth of the opposite side, mm. Default 1800 (cut height 1200 + 1800 = a 3000 storey). |
+| `opposite` | boolean |  | Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default false. |
+| `opposite_depth` | number |  | Depth of the opposite side, mm, used when 'opposite' is true. Default 1800 (cut height 1200 + 1800 = a 3000 storey). |
 | `center` | array of number |  | point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200). |
 | `plane` | string (xy, yz, zx) |  | point: orientation in world axes. Default xy. |
 | `flip` | boolean |  | point: look from the other side. Default false. |

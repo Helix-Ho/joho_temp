@@ -88,7 +88,7 @@ public static class ClassLinks
 }
 
 /// <summary>
-/// 새 단면의 기본값(mm). 수평 단면(평면도)에만 해당한다. 수직 단면은 찍은 자리에서 자르고, 모델 끝까지 보고, 반대편은 끈다.
+/// 새 단면의 기본값(mm). 반대편은 기본으로 끈다.
 /// </summary>
 public static class SectionDefaults
 {
@@ -96,7 +96,7 @@ public static class SectionDefaults
     public const double CutHeight = 1200;
     /// <summary>절단면에서 아래로 읽는 거리.</summary>
     public const double PlanDepth = 3000;
-    /// <summary>절단면에서 위로 읽는 거리(반대편). 절단 높이 1200 + 1800 = 층고 3000: 위층 슬래브 아랫면까지.</summary>
+    /// <summary>반대편을 켰을 때의 기본 거리. 평면도라면 절단 높이 1200 + 1800 = 층고 3000: 위층 슬래브 아랫면까지.</summary>
     public const double PlanAbove = 1800;
 }
 

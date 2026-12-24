@@ -18,8 +18,8 @@ namespace Joho.Commands;
 /// - 2점: 작업 평면과 나란한 사각형의 대각 두 모서리.
 /// - 3점: 밑변 두 점과 높이. 어떤 기울기든 된다.
 /// 그리는 동안의 미리보기는 완성된 단면과 같은 모습이다.
-/// 수평 단면(평면도)은 찍은 자리(바닥)에서 CutHeight만큼 위에서 자르고, 아래로 Depth, 위로 Above만큼 읽는다.
-/// 수직 단면은 찍은 자리에서 자르고 모델 끝까지 본다(Above는 쓰지 않는다. 반대편은 패널에서 켠다).
+/// 절단면에서 보는 방향으로 Depth, 반대편(보는 사람 쪽)으로 Above만큼 읽는다. Above는 기본 0(끔)이고 방향과 상관없이 적용된다.
+/// 수평 단면(평면도)은 찍은 자리(바닥)에서 CutHeight만큼 위에서 자른다.
 /// </summary>
 public sealed class JohoSectionCommand : Command
 {
@@ -35,7 +35,7 @@ public sealed class JohoSectionCommand : Command
     private static int scale = PaperFit.DefaultScale;
     private static double depth;      // 0 = 자동
     private static double cutHeight = SectionDefaults.CutHeight;
-    private static double above = SectionDefaults.PlanAbove;
+    private static double above;      // 0 = 반대편을 그리지 않는다
     private static bool flip;
     private static int planeIndex;    // PlaneNames의 색인
 
@@ -59,7 +59,7 @@ public sealed class JohoSectionCommand : Command
             get.AddOptionToggle("Flip", ref Flip);
             get.AddOptionDouble("CutHeight", ref CutHeight, "평면도의 절단 높이: 찍은 자리(바닥)에서 위로 mm");
             get.AddOptionDouble("Depth", ref Depth, "절단면에서 보는 방향으로 읽는 거리 mm (0 = 자동: 평면도 3000, 그 밖에는 모델 끝까지)");
-            get.AddOptionDouble("Above", ref Above, "평면도에서 절단면 위쪽으로 읽는 거리 mm (0 = 끔)");
+            get.AddOptionDouble("Above", ref Above, "절단면 반대편(보는 사람 쪽. 평면도라면 위쪽)으로 읽는 거리 mm (0 = 끔)");
         }
 
         /// <summary>옵션을 골랐을 때. 그리기 방식이 바뀌었으면 true.</summary>
@@ -212,8 +212,8 @@ public sealed class JohoSectionCommand : Command
         return Math.Max(1000, Math.Ceiling((-far + 100) / 100) * 100);
     }
 
-    /// <summary>반대편(평면도에서는 위쪽)으로 읽는 거리. 수평 단면에만 쓴다. 0이면 끈다.</summary>
-    private double AboveFor(Rect rect) => IsHorizontal(rect) ? options.Above.CurrentValue : 0;
+    /// <summary>반대편(보는 사람 쪽. 평면도라면 위쪽)으로 읽는 거리. 단면의 방향과 상관없이 적은 값 그대로다. 0이면 끈다.</summary>
+    private double AboveFor(Rect rect) => options.Above.CurrentValue;
 
     private static Plane CPlane(RhinoViewport? viewport) => viewport?.ConstructionPlane() ?? Plane.WorldXY;
 
