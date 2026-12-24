@@ -7,6 +7,27 @@ namespace Joho.Data;
 public static class MachineSettings
 {
     private const string ContactKey = "TitleContact";
+    private const string LayerSortKey = "LayerSort";
+
+    /// <summary>레이어 탭의 정렬 방식(화면 취향). 도면에는 영향이 없다.</summary>
+    public static LayerSort LayerSort
+    {
+        get
+        {
+            var settings = JohoPlugin.Instance?.Settings;
+            return settings is not null && settings.TryGetString(LayerSortKey, out var text) && Enum.TryParse<LayerSort>(text, out var sort)
+                ? sort
+                : LayerSort.Tree;
+        }
+        set
+        {
+            var plugin = JohoPlugin.Instance;
+            if (plugin is null) return;
+            if (value == LayerSort.Tree) plugin.Settings.DeleteItem(LayerSortKey);
+            else plugin.Settings.SetString(LayerSortKey, value.ToString());
+            plugin.SaveSettings();
+        }
+    }
 
     /// <summary>사용자가 고친 회사 연락처(위에서 아래로). 고친 적이 없으면 null.</summary>
     public static string[]? Contact

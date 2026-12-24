@@ -24,7 +24,7 @@ internal sealed class ClassPreview : Drawable
     public ClassPreview(bool compact = false)
     {
         Compact = compact;
-        Size = compact ? new Size(118, 30) : new Size(260, 108);
+        Size = compact ? new Size(112, 46) : new Size(260, 108);
         Paint += (_, e) => Render(e.Graphics, new RectangleF(0, 0, Width, Height), standard, look, Compact);
     }
 
@@ -42,10 +42,11 @@ internal sealed class ClassPreview : Drawable
 
     public static void Render(Graphics g, RectangleF box, Standard? std, ClassLook? look, bool compact)
     {
+        // 보여 줄 분류가 없으면 종이도 그리지 않는다.
+        if (std is null || look is null) return;
         g.AntiAlias = true;
         g.FillRectangle(Paper, box);
         g.DrawRectangle(new Pen(Color.FromArgb(128, 128, 128, 160), 1f), new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1));
-        if (std is null || look is null) return;
         var font = SystemFonts.Default(compact ? 8 : 9);
         if (look.Hidden)
         {

@@ -6,13 +6,14 @@ using Rhino.DocObjects.Tables;
 
 namespace Joho.UI;
 
-/// <summary>JOHO 패널. 탭 셋(레이어·도면·출력)을 담는다. 문서마다 하나씩 만들어진다.</summary>
+/// <summary>JOHO 패널. 탭(레이어·분류·도면·출력)을 담는다. 문서마다 하나씩 만들어진다.</summary>
 [Guid("354F51C7-4B3A-490E-9D69-5B73A9C7B8A0")]
 public sealed class JohoPanel : Panel
 {
     public static Guid PanelId => typeof(JohoPanel).GUID;
 
     private readonly LayerTab layerTab;
+    private readonly ClassTab classTab;
     private readonly DrawingTab drawingTab;
     private readonly OutputTab outputTab;
     private JohoChange pending;
@@ -23,6 +24,7 @@ public sealed class JohoPanel : Panel
     {
         DocumentSerialNumber = documentSerialNumber;
         layerTab = new LayerTab(documentSerialNumber);
+        classTab = new ClassTab(documentSerialNumber);
         drawingTab = new DrawingTab(documentSerialNumber);
         outputTab = new OutputTab(documentSerialNumber);
         Content = new TabControl
@@ -30,10 +32,12 @@ public sealed class JohoPanel : Panel
             Pages =
             {
                 new TabPage { Text = "레이어", Content = layerTab },
+                new TabPage { Text = "분류", Content = classTab },
                 new TabPage { Text = "도면", Content = drawingTab },
                 new TabPage { Text = "출력", Content = outputTab },
             },
         };
+        UiFix.LeftAlignLabels(this);
         Subscribe();
     }
 
@@ -109,6 +113,7 @@ public sealed class JohoPanel : Panel
         try
         {
             if (layers || (change & (JohoChange.Links | JohoChange.Standard | JohoChange.Settings)) != 0) layerTab.Reload();
+            if (layers || (change & (JohoChange.Links | JohoChange.Standard | JohoChange.Settings)) != 0) classTab.Reload();
             if (layers || change != JohoChange.None) drawingTab.Reload(change);
             if ((change & (JohoChange.Sections | JohoChange.Drawings | JohoChange.Settings | JohoChange.Standard)) != 0) outputTab.Reload();
         }
@@ -118,11 +123,19 @@ public sealed class JohoPanel : Panel
         }
     }
 
+    // Label의 정렬은 화면에 올라올 때 다시 풀린다. 올라온 뒤에 한 번 더 맞춘다.
+    protected override void OnLoadComplete(EventArgs e)
+    {
+        base.OnLoadComplete(e);
+        UiFix.LeftAlignLabels(this);
+    }
+
     protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
         Subscribe();
         layerTab.Reload();
+        classTab.Reload();
         drawingTab.Reload(JohoChange.Sections);
         outputTab.Reload();
     }

@@ -8,12 +8,18 @@ using Pen = Eto.Drawing.Pen;
 
 /// <summary>
 /// 도면 분류의 기호: 네모 = 절단선의 CTB 색, 반원(또는 원) = 보이는 선의 CTB 색.
+/// 합친 기호는 정사각형 틀 하나에 들어간다: 왼쪽 절반은 세로로 긴 직사각형, 작은 틈, 오른쪽 절반은 반원.
 /// 색은 화면용 색 번호(ACI)의 색이다. 인쇄 모습은 <see cref="ClassPreview"/>가 보여 준다.
 /// </summary>
 internal static class ClassGlyph
 {
-    public const int Width = 30;
-    public const int Height = 14;
+    /// <summary>기호가 들어가는 정사각형 틀의 한 변.</summary>
+    public const int Frame = 13;
+    private const float Gap = 1.6f;
+    /// <summary>상속 표시(꺾인 화살표)가 차지하는 너비.</summary>
+    public const int InheritWidth = 8;
+    public const int Width = Frame + 2;
+    public const int Height = Frame + 2;
 
     /// <summary>패널 바탕이 어두운가.</summary>
     public static bool DarkUi
@@ -41,28 +47,30 @@ internal static class ClassGlyph
         return Color.FromArgb(r, g, b);
     }
 
-    /// <summary>네모 + 틈 + 반원. inherited면 왼쪽에 작은 꺾인 화살표.</summary>
+    /// <summary>세로 직사각형 + 틈 + 반원(정사각형 틀 안). inherited면 왼쪽에 작은 꺾인 화살표.</summary>
     public static void Draw(Graphics g, RectangleF box, ClassLook look, bool inherited = false)
     {
-        var h = Math.Min(box.Height - 4, 10f);
+        var h = Math.Min(box.Height - 2, (float)Frame);
         var top = box.Top + (box.Height - h) / 2;
         var x = box.Left + 1;
         if (inherited)
         {
             var pen = new Pen(Outline, 1.2f);
-            g.DrawLine(pen, x + 1, top, x + 1, top + h * 0.6f);
-            g.DrawLine(pen, x + 1, top + h * 0.6f, x + 6, top + h * 0.6f);
-            g.DrawLine(pen, x + 4, top + h * 0.6f - 2, x + 6, top + h * 0.6f);
-            g.DrawLine(pen, x + 4, top + h * 0.6f + 2, x + 6, top + h * 0.6f);
-            x += 8;
+            var y = top + h * 0.62f;
+            g.DrawLine(pen, x + 1, top + 1, x + 1, y);
+            g.DrawLine(pen, x + 1, y, x + 6, y);
+            g.DrawLine(pen, x + 4, y - 2, x + 6, y);
+            g.DrawLine(pen, x + 4, y + 2, x + 6, y);
+            x += InheritWidth;
         }
-        var square = new RectangleF(x, top, h * 1.25f, h);
-        var half = new RectangleF(square.Right + 2.5f - h / 2, top, h, h);
+        // 정사각형을 세로로 반 자른 왼쪽, 원을 반 자른 오른쪽
+        var square = new RectangleF(x, top, h / 2 - Gap / 2, h);
+        var circle = new RectangleF(x + Gap / 2, top, h - Gap / 2, h);
         var hollow = look.Hidden || look.Class is null;
         DrawSquare(g, square, hollow ? null : look.Cut);
-        DrawCircle(g, half, hollow ? null : look.Seen, look.SeenByRule, halfOnly: true);
+        DrawCircle(g, circle, hollow ? null : look.Seen, look.SeenByRule, halfOnly: true);
         if (look.Hidden)
-            g.DrawLine(new Pen(Outline, 1.2f), square.Left - 1, square.Bottom + 1, half.Right + 1, square.Top - 1);
+            g.DrawLine(new Pen(Outline, 1.2f), x - 1, top + h + 1, x + h + 1, top - 1);
     }
 
     /// <summary>절단선의 네모. line이 null이면 빈 테두리.</summary>
@@ -95,7 +103,7 @@ internal static class ClassGlyph
         if (byRule && line is not null)
         {
             var inner = box;
-            inner.Inflate(-2.6f, -2.6f);
+            inner.Inflate(-2.8f, -2.8f);
             // 채운 색과 구분되는 쪽으로
             var c = Screen(line.Aci);
             var bright = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 0.55;
@@ -114,7 +122,7 @@ internal static class ClassGlyph
         {
             if (Icons.TryGetValue(key, out var cached)) return cached;
             const int scale = 2;
-            var width = Width + (inherited ? 8 : 0);
+            var width = Width + (inherited ? InheritWidth : 0);
             var bitmap = new Bitmap(width * scale, Height * scale, PixelFormat.Format32bppRgba);
             using (var g = new Graphics(bitmap))
             {
@@ -137,13 +145,15 @@ internal sealed class Swatch : Drawable
     private LineLook? line;
     private bool byRule;
     private bool inherited;
+    private bool blank = true;
 
     public Swatch(SwatchShape shape)
     {
         Shape = shape;
-        Size = shape == SwatchShape.Glyph ? new Size(ClassGlyph.Width + 8, ClassGlyph.Height + 4) : new Size(16, 18);
+        Size = shape == SwatchShape.Glyph ? new Size(ClassGlyph.Width + ClassGlyph.InheritWidth, ClassGlyph.Height + 2) : new Size(16, 18);
         Paint += (_, e) =>
         {
+            if (blank) return;
             var g = e.Graphics;
             g.AntiAlias = true;
             var box = new RectangleF(0, 0, Width, Height);
@@ -168,6 +178,14 @@ internal sealed class Swatch : Drawable
     {
         look = value;
         inherited = isInherited;
+        blank = value is null;
+        Invalidate();
+    }
+
+    /// <summary>아무것도 그리지 않는다.</summary>
+    public void Clear()
+    {
+        blank = true;
         Invalidate();
     }
 
@@ -175,6 +193,7 @@ internal sealed class Swatch : Drawable
     {
         line = value;
         byRule = rule;
+        blank = false;
         Invalidate();
     }
 }
