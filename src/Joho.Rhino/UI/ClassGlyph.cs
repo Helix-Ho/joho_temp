@@ -1,0 +1,180 @@
+using Eto.Drawing;
+using Eto.Forms;
+
+namespace Joho.UI;
+
+// Joho.Pen(선두께표의 펜)과 이름이 겹친다. 여기서는 그리는 펜이다.
+using Pen = Eto.Drawing.Pen;
+
+/// <summary>
+/// 도면 분류의 기호: 네모 = 절단선의 CTB 색, 반원(또는 원) = 보이는 선의 CTB 색.
+/// 색은 화면용 색 번호(ACI)의 색이다. 인쇄 모습은 <see cref="ClassPreview"/>가 보여 준다.
+/// </summary>
+internal static class ClassGlyph
+{
+    public const int Width = 30;
+    public const int Height = 14;
+
+    /// <summary>패널 바탕이 어두운가.</summary>
+    public static bool DarkUi
+    {
+        get
+        {
+            var c = SystemColors.ControlBackground;
+            return 0.299 * c.R + 0.587 * c.G + 0.114 * c.B < 0.5;
+        }
+    }
+
+    /// <summary>색 번호의 화면 색. 7번은 AutoCAD처럼 바탕에 따라 흰색 또는 검정.</summary>
+    public static Color Screen(int aci)
+    {
+        if (aci == 7) return DarkUi ? Colors.White : Colors.Black;
+        var (r, g, b) = Aci.ToBytes(aci);
+        return Color.FromArgb(r, g, b);
+    }
+
+    public static Color Outline => DarkUi ? Color.FromArgb(255, 255, 255, 120) : Color.FromArgb(0, 0, 0, 120);
+
+    public static Color Rgb(int rgb)
+    {
+        var (r, g, b) = Aci.Split(rgb);
+        return Color.FromArgb(r, g, b);
+    }
+
+    /// <summary>네모 + 틈 + 반원. inherited면 왼쪽에 작은 꺾인 화살표.</summary>
+    public static void Draw(Graphics g, RectangleF box, ClassLook look, bool inherited = false)
+    {
+        var h = Math.Min(box.Height - 4, 10f);
+        var top = box.Top + (box.Height - h) / 2;
+        var x = box.Left + 1;
+        if (inherited)
+        {
+            var pen = new Pen(Outline, 1.2f);
+            g.DrawLine(pen, x + 1, top, x + 1, top + h * 0.6f);
+            g.DrawLine(pen, x + 1, top + h * 0.6f, x + 6, top + h * 0.6f);
+            g.DrawLine(pen, x + 4, top + h * 0.6f - 2, x + 6, top + h * 0.6f);
+            g.DrawLine(pen, x + 4, top + h * 0.6f + 2, x + 6, top + h * 0.6f);
+            x += 8;
+        }
+        var square = new RectangleF(x, top, h * 1.25f, h);
+        var half = new RectangleF(square.Right + 2.5f - h / 2, top, h, h);
+        var hollow = look.Hidden || look.Class is null;
+        DrawSquare(g, square, hollow ? null : look.Cut);
+        DrawCircle(g, half, hollow ? null : look.Seen, look.SeenByRule, halfOnly: true);
+        if (look.Hidden)
+            g.DrawLine(new Pen(Outline, 1.2f), square.Left - 1, square.Bottom + 1, half.Right + 1, square.Top - 1);
+    }
+
+    /// <summary>절단선의 네모. line이 null이면 빈 테두리.</summary>
+    public static void DrawSquare(Graphics g, RectangleF box, LineLook? line)
+    {
+        if (line is not null) g.FillRectangle(Screen(line.Aci), box);
+        g.DrawRectangle(new Pen(Outline, 1f), box);
+    }
+
+    /// <summary>
+    /// 보이는 선의 원. byRule이면(윤곽 규칙) 안쪽에 테두리를 한 번 더 그린다.
+    /// halfOnly면 box의 오른쪽 절반만(반원).
+    /// </summary>
+    public static void DrawCircle(Graphics g, RectangleF box, LineLook? line, bool byRule, bool halfOnly = false)
+    {
+        IGraphicsPath Shape(RectangleF r)
+        {
+            var path = GraphicsPath.Create();
+            if (halfOnly)
+            {
+                path.AddArc(r, -90, 180);
+                path.CloseFigure();
+            }
+            else path.AddEllipse(r);
+            return path;
+        }
+        var outer = Shape(box);
+        if (line is not null) g.FillPath(Screen(line.Aci), outer);
+        g.DrawPath(new Pen(Outline, 1f), outer);
+        if (byRule && line is not null)
+        {
+            var inner = box;
+            inner.Inflate(-2.6f, -2.6f);
+            // 채운 색과 구분되는 쪽으로
+            var c = Screen(line.Aci);
+            var bright = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 0.55;
+            g.DrawPath(new Pen(bright ? Color.FromArgb(0, 0, 0, 200) : Color.FromArgb(255, 255, 255, 220), 1f), Shape(inner));
+        }
+    }
+
+    private static readonly Dictionary<string, Image> Icons = new();
+
+    /// <summary>표의 칸에 넣는 작은 그림. 같은 모양은 한 번만 만든다.</summary>
+    public static Image Icon(ClassLook look, bool inherited = false)
+    {
+        var hollow = look.Hidden || look.Class is null;
+        var key = string.Join("|", hollow ? 0 : look.Cut?.Aci ?? 0, hollow ? 0 : look.Seen?.Aci ?? 0, look.SeenByRule, look.Hidden, inherited, DarkUi);
+        lock (Icons)
+        {
+            if (Icons.TryGetValue(key, out var cached)) return cached;
+            const int scale = 2;
+            var width = Width + (inherited ? 8 : 0);
+            var bitmap = new Bitmap(width * scale, Height * scale, PixelFormat.Format32bppRgba);
+            using (var g = new Graphics(bitmap))
+            {
+                g.AntiAlias = true;
+                g.ScaleTransform(scale);
+                Draw(g, new RectangleF(0, 0, width, Height), look, inherited);
+            }
+            Image icon = new Icon(scale, bitmap);
+            return Icons[key] = icon;
+        }
+    }
+}
+
+internal enum SwatchShape { Glyph, Square, Circle }
+
+/// <summary>기호를 그리는 작은 컨트롤(선택 칸 옆, 정보란).</summary>
+internal sealed class Swatch : Drawable
+{
+    private ClassLook? look;
+    private LineLook? line;
+    private bool byRule;
+    private bool inherited;
+
+    public Swatch(SwatchShape shape)
+    {
+        Shape = shape;
+        Size = shape == SwatchShape.Glyph ? new Size(ClassGlyph.Width + 8, ClassGlyph.Height + 4) : new Size(16, 18);
+        Paint += (_, e) =>
+        {
+            var g = e.Graphics;
+            g.AntiAlias = true;
+            var box = new RectangleF(0, 0, Width, Height);
+            switch (Shape)
+            {
+                case SwatchShape.Glyph:
+                    if (look is not null) ClassGlyph.Draw(g, box, look, inherited);
+                    break;
+                case SwatchShape.Square:
+                    ClassGlyph.DrawSquare(g, new RectangleF(2, (Height - 11) / 2f, 12, 11), line);
+                    break;
+                case SwatchShape.Circle:
+                    ClassGlyph.DrawCircle(g, new RectangleF(2, (Height - 12) / 2f, 12, 12), line, byRule);
+                    break;
+            }
+        };
+    }
+
+    public SwatchShape Shape { get; }
+
+    public void Set(ClassLook? value, bool isInherited = false)
+    {
+        look = value;
+        inherited = isInherited;
+        Invalidate();
+    }
+
+    public void Set(LineLook? value, bool rule = false)
+    {
+        line = value;
+        byRule = rule;
+        Invalidate();
+    }
+}

@@ -146,6 +146,34 @@ public static class DrawingLayers
         return index >= 0 ? index : throw new InvalidOperationException($"해치 패턴을 만들지 못했습니다: {name}");
     }
 
+    /// <summary>해치 무늬의 선 한 묶음. 길이는 무늬의 단위(모델 mm), 각도는 라디안.</summary>
+    public sealed record PatternLine(double Angle, double BaseX, double BaseY, double OffsetX, double OffsetY, double[] Dashes);
+
+    private static readonly Dictionary<string, IReadOnlyList<PatternLine>> PatternLines = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>내장 자산에 있는 해치 무늬의 선 정의(미리보기용). 문서는 건드리지 않는다. 없는 무늬면 빈 목록.</summary>
+    public static IReadOnlyList<PatternLine> HatchLines(string name)
+    {
+        lock (PatternLines)
+        {
+            if (PatternLines.TryGetValue(name, out var cached)) return cached;
+            var lines = new List<PatternLine>();
+            try
+            {
+                var source = Assets().AllHatchPatterns.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                if (source is not null)
+                    foreach (var line in source.HatchLines)
+                        lines.Add(new PatternLine(line.Angle, line.BasePoint.X, line.BasePoint.Y, line.Offset.X, line.Offset.Y, line.GetDashes.ToArray()));
+            }
+            catch (Exception error) when (error is InvalidOperationException or NotSupportedException) { }
+            return PatternLines[name] = lines;
+        }
+    }
+
+    /// <summary>내장 자산에 있는 해치 무늬 이름.</summary>
+    public static IReadOnlyList<string> HatchPatternNames() =>
+        Assets().AllHatchPatterns.Select(p => p.Name).Where(n => !string.IsNullOrEmpty(n)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <summary>도곽 블록의 구성 요소 하나. 좌표는 종이 위 mm(원점 = 도곽 왼쪽 아래).</summary>
     public sealed record TitleMember(GeometryBase Geometry, string Layer);
 
