@@ -29,39 +29,35 @@ internal static class SectionTools
             args => new JsonObject { ["sections"] = SectionList(CoreTools.Doc(args)) });
 
         McpHost.Add("joho_section_create",
-            "Create a JohoSection. kind=point (what the JohoSection command does by default): a rectangle centred on 'center', sized so that it fits " +
-            "the A3 drawing area at 'scale' with room left for grid lines and dimensions (280×210 mm on paper; scale defaults to 200); " +
-            "plane=xy looks down (plan), zx looks from −Y toward +Y (like the Front view), yz looks from +X toward −X (like the Right view); flip=true looks from the other side. " +
-            "kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). " +
-            "kind=vertical: a section/elevation along the line from→to between bottom_z and top_z, looking to the LEFT of the from→to direction " +
-            "(look_side=right for the other side). kind=plane: any orientation from origin, x_axis, y_axis, width, height (the view looks along " +
-            "−(x_axis × y_axis)). Only what lies inside the rectangle and within depth behind it is drawn. Does not create the drawing; call joho_drawing_update.",
+            "Create a JohoSection the same three ways the JohoSection command does. " +
+            "kind=point: a rectangle centred on 'center', sized so that it fits the A3 drawing area at 'scale' with room left for grid lines " +
+            "and dimensions (280×210 mm on paper; scale defaults to 200). " +
+            "kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. " +
+            "kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular " +
+            "to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). " +
+            "For point and two_point, 'plane' picks the face in world axes: xy is seen from +Z (a plan: X right, Y up), zx from −Y (like the Front view: " +
+            "X right, Z up), yz from +X (like the Right view: Y right, Z up). " +
+            "flip, offset, depth and opposite apply the same way to every section, whatever its orientation. " +
+            "Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. " +
+            "Does not create the drawing; call joho_drawing_update.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
-                ["kind"] = McpTool.Enum("How the rectangle is given.", "point", "horizontal", "vertical", "plane"),
+                ["kind"] = McpTool.Enum("How the rectangle is given.", "point", "two_point", "three_point"),
                 ["name"] = Prop("string", "Drawing title, e.g. '1층 평면도'. Default '도면 N'."),
                 ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area."),
-                ["depth"] = Prop("number", "How far behind the cut plane to draw, mm. Default 3000 for horizontal sections, to the far end of the model otherwise."),
+                ["plane"] = McpTool.Enum("point, two_point: face of the world axes the rectangle lies on. Default xy.", "xy", "yz", "zx"),
+                ["center"] = Vec("point: centre of the rectangle [x, y, z].", 3),
+                ["corner_a"] = Vec("two_point: one corner [x, y, z]. The rectangle's plane passes through this point.", 3),
+                ["corner_b"] = Vec("two_point: the diagonally opposite corner [x, y, z] (projected onto that plane).", 3),
+                ["origin"] = Vec("three_point: lower-left corner of the drawing [x, y, z].", 3),
+                ["right"] = Vec("three_point: lower-right corner [x, y, z].", 3),
+                ["up"] = Vec("three_point: a point on the upper side [x, y, z]; its distance from the base line is the height.", 3),
+                ["flip"] = Prop("boolean", "Look at the same rectangle from the other side (drawing-up stays, left and right swap). Default false."),
+                ["offset"] = Prop("number", "Move the cut plane this far toward the viewer (after flip), mm. E.g. give floor-level points and offset 1200 for a plan. Default 0."),
+                ["depth"] = Prop("number", "How far behind the cut plane to draw, mm. Default (or 0): to the far end of the model."),
                 ["opposite"] = Prop("boolean", "Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default false."),
-                ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm, used when 'opposite' is true. Default 1800 (cut height 1200 + 1800 = a 3000 storey)."),
-                ["center"] = Vec("point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200).", 3),
-                ["plane"] = McpTool.Enum("point: orientation in world axes. Default xy.", "xy", "yz", "zx"),
-                ["flip"] = Prop("boolean", "point: look from the other side. Default false."),
-                ["corner_a"] = Vec("horizontal: one corner [x, y].", 2),
-                ["corner_b"] = Vec("horizontal: opposite corner [x, y].", 2),
-                ["cut_z"] = Prop("number", "horizontal: height of the cut plane (model Z), typically floor level + 1200."),
-                ["look"] = McpTool.Enum("horizontal: down (plan, default) or up (reflected ceiling).", "down", "up"),
-                ["from"] = Vec("vertical: start of the section line [x, y].", 2),
-                ["to"] = Vec("vertical: end of the section line [x, y].", 2),
-                ["bottom_z"] = Prop("number", "vertical: bottom of the rectangle. Default: model bottom − 500."),
-                ["top_z"] = Prop("number", "vertical: top of the rectangle. Default: model top + 500."),
-                ["look_side"] = McpTool.Enum("vertical: side of the from→to line the view looks toward. Default left.", "left", "right"),
-                ["origin"] = Vec("plane: lower-left corner [x, y, z].", 3),
-                ["x_axis"] = Vec("plane: drawing-right direction.", 3),
-                ["y_axis"] = Vec("plane: drawing-up direction.", 3),
-                ["width"] = Prop("number", "plane: rectangle width, mm."),
-                ["height"] = Prop("number", "plane: rectangle height, mm."),
+                ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm, used when 'opposite' is true. Default 1800."),
             }, ["kind"], readOnly: false, Create);
 
         McpHost.Add("joho_section_update",
@@ -167,45 +163,38 @@ internal static class SectionTools
         if (args.Int("scale") is <= 0) throw new ArgumentException("'scale' must be 1 or more.");
         var depth = args.Num("depth");
         var opposite = args.Bool("opposite");
-        SectionFrame frame;
+        static Point3d P(double[] v) => new(v[0], v[1], v[2]);
+        var plane = args.Str("plane") ?? "xy";
+        SectionRect rect;
         switch (args.NeedStr("kind"))
         {
             case "point":
             {
                 var c = args.Vec("center", 3) ?? throw new ArgumentException("point needs center.");
-                frame = SectionService.CreateAtPoint(doc, new Point3d(c[0], c[1], c[2]), Plane.WorldXY, args.Str("plane") ?? "xy", args.Bool("flip") ?? false, depth, opposite, data);
+                if (data.Scale <= 0) data.Scale = PaperFit.DefaultScale;
+                var (width, height) = PaperFit.FitSize(JohoDoc.GetStandard(doc).DefaultPaper, data.Scale);
+                rect = SectionService.AtPoint(P(c), Plane.WorldXY, plane, width, height);
                 break;
             }
-            case "horizontal":
+            case "two_point":
             {
-                var a = args.Vec("corner_a", 2) ?? throw new ArgumentException("horizontal needs corner_a, corner_b and cut_z.");
-                var b = args.Vec("corner_b", 2) ?? throw new ArgumentException("horizontal needs corner_a, corner_b and cut_z.");
-                var z = args.Num("cut_z") ?? throw new ArgumentException("horizontal needs cut_z.");
-                frame = SectionService.CreateHorizontal(doc, new Point2d(a[0], a[1]), new Point2d(b[0], b[1]), z, (args.Str("look") ?? "down") != "up", depth, opposite, data);
+                var a = args.Vec("corner_a", 3) ?? throw new ArgumentException("two_point needs corner_a and corner_b.");
+                var b = args.Vec("corner_b", 3) ?? throw new ArgumentException("two_point needs corner_a and corner_b.");
+                rect = SectionService.ByTwoPoints(P(a), P(b), Plane.WorldXY, plane);
                 break;
             }
-            case "vertical":
+            case "three_point":
             {
-                var from = args.Vec("from", 2) ?? throw new ArgumentException("vertical needs from and to.");
-                var to = args.Vec("to", 2) ?? throw new ArgumentException("vertical needs from and to.");
-                var bounds = SectionService.ModelBounds(doc);
-                var bottom = args.Num("bottom_z") ?? (bounds.IsValid ? bounds.Min.Z - 500 : throw new ArgumentException("The model is empty; give bottom_z and top_z."));
-                var top = args.Num("top_z") ?? (bounds.IsValid ? bounds.Max.Z + 500 : throw new ArgumentException("The model is empty; give bottom_z and top_z."));
-                frame = SectionService.CreateVertical(doc, new Point2d(from[0], from[1]), new Point2d(to[0], to[1]), bottom, top, args.Str("look_side") == "right", depth, opposite, data);
+                var o = args.Vec("origin", 3) ?? throw new ArgumentException("three_point needs origin, right and up.");
+                var r = args.Vec("right", 3) ?? throw new ArgumentException("three_point needs origin, right and up.");
+                var u = args.Vec("up", 3) ?? throw new ArgumentException("three_point needs origin, right and up.");
+                rect = SectionService.ByThreePoints(P(o), P(r), P(u)) ?? throw new ArgumentException("origin, right and up are on one line.");
                 break;
             }
-            case "plane":
-            {
-                var o = args.Vec("origin", 3) ?? throw new ArgumentException("plane needs origin, x_axis, y_axis, width and height.");
-                var x = args.Vec("x_axis", 3) ?? throw new ArgumentException("plane needs x_axis.");
-                var y = args.Vec("y_axis", 3) ?? throw new ArgumentException("plane needs y_axis.");
-                var w = args.Num("width") ?? throw new ArgumentException("plane needs width.");
-                var h = args.Num("height") ?? throw new ArgumentException("plane needs height.");
-                frame = SectionService.CreateOnPlane(doc, new Point3d(o[0], o[1], o[2]), new Vector3d(x[0], x[1], x[2]), new Vector3d(y[0], y[1], y[2]), w, h, depth, opposite, data);
-                break;
-            }
-            default: throw new ArgumentException("kind must be point, horizontal, vertical or plane.");
+            default: throw new ArgumentException("kind must be point, two_point or three_point.");
         }
+        rect = SectionService.Finish(rect, args.Bool("flip") ?? false, args.Num("offset") ?? 0);
+        var frame = SectionService.Create(doc, rect, depth, opposite, data);
         doc.Views.Redraw();
         return Describe(doc, frame);
     }

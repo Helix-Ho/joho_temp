@@ -32,8 +32,8 @@ public static class McpHost
     public const string Instructions =
         "JOHO turns a Rhino 3D model into company-standard 2D drawings. Everything is layer-centric: Rhino layers are linked to " +
         "drawing classes (structure, masonry, glass, ...); objects carry no JOHO data, so never tag objects. Workflow: joho_context → " +
-        "joho_layers_read / joho_layers_update (link layers to classes) → joho_section_create (a cut rectangle with depth; horizontal = plan, " +
-        "vertical = section, outside the building = elevation) → joho_drawing_update → joho_export. Lengths are in millimetres. " +
+        "joho_layers_read / joho_layers_update (link layers to classes) → joho_section_create (a cut rectangle with depth, given by a point, two points or three points; " +
+        "level = plan, upright = section, outside the building = elevation) → joho_drawing_update → joho_export. Lengths are in millimetres. " +
         "Do not guess a class for a layer whose purpose is unclear; leave it unclassified and tell the user.";
 
     public static McpRegistry Registry { get; } = new();

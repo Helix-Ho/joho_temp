@@ -6,99 +6,107 @@ using Rhino.Geometry;
 
 namespace Joho.Services;
 
-/// <summary>JohoSection을 만드는 방법들. 명령과 MCP가 함께 쓴다.</summary>
+/// <summary>그릴 단면 하나: 도면 좌표계(원점 = 왼쪽 아래, X 오른쪽, Y 위, Z 보는 사람 쪽)와 크기.</summary>
+public readonly record struct SectionRect(Plane Plane, double Width, double Height)
+{
+    public bool IsValid => Plane.IsValid && Width >= SectionStore.MinSize && Height >= SectionStore.MinSize;
+}
+
+/// <summary>
+/// JohoSection을 만드는 방법들. 명령과 MCP가 같은 함수를 쓴다: 점 · 2점 · 3점.
+/// 단면이 수평인지 수직인지는 따지지 않는다. 사각형과 보는 방향은 준 점과 기준 평면에서만 나오고,
+/// 띄우기·깊이·반대편은 어떤 방향의 단면이든 똑같이 적용된다.
+/// </summary>
 public static class SectionService
 {
-    public const double DefaultPlanDepth = SectionDefaults.PlanDepth;
-
-    public static bool IsHorizontal(Plane plane) => Math.Abs(plane.ZAxis * Vector3d.ZAxis) > 0.999;
+    public static readonly string[] PlaneNames = { "xy", "yz", "zx" };
 
     /// <summary>
-    /// 만들기의 공통 끝. 반대편은 정하지 않으면(null) 끈다(단면의 방향으로 짐작하지 않는다).
-    /// 깊이를 정하지 않았으면 수평 단면은 기본 깊이, 수직 단면은 모델 끝까지다.
+    /// 기준 평면(명령에서는 작업 평면, MCP에서는 세계 좌표)의 어느 면에 사각형을 둘지.
+    /// xy = 기준 평면을 +Z 쪽에서 본다, zx = −Y 쪽에서 본다(위는 Z), yz = +X 쪽에서 본다(위는 Z).
     /// </summary>
-    private static SectionFrame Make(RhinoDoc doc, Plane plane, double width, double height, double? depth, bool? opposite, SectionData data)
+    public static (Vector3d X, Vector3d Y) Axes(Plane basis, string plane) => plane.ToLowerInvariant() switch
     {
-        var horizontal = IsHorizontal(plane);
+        "xy" => (basis.XAxis, basis.YAxis),
+        "yz" => (basis.YAxis, basis.ZAxis),
+        "zx" => (basis.XAxis, basis.ZAxis),
+        _ => throw new ArgumentException("plane은 xy, yz, zx 가운데 하나입니다."),
+    };
+
+    /// <summary>점: 그 점이 중심인 사각형.</summary>
+    public static SectionRect AtPoint(Point3d center, Plane basis, string plane, double width, double height)
+    {
+        var (x, y) = Axes(basis, plane);
+        return new SectionRect(new Plane(center - x * (width / 2) - y * (height / 2), x, y), width, height);
+    }
+
+    /// <summary>2점: 첫 점을 지나고 기준 평면의 그 면과 나란한 평면 위에서, 두 점이 대각 모서리인 사각형.</summary>
+    public static SectionRect ByTwoPoints(Point3d first, Point3d second, Plane basis, string plane)
+    {
+        var (x, y) = Axes(basis, plane);
+        var through = new Plane(first, x, y);
+        through.ClosestParameter(second, out var u, out var v);
+        return new SectionRect(new Plane(through.PointAt(Math.Min(0, u), Math.Min(0, v)), x, y), Math.Abs(u), Math.Abs(v));
+    }
+
+    /// <summary>
+    /// 3점: 왼쪽 아래 → 오른쪽 아래 → 높이를 정하는 점(밑변에 수직인 성분만 쓴다). 준 그대로다:
+    /// 도면의 오른쪽은 첫 점에서 둘째 점으로, 도면의 위는 밑변에서 셋째 점 쪽이다. 세 점이 한 줄이면 null.
+    /// </summary>
+    public static SectionRect? ByThreePoints(Point3d origin, Point3d right, Point3d up)
+    {
+        var x = right - origin;
+        var width = x.Length;
+        if (!x.Unitize()) return null;
+        var v = up - origin;
+        var y = v - x * (v * x);
+        var height = y.Length;
+        if (!y.Unitize()) return null;
+        return new SectionRect(new Plane(origin, x, y), width, height);
+    }
+
+    /// <summary>
+    /// 뒤집기와 띄우기. 뒤집기는 같은 사각형을 반대쪽에서 본다(도면의 위는 그대로, 좌우가 바뀐다).
+    /// 띄우기는 (뒤집은 뒤의) 보는 사람 쪽으로 절단면을 옮긴다. 평면도라면 바닥을 찍고 절단 높이만큼 올리는 데 쓴다.
+    /// </summary>
+    public static SectionRect Finish(SectionRect rect, bool flip, double offset)
+    {
+        var plane = rect.Plane;
+        if (flip) plane = new Plane(plane.PointAt(rect.Width, 0), -plane.XAxis, plane.YAxis);
+        if (offset != 0) plane.Origin += plane.ZAxis * offset;
+        return rect with { Plane = plane };
+    }
+
+    /// <summary>
+    /// 단면을 만든다. 깊이를 주지 않았거나 0 이하면 보는 방향으로 모델 끝까지다. 반대편은 주지 않으면 끈다.
+    /// </summary>
+    public static SectionFrame Create(RhinoDoc doc, SectionRect rect, double? depth, bool? opposite, SectionData data)
+    {
+        if (!rect.Plane.IsValid) throw new ArgumentException("세 점이 한 줄에 있거나 두 점이 같아서 평면을 정할 수 없습니다.");
         data.Opposite = opposite ?? false;
-        return SectionStore.Create(doc, plane, width, height, depth ?? (horizontal ? DefaultPlanDepth : SuggestDepth(doc, plane)), data);
-    }
-
-    /// <summary>수평 단면(평면도). 모델의 XY 사각형을 cutZ 높이에서 자른다.</summary>
-    /// <param name="lookDown">true면 아래를 본다(보통의 평면도). false면 위를 본다(천장도).</param>
-    public static SectionFrame CreateHorizontal(RhinoDoc doc, Point2d a, Point2d b, double cutZ, bool lookDown, double? depth, bool? opposite, SectionData data)
-    {
-        double x0 = Math.Min(a.X, b.X), x1 = Math.Max(a.X, b.X), y0 = Math.Min(a.Y, b.Y), y1 = Math.Max(a.Y, b.Y);
-        // 아래를 볼 때는 X가 오른쪽·Y가 위. 위를 볼 때는 좌우가 뒤집힌다(북쪽은 그대로 위).
-        var plane = lookDown
-            ? new Plane(new Point3d(x0, y0, cutZ), Vector3d.XAxis, Vector3d.YAxis)
-            : new Plane(new Point3d(x1, y0, cutZ), -Vector3d.XAxis, Vector3d.YAxis);
-        return Make(doc, plane, x1 - x0, y1 - y0, depth, opposite, data);
-    }
-
-    /// <summary>수직 단면(단면도·입면도). from→to 선을 따라 자르고, 그 선의 왼쪽을 본다.</summary>
-    /// <param name="flip">true면 선의 오른쪽을 본다.</param>
-    public static SectionFrame CreateVertical(RhinoDoc doc, Point2d from, Point2d to, double bottom, double top, bool flip, double? depth, bool? opposite, SectionData data)
-    {
-        var direction = new Vector3d(to.X - from.X, to.Y - from.Y, 0);
-        var width = direction.Length;
-        if (width < SectionStore.MinSize) throw new ArgumentException("단면선이 너무 짧습니다.");
-        if (top - bottom < SectionStore.MinSize) throw new ArgumentException("단면의 위쪽 높이가 아래쪽보다 높아야 합니다.");
-        direction.Unitize();
-        var plane = flip
-            ? new Plane(new Point3d(to.X, to.Y, bottom), -direction, Vector3d.ZAxis)
-            : new Plane(new Point3d(from.X, from.Y, bottom), direction, Vector3d.ZAxis);
-        return Make(doc, plane, width, top - bottom, depth, opposite, data);
-    }
-
-    /// <summary>임의 평면의 단면. 대각선이나 기울어진 도면도 만들 수 있다.</summary>
-    public static SectionFrame CreateOnPlane(RhinoDoc doc, Point3d origin, Vector3d xAxis, Vector3d yAxis, double width, double height, double? depth, bool? opposite, SectionData data)
-    {
-        var plane = new Plane(origin, xAxis, yAxis);
-        if (!plane.IsValid) throw new ArgumentException("x_axis와 y_axis가 평면을 이루지 못합니다.");
-        return Make(doc, plane, width, height, depth, opposite, data);
-    }
-
-    /// <summary>
-    /// 점 하나로 만드는 단면. 그 점이 사각형의 중심이고, 크기는 그 축척에서 A3에 축선·치수 자리까지 남기고 담기는 크기다.
-    /// </summary>
-    /// <param name="basis">기준 평면(명령에서는 작업 평면, MCP에서는 세계 좌표).</param>
-    /// <param name="plane">"xy" = 기준 평면을 위에서 내려다본다, "zx" = 앞에서(−Y 쪽에서), "yz" = 오른쪽에서(+X 쪽에서).</param>
-    public static SectionFrame CreateAtPoint(RhinoDoc doc, Point3d center, Plane basis, string plane, bool flip, double? depth, bool? opposite, SectionData data)
-    {
-        if (data.Scale <= 0) data.Scale = PaperFit.DefaultScale;
-        var (x, y) = plane.ToLowerInvariant() switch
-        {
-            "xy" => (basis.XAxis, basis.YAxis),
-            "yz" => (basis.YAxis, basis.ZAxis),
-            "zx" => (basis.XAxis, basis.ZAxis),
-            _ => throw new ArgumentException("plane은 xy, yz, zx 가운데 하나입니다."),
-        };
-        var (width, height) = PaperFit.FitSize(JohoDoc.GetStandard(doc).DefaultPaper, data.Scale);
-        var drawing = new Plane(center - x * (width / 2) - y * (height / 2), x, y);
-        if (flip) drawing = new Plane(drawing.PointAt(width, 0), -drawing.XAxis, drawing.YAxis);
-        return Make(doc, drawing, width, height, depth, opposite, data);
+        var reach = depth is > 0 ? depth.Value : DepthToEnd(ModelBounds(doc), rect.Plane);
+        return SectionStore.Create(doc, rect.Plane, rect.Width, rect.Height, reach, data);
     }
 
     /// <summary>모델의 범위(JOHO 레이어 제외).</summary>
-    public static BoundingBox ModelBounds(RhinoDoc doc, Plane? plane = null)
+    public static BoundingBox ModelBounds(RhinoDoc doc)
     {
         var box = BoundingBox.Empty;
         foreach (var obj in doc.Objects.GetObjectList(new ObjectEnumeratorSettings { NormalObjects = true, LockedObjects = true, HiddenObjects = false, IncludeLights = false, IncludeGrips = false }))
         {
             if (obj.ObjectType is ObjectType.ClipPlane or ObjectType.Detail || obj.Attributes.Space != ActiveSpace.ModelSpace) continue;
             if (doc.Layers[obj.Attributes.LayerIndex] is { } layer && JohoDoc.IsJohoLayer(doc, layer)) continue;
-            box.Union(plane is { } p ? obj.Geometry.GetBoundingBox(p) : obj.Geometry.GetBoundingBox(false));
+            box.Union(obj.Geometry.GetBoundingBox(false));
         }
         return box;
     }
 
-    /// <summary>보는 방향으로 모델 끝까지 보이는 깊이.</summary>
-    public static double SuggestDepth(RhinoDoc doc, Plane drawing)
+    /// <summary>보는 방향으로 모델(의 범위 상자) 끝까지의 깊이. 100mm 단위로 올린다. 모델이 비었으면 5000.</summary>
+    public static double DepthToEnd(BoundingBox model, Plane drawing)
     {
-        var box = ModelBounds(doc, drawing);
-        if (!box.IsValid) return 5000;
-        // 도면 좌표의 Z는 보는 사람 쪽이므로, 보는 방향의 끝은 Z 최소다.
-        return Math.Max(1000, Math.Ceiling((-box.Min.Z + 100) / 100) * 100);
+        if (!model.IsValid) return 5000;
+        // 도면 좌표의 Z는 보는 사람 쪽이므로, 보는 방향의 끝은 Z가 가장 작은 곳이다.
+        var far = model.GetCorners().Min(corner => (corner - drawing.Origin) * drawing.ZAxis);
+        return Math.Max(1000, Math.Ceiling((-far + 100) / 100) * 100);
     }
 }

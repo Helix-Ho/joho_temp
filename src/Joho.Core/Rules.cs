@@ -87,17 +87,11 @@ public static class ClassLinks
     }
 }
 
-/// <summary>
-/// 새 단면의 기본값(mm). 반대편은 기본으로 끈다.
-/// </summary>
+/// <summary>새 단면의 기본값(mm). 단면의 방향에 따라 달라지는 기본값은 없다.</summary>
 public static class SectionDefaults
 {
-    /// <summary>바닥(찍은 점)에서 절단면까지의 높이.</summary>
-    public const double CutHeight = 1200;
-    /// <summary>절단면에서 아래로 읽는 거리.</summary>
-    public const double PlanDepth = 3000;
     /// <summary>반대편을 켰을 때의 기본 거리. 평면도라면 절단 높이 1200 + 1800 = 층고 3000: 위층 슬래브 아랫면까지.</summary>
-    public const double PlanAbove = 1800;
+    public const double OppositeDepth = 1800;
 }
 
 /// <summary>축척과 종이.</summary>

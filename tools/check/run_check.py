@@ -8,6 +8,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'.
     python3 tools/check/run_check.py --keep     이미 만든 단면을 지우지 않고 이어서
 """
 import json
+import math
 import os
 import shutil
 import sys
@@ -33,13 +34,14 @@ def must(tool, args=None):
     return value
 
 
+# 명령과 같은 세 방식으로 만든다. 평면은 바닥(z)의 두 모서리 + 띄우기, 단면·입면은 왼쪽 아래 → 오른쪽 아래 → 위.
 SECTIONS = [
-    {"kind": "horizontal", "name": "1층 평면도", "corner_a": [-3000, -3000], "corner_b": [15000, 11000], "cut_z": 1200},
-    {"kind": "horizontal", "name": "2층 평면도", "corner_a": [-3000, -3000], "corner_b": [15000, 11000], "cut_z": 4500,
+    {"kind": "two_point", "name": "1층 평면도", "corner_a": [-3000, -3000, 0], "corner_b": [15000, 11000, 0], "offset": 1200},
+    {"kind": "two_point", "name": "2층 평면도", "corner_a": [-3000, -3000, 3300], "corner_b": [15000, 11000, 3300], "offset": 1200,
      "depth": 1300, "opposite": True, "opposite_depth": 2500},
-    {"kind": "vertical", "name": "A-A 단면도", "from": [-3000, 5800], "to": [15000, 5800], "bottom_z": -2000, "top_z": 8500, "depth": 3000},
-    {"kind": "vertical", "name": "남측 입면도", "from": [-7000, -4000], "to": [26000, -4000], "bottom_z": -2000, "top_z": 11000},
-    {"kind": "vertical", "name": "대각 단면도", "from": [-2000, 500], "to": [13200, 8100], "bottom_z": -2000, "top_z": 8500,
+    {"kind": "three_point", "name": "A-A 단면도", "origin": [-3000, 5800, -2000], "right": [15000, 5800, -2000], "up": [-3000, 5800, 8500], "depth": 3000},
+    {"kind": "three_point", "name": "남측 입면도", "origin": [-7000, -4000, -2000], "right": [26000, -4000, -2000], "up": [-7000, -4000, 11000]},
+    {"kind": "three_point", "name": "대각 단면도", "origin": [-2000, 500, -2000], "right": [13200, 8100, -2000], "up": [-2000, 500, 8500],
      "depth": 4000, "opposite": True, "opposite_depth": 2000},
 ]
 
@@ -50,6 +52,12 @@ def main():
     context = must("joho_context")
     doc = next(d for d in context["documents"] if d["active"])
     check("단위가 mm", doc["units"] == "Millimeters", doc["units"])
+    bounds = doc.get("model_bounds")
+    check("모델 범위를 알려 줌", bool(bounds) and bounds["min"][2] < 0 < bounds["max"][2], bounds)
+
+    def to_end(distance):
+        """보는 방향으로 모델 끝까지의 깊이: 100mm 단위로 올림."""
+        return max(1000, math.ceil((distance + 100) / 100) * 100)
 
     print("레이어 연결")
     links = json.load(open(os.path.join(ROOT, "tools", "testmodel", "links.json"), encoding="utf-8"))
@@ -71,11 +79,12 @@ def main():
         if spec["name"] not in existing:
             existing[spec["name"]] = must("joho_section_create", spec)
     plan = existing["1층 평면도"]
-    check("평면: 아래를 봄", plan["view_direction"] == [0, 0, -1] and plan["orientation"] == "horizontal", plan)
+    check("평면: 아래를 봄, 띄운 만큼 올라감", plan["view_direction"] == [0, 0, -1] and plan["origin"] == [-3000, -3000, 1200], plan)
+    check("깊이를 주지 않으면 모델 끝까지, 반대편은 끔", plan["depth"] == to_end(1200 - bounds["min"][2]) and plan["opposite"] is False, plan)
     check("평면: 크기", plan["width"] == 18000 and plan["height"] == 14000, plan)
     check("평면: A3에 들어가는 가장 큰 축척(1/60)을 제안", plan["scale"] == 60 and plan["rect_fits_a3"], plan)
     sect = existing["A-A 단면도"]
-    check("수직: 선의 왼쪽(북)을 봄", sect["view_direction"] == [0, 1, 0] and sect["orientation"] == "vertical", sect)
+    check("3점: 밑변의 왼쪽(북)을 봄, 준 깊이 그대로", sect["view_direction"] == [0, 1, 0] and sect["y_axis"] == [0, 0, 1] and sect["depth"] == 3000, sect)
     elev = existing["남측 입면도"]
     check("입면: 깊이는 모델 끝까지", elev["depth"] and elev["depth"] >= 20000, elev)
     check("입면: 넓은 범위는 1/100을 제안", elev["scale"] == 100 and elev["rect_fits_a3"], elev)
@@ -120,7 +129,7 @@ def main():
     p = must("joho_section_create", {"kind": "point", "name": "점 평면", "center": [6000, 4000, 1200]})
     check("기본 축척 1/200, 크기는 종이 위 280×210mm", p["scale"] == 200 and p["width"] == 56000 and p["height"] == 42000 and p["rect_fits_a3"], p)
     check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 28000, 4000 - 21000, 1200] and p["view_direction"] == [0, 0, -1], p)
-    check("기본: 깊이 3000, 반대편은 끔", p["depth"] == 3000 and p["opposite"] is False, p)
+    check("기본: 모델 끝까지, 반대편은 끔", p["depth"] == to_end(1200 - bounds["min"][2]) and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 정면", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100})
     check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 28000, p)
@@ -130,10 +139,27 @@ def main():
     check("yz + flip: 왼쪽에서(+X 쪽을) 봄", p["view_direction"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1], p)
     must("joho_section_delete", {"section": p["id"]})
 
+    print("방향을 짐작하지 않는다")
+    p = must("joho_section_create", {"kind": "two_point", "name": "2점 정면", "plane": "zx", "corner_a": [0, -5000, 0], "corner_b": [12000, 9999, 7000], "scale": 100})
+    check("2점 zx: 첫 점을 지나는 면 위의 사각형", p["origin"] == [0, -5000, 0] and p["width"] == 12000 and p["height"] == 7000 and p["view_direction"] == [0, 1, 0], p)
+    must("joho_section_delete", {"section": p["id"]})
+    p = must("joho_section_create", {"kind": "three_point", "name": "3점 거꾸로", "origin": [0, -5000, 7000], "right": [12000, -5000, 7000], "up": [0, -5000, 0], "scale": 100})
+    check("3점: 위를 아래로 줘도 준 그대로", p["y_axis"] == [0, 0, -1] and p["view_direction"] == [0, -1, 0] and p["height"] == 7000, p)
+    must("joho_section_delete", {"section": p["id"]})
+    p = must("joho_section_create", {"kind": "point", "name": "띄우기", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100, "offset": 2000,
+                                     "depth": 5000, "opposite": True, "opposite_depth": 700})
+    check("띄우기·깊이·반대편은 방향과 상관없이 그대로", p["origin"][1] == -7000 and p["depth"] == 5000 and p["opposite"] is True and p["opposite_depth"] == 700, p)
+    must("joho_section_delete", {"section": p["id"]})
+    p = must("joho_section_create", {"kind": "point", "name": "뒤집어 띄우기", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100, "flip": True, "offset": 2000})
+    check("뒤집은 뒤의 보는 사람 쪽으로 띄움", p["view_direction"] == [0, -1, 0] and p["origin"][1] == -3000, p)
+    must("joho_section_delete", {"section": p["id"]})
+    _, failed = call("joho_section_create", {"kind": "horizontal", "corner_a": [0, 0], "corner_b": [1000, 1000], "cut_z": 0})
+    check("예전 방식(horizontal)은 거절", failed)
+
     print("종이에 맞는지는 그려진 내용으로 본다")
     # 주변 건물(6×9m)의 꼭대기만 자르는, 넉넉한 사각형(22×30m).
-    big = must("joho_section_create", {"kind": "horizontal", "name": "큰 사각형", "corner_a": [10000, -10000], "corner_b": [32000, 20000],
-                                       "cut_z": 9000, "depth": 300, "scale": 50})
+    big = must("joho_section_create", {"kind": "two_point", "name": "큰 사각형", "corner_a": [10000, -10000, 9000], "corner_b": [32000, 20000, 9000],
+                                       "depth": 300, "scale": 50})
     check("사각형은 1/50 도면 칸보다 큼", not big["rect_fits_a3"], big)
     drawn = must("joho_drawing_update", {"section": big["id"]})["drawings"][0]
     check("내용이 칸 안이면 맞는 것으로 보고 경고하지 않음", drawn["fits_a3"] and drawn["lines"] > 0 and not any("도면 칸" in w for w in drawn.get("warnings", [])), drawn)
@@ -195,7 +221,7 @@ def main():
     check("도면 그림(MCP 이미지)", "image" in kinds, kinds)
 
     print("단면 삭제")
-    extra = must("joho_section_create", {"kind": "horizontal", "name": "지울 평면", "corner_a": [0, 0], "corner_b": [6000, 4000], "cut_z": 1000})
+    extra = must("joho_section_create", {"kind": "two_point", "name": "지울 평면", "corner_a": [0, 0, 1000], "corner_b": [6000, 4000, 1000]})
     must("joho_drawing_update", {"section": extra["id"]})
     must("joho_section_delete", {"section": extra["id"]})
     names = [x["name"] for x in must("joho_section_list")["sections"]]

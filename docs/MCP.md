@@ -26,7 +26,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 
 ## `joho_context`
 
-Start here. Lists open Rhino documents (document_id is runtime-only) with units, layer-link summary, JohoSections and settings, plus the drawing classes available for linking.
+Start here. Lists open Rhino documents (document_id is runtime-only) with units, model_bounds (world-axis box of the model, for placing sections), layer-link summary, JohoSections and settings, plus the drawing classes available for linking.
 
 
 ## `joho_layers_read`
@@ -130,34 +130,26 @@ List the JohoSections of a document. A JohoSection is a rectangle that is both t
 
 ## `joho_section_create`
 
-Create a JohoSection. kind=point (what the JohoSection command does by default): a rectangle centred on 'center', sized so that it fits the A3 drawing area at 'scale' with room left for grid lines and dimensions (280×210 mm on paper; scale defaults to 200); plane=xy looks down (plan), zx looks from −Y toward +Y (like the Front view), yz looks from +X toward −X (like the Right view); flip=true looks from the other side. kind=horizontal: a plan cut at cut_z over the XY rectangle corner_a..corner_b (look down by default). kind=vertical: a section/elevation along the line from→to between bottom_z and top_z, looking to the LEFT of the from→to direction (look_side=right for the other side). kind=plane: any orientation from origin, x_axis, y_axis, width, height (the view looks along −(x_axis × y_axis)). Only what lies inside the rectangle and within depth behind it is drawn. Does not create the drawing; call joho_drawing_update.
+Create a JohoSection the same three ways the JohoSection command does. kind=point: a rectangle centred on 'center', sized so that it fits the A3 drawing area at 'scale' with room left for grid lines and dimensions (280×210 mm on paper; scale defaults to 200). kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). For point and two_point, 'plane' picks the face in world axes: xy is seen from +Z (a plan: X right, Y up), zx from −Y (like the Front view: X right, Z up), yz from +X (like the Right view: Y right, Z up). flip, offset, depth and opposite apply the same way to every section, whatever its orientation. Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. Does not create the drawing; call joho_drawing_update.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
-| `kind` | string (point, horizontal, vertical, plane) | 예 | How the rectangle is given. |
+| `kind` | string (point, two_point, three_point) | 예 | How the rectangle is given. |
 | `name` | string |  | Drawing title, e.g. '1층 평면도'. Default '도면 N'. |
 | `scale` | integer |  | Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area. |
-| `depth` | number |  | How far behind the cut plane to draw, mm. Default 3000 for horizontal sections, to the far end of the model otherwise. |
+| `plane` | string (xy, yz, zx) |  | point, two_point: face of the world axes the rectangle lies on. Default xy. |
+| `center` | array of number |  | point: centre of the rectangle [x, y, z]. |
+| `corner_a` | array of number |  | two_point: one corner [x, y, z]. The rectangle's plane passes through this point. |
+| `corner_b` | array of number |  | two_point: the diagonally opposite corner [x, y, z] (projected onto that plane). |
+| `origin` | array of number |  | three_point: lower-left corner of the drawing [x, y, z]. |
+| `right` | array of number |  | three_point: lower-right corner [x, y, z]. |
+| `up` | array of number |  | three_point: a point on the upper side [x, y, z]; its distance from the base line is the height. |
+| `flip` | boolean |  | Look at the same rectangle from the other side (drawing-up stays, left and right swap). Default false. |
+| `offset` | number |  | Move the cut plane this far toward the viewer (after flip), mm. E.g. give floor-level points and offset 1200 for a plan. Default 0. |
+| `depth` | number |  | How far behind the cut plane to draw, mm. Default (or 0): to the far end of the model. |
 | `opposite` | boolean |  | Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default false. |
-| `opposite_depth` | number |  | Depth of the opposite side, mm, used when 'opposite' is true. Default 1800 (cut height 1200 + 1800 = a 3000 storey). |
-| `center` | array of number |  | point: centre of the rectangle [x, y, z]. For a plan, z is the cut height (typically floor level + 1200). |
-| `plane` | string (xy, yz, zx) |  | point: orientation in world axes. Default xy. |
-| `flip` | boolean |  | point: look from the other side. Default false. |
-| `corner_a` | array of number |  | horizontal: one corner [x, y]. |
-| `corner_b` | array of number |  | horizontal: opposite corner [x, y]. |
-| `cut_z` | number |  | horizontal: height of the cut plane (model Z), typically floor level + 1200. |
-| `look` | string (down, up) |  | horizontal: down (plan, default) or up (reflected ceiling). |
-| `from` | array of number |  | vertical: start of the section line [x, y]. |
-| `to` | array of number |  | vertical: end of the section line [x, y]. |
-| `bottom_z` | number |  | vertical: bottom of the rectangle. Default: model bottom − 500. |
-| `top_z` | number |  | vertical: top of the rectangle. Default: model top + 500. |
-| `look_side` | string (left, right) |  | vertical: side of the from→to line the view looks toward. Default left. |
-| `origin` | array of number |  | plane: lower-left corner [x, y, z]. |
-| `x_axis` | array of number |  | plane: drawing-right direction. |
-| `y_axis` | array of number |  | plane: drawing-up direction. |
-| `width` | number |  | plane: rectangle width, mm. |
-| `height` | number |  | plane: rectangle height, mm. |
+| `opposite_depth` | number |  | Depth of the opposite side, mm, used when 'opposite' is true. Default 1800. |
 
 ## `joho_section_update`
 

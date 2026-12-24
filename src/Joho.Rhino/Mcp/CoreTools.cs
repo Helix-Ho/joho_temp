@@ -26,7 +26,8 @@ internal static class CoreTools
     public static void Register()
     {
         McpHost.Add("joho_context",
-            "Start here. Lists open Rhino documents (document_id is runtime-only) with units, layer-link summary, JohoSections and settings, " +
+            "Start here. Lists open Rhino documents (document_id is runtime-only) with units, model_bounds (world-axis box of the model, for placing sections), " +
+            "layer-link summary, JohoSections and settings, " +
             "plus the drawing classes available for linking.",
             new(), [], readOnly: true, _ => Context());
 
@@ -89,12 +90,15 @@ internal static class CoreTools
         {
             var rows = LayerService.Read(doc);
             var summary = LayerService.Summarize(rows);
+            var bounds = SectionService.ModelBounds(doc);
+            static JsonArray Xyz(Rhino.Geometry.Point3d p) => new(Math.Round(p.X, 3), Math.Round(p.Y, 3), Math.Round(p.Z, 3));
             docs.Add(new JsonObject
             {
                 ["document_id"] = doc.RuntimeSerialNumber,
                 ["name"] = string.IsNullOrEmpty(doc.Name) ? "(저장 안 됨)" : doc.Name,
                 ["active"] = ReferenceEquals(doc, RhinoDoc.ActiveDoc) || doc.RuntimeSerialNumber == RhinoDoc.ActiveDoc?.RuntimeSerialNumber,
                 ["units"] = doc.ModelUnitSystem.ToString(),
+                ["model_bounds"] = bounds.IsValid ? new JsonObject { ["min"] = Xyz(bounds.Min), ["max"] = Xyz(bounds.Max) } : null,
                 ["layers"] = ToNode(summary),
                 ["sections"] = SectionTools.SectionList(doc),
                 ["settings"] = ToNode(JohoDoc.GetSettings(doc)),
