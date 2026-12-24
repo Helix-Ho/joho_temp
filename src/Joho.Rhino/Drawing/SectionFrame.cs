@@ -38,11 +38,6 @@ public sealed class SectionFrame
         Plane.PointAt(Width, Height, offsetTowardViewer), Plane.PointAt(0, Height, offsetTowardViewer),
     };
 
-    /// <summary>수평에 가까우면(평면도) true.</summary>
-    public bool IsHorizontal => Math.Abs(Plane.ZAxis * Vector3d.ZAxis) > 0.999;
-    public bool IsVertical => Math.Abs(Plane.ZAxis * Vector3d.ZAxis) < 0.001;
-
-    public string Orientation => IsHorizontal ? (ViewDir.Z < 0 ? "아래로 보는 수평" : "위로 보는 수평") : IsVertical ? "수직" : "기울어짐";
 
     // ---- Rhino의 클리핑 평면과 맞추기
     //

@@ -359,7 +359,7 @@ internal sealed class DrawingTab : Panel
             var paper = JohoDoc.GetStandard(doc).DefaultPaper;
             var rectFits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
             var (w, h) = PaperFit.ModelSize(paper, frame.Data.Scale);
-            info.Text = $"{frame.Orientation} · {frame.Width:0} × {frame.Height:0} mm"
+            info.Text = $"{frame.Width:0} × {frame.Height:0} mm"
                 + (rectFits ? "" : $"\n사각형이 A3 {PaperFit.ScaleText(frame.Data.Scale)}의 도면 칸({w:0} × {h:0} mm)보다 큽니다. 그려진 내용이 칸 안에 들어가면 괜찮습니다.");
 
             var has = DrawingService.HasDrawing(frame);

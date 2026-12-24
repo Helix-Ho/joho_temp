@@ -122,7 +122,7 @@ Look at a drawing: returns the A3 sheet as a PNG image (printed colours and line
 
 ## `joho_section_list`
 
-List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: horizontal = plan, vertical = section, placed outside the building = elevation. Frame: origin = lower-left corner of the drawing, x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).
+List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: laid level it gives a plan, upright a section, outside the building an elevation (the code makes no such distinction). Frame: origin = lower-left corner of the drawing, x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|

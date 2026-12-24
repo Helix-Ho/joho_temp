@@ -22,7 +22,7 @@ internal static class SectionTools
     {
         McpHost.Add("joho_section_list",
             "List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: " +
-            "horizontal = plan, vertical = section, placed outside the building = elevation. Frame: origin = lower-left corner of the drawing, " +
+            "laid level it gives a plan, upright a section, outside the building an elevation (the code makes no such distinction). Frame: origin = lower-left corner of the drawing, " +
             "x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself " +
             "is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).",
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true,
@@ -125,7 +125,6 @@ internal static class SectionTools
             ["id"] = frame.Data.Id,
             ["name"] = frame.Data.Name,
             ["scale"] = frame.Data.Scale,
-            ["orientation"] = frame.IsHorizontal ? "horizontal" : frame.IsVertical ? "vertical" : "inclined",
             ["origin"] = Arr(frame.Plane.Origin),
             ["x_axis"] = Arr(frame.Plane.XAxis),
             ["y_axis"] = Arr(frame.Plane.YAxis),

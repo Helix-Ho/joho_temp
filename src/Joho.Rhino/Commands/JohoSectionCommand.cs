@@ -134,7 +134,7 @@ public sealed class JohoSectionCommand : Command
         doc.Objects.Select(frame.ObjectId);
         Rhino.UI.Panels.OpenPanel(UI.JohoPanel.PanelId);
         UI.JohoPanel.RequestSelect(doc, frame.Data.Id);
-        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Orientation}, {frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
+        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
         doc.Views.Redraw();
         return Result.Success;
     }
