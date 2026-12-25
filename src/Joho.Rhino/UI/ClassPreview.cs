@@ -45,8 +45,9 @@ internal sealed class ClassPreview : Drawable
         // 보여 줄 분류가 없으면 종이도 그리지 않는다.
         if (std is null || look is null) return;
         g.AntiAlias = true;
+        ClassGlyph.Align(g);
+        // 종이에는 테두리를 두지 않는다. 미리보기 안의 선은 모두 도면에 찍히는 선이어야 헷갈리지 않는다.
         g.FillRectangle(Paper, box);
-        g.DrawRectangle(new Pen(Color.FromArgb(128, 128, 128, 160), 1f), new RectangleF(box.X + 0.5f, box.Y + 0.5f, box.Width - 1, box.Height - 1));
         var font = SystemFonts.Default(compact ? 8 : 9);
         if (look.Hidden)
         {

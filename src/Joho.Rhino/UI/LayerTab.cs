@@ -47,11 +47,13 @@ internal sealed class LayerTab : Panel
         (LayerSort.Name, "이름"),
     };
 
+    private const string ModeTip = "분류에 연결되지 않은 레이어의 개체를 도면에 어떻게 그릴지.\n가는선: 가는 중립선으로 그린다\n강조선: 한 가지 강조색으로 그려 눈에 띄게 한다\n무시: 그리지 않는다";
+
     private static readonly (UnclassifiedMode Mode, string Text)[] Modes =
     {
-        (UnclassifiedMode.Thin, "가는 선으로 그리기"),
-        (UnclassifiedMode.Exclude, "그리지 않기"),
-        (UnclassifiedMode.Highlight, "강조색으로 그리기"),
+        (UnclassifiedMode.Thin, "가는선"),
+        (UnclassifiedMode.Highlight, "강조선"),
+        (UnclassifiedMode.Exclude, "무시"),
     };
 
     public LayerTab(uint documentSerialNumber)
@@ -76,6 +78,7 @@ internal sealed class LayerTab : Panel
         };
 
         foreach (var (_, text) in Modes) modePicker.Items.Add(text);
+        modePicker.ToolTip = ModeTip;
         modePicker.SelectedIndexChanged += OnModeChanged;
 
         var small = SystemFonts.Default(SystemFonts.Default().Size - 1);
@@ -98,12 +101,12 @@ internal sealed class LayerTab : Panel
         var sortRow = new TableLayout
         {
             Spacing = new Size(6, 0),
-            Rows = { new TableRow(new Label { Text = "정렬", VerticalAlignment = VerticalAlignment.Center }, sortButtons, null) },
-        };
-        var mode = new TableLayout
-        {
-            Spacing = new Size(6, 0),
-            Rows = { new TableRow(new Label { Text = "미분류 레이어", VerticalAlignment = VerticalAlignment.Center }, new TableCell(modePicker, true)) },
+            Rows =
+            {
+                new TableRow(
+                    new Label { Text = "정렬", VerticalAlignment = VerticalAlignment.Center }, sortButtons, null,
+                    new Label { Text = "미분류", VerticalAlignment = VerticalAlignment.Center, ToolTip = ModeTip }, modePicker),
+            },
         };
         Content = new TableLayout
         {
@@ -115,7 +118,6 @@ internal sealed class LayerTab : Panel
                 new TableRow(sortRow),
                 new TableRow(grid) { ScaleHeight = true },
                 new TableRow(info),
-                new TableRow(mode),
             },
         };
         Reload();

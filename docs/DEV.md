@@ -20,6 +20,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
    - 분류 이름 앞의 기호: 정사각형 틀의 왼쪽 반 = 절단선의 색, 오른쪽 반원 = 보이는 선의 색(화면의 색 번호 색). 반원 안의 겹테두리는 '윤곽 규칙'이라는 뜻.
    - 정렬 셋: `레이어 순서`(기본) · `분류`(분류마다 구분 줄, 접을 수 있다. 구분 줄의 드롭다운은 그 묶음을 통째로 옮긴다) · `이름`.
      어느 것도 Rhino의 레이어 순서를 바꾸지 않는다. 고른 정렬은 이 컴퓨터에 기억한다.
+   - 정렬 줄 오른쪽의 `미분류`: 분류에 연결되지 않은 레이어를 어떻게 그릴지(`가는선` · `강조선` · `무시`).
    - 아래 정보란: 고른 레이어의 위계, 절단선·보이는 선(레이어 · 색 번호 · 두께), 인쇄 모습 미리보기.
    **분류** 탭: 분류가 쓰는 선을 고친다(이 파일에만 저장). 선은 표현(두께 · 선종류 · 색 번호)으로 고르고, 같은 표현의 J 레이어가 여럿이면
    옆 칸에서 이름을 고른다. 맨 위 '공통 선'은 모든 분류가 함께 쓰는 윤곽 규칙이다.
@@ -86,6 +87,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 |---|---|
 | Eto `Label`의 정렬 | 이 Rhino의 Eto에서는 정렬을 주지 않은 `Label`이 오른쪽에 붙어 그려진다. 만든 직후에 `Left`를 줘도 화면에 올라올 때 다시 풀린다 → 패널의 `OnLoadComplete`에서 모든 `Label`에 `TextAlignment.Left`를 준다(`UiFix.LeftAlignLabels`) |
 | 표 칸의 드롭다운·그림 | `TreeGridView`·`GridView`에서 `ComboBoxCell`(항목은 `ListItem`의 Key/Text, 값은 Key)과 `ImageViewCell`이 Mac에서 줄마다 그려진다. 고르면 `CellEdited`가 오고 값은 `item.GetValue(열)`의 Key |
+| Eto 그리기의 채움과 선 | 기본값(`PixelOffsetMode.None`)에서는 선(펜)만 반 픽셀 오른쪽 아래로 밀려 그려진다. 채운 도형에 테두리나 안쪽 고리를 겹치면 한쪽으로 치우쳐 보인다 → 기호·미리보기는 `PixelOffsetMode.Half`로 그리고 좌표를 반 픽셀 자리에 둔다(`ClassGlyph.Align`). `RectangleF.Inflate`는 대칭으로 줄어든다(원인이 아니었다) |
 | `SegmentedButton` | `SelectionMode = Single`, `SelectedIndexChanged`로 토글처럼 쓸 수 있다 |
 | `namespace Joho.UI` 안의 `Pen` | `Joho.Pen`(선두께표의 펜)으로 읽힌다. Eto의 펜을 쓰려면 `using Pen = Eto.Drawing.Pen;`을 namespace 줄 **뒤**에 둔다 |
 | 패널을 그림으로 뽑기 | Eto 컨트롤의 `NSView`에서 `BitmapImageRepForCachingDisplayInRect` + `CacheDisplay`로 PNG를 만든다. 바탕이 투명하므로 어두운 바탕에 얹어서 본다 |

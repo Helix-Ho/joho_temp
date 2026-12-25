@@ -50,9 +50,11 @@ internal static class ClassGlyph
     /// <summary>세로 직사각형 + 틈 + 반원(정사각형 틀 안). inherited면 왼쪽에 작은 꺾인 화살표.</summary>
     public static void Draw(Graphics g, RectangleF box, ClassLook look, bool inherited = false)
     {
+        Align(g);
         var h = Math.Min(box.Height - 2, (float)Frame);
-        var top = box.Top + (box.Height - h) / 2;
-        var x = box.Left + 1;
+        // 반 픽셀 자리에 두어 1픽셀 선이 또렷하게 나오게 한다.
+        var top = (float)Math.Floor(box.Top + (box.Height - h) / 2) + 0.5f;
+        var x = (float)Math.Floor(box.Left) + 1.5f;
         if (inherited)
         {
             var pen = new Pen(Outline, 1.2f);
@@ -73,9 +75,16 @@ internal static class ClassGlyph
             g.DrawLine(new Pen(Outline, 1.2f), x - 1, top + h + 1, x + h + 1, top - 1);
     }
 
+    /// <summary>
+    /// 채움과 선이 같은 자리에 그려지게 한다. Eto는 기본값(PixelOffsetMode.None)에서 선만 반 픽셀 오른쪽 아래로 밀어 그려서,
+    /// 채운 도형 위에 테두리나 안쪽 고리를 그리면 한쪽으로 치우쳐 보인다.
+    /// </summary>
+    public static void Align(Graphics g) => g.PixelOffsetMode = PixelOffsetMode.Half;
+
     /// <summary>절단선의 네모. line이 null이면 빈 테두리.</summary>
     public static void DrawSquare(Graphics g, RectangleF box, LineLook? line)
     {
+        Align(g);
         if (line is not null) g.FillRectangle(Screen(line.Aci), box);
         g.DrawRectangle(new Pen(Outline, 1f), box);
     }
@@ -86,13 +95,14 @@ internal static class ClassGlyph
     /// </summary>
     public static void DrawCircle(Graphics g, RectangleF box, LineLook? line, bool byRule, bool halfOnly = false)
     {
-        IGraphicsPath Shape(RectangleF r)
+        Align(g);
+        IGraphicsPath Shape(RectangleF r, bool closed = true)
         {
             var path = GraphicsPath.Create();
             if (halfOnly)
             {
                 path.AddArc(r, -90, 180);
-                path.CloseFigure();
+                if (closed) path.CloseFigure();
             }
             else path.AddEllipse(r);
             return path;
@@ -102,12 +112,13 @@ internal static class ClassGlyph
         g.DrawPath(new Pen(Outline, 1f), outer);
         if (byRule && line is not null)
         {
-            var inner = box;
-            inner.Inflate(-2.8f, -2.8f);
+            // 같은 중심의 작은 원(반원이면 같은 중심의 호)
+            const float inset = 2.8f;
+            var inner = new RectangleF(box.X + inset, box.Y + inset, box.Width - inset * 2, box.Height - inset * 2);
             // 채운 색과 구분되는 쪽으로
             var c = Screen(line.Aci);
             var bright = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 0.55;
-            g.DrawPath(new Pen(bright ? Color.FromArgb(0, 0, 0, 200) : Color.FromArgb(255, 255, 255, 220), 1f), Shape(inner));
+            g.DrawPath(new Pen(bright ? Color.FromArgb(0, 0, 0, 200) : Color.FromArgb(255, 255, 255, 220), 1f), Shape(inner, closed: false));
         }
     }
 
@@ -163,10 +174,10 @@ internal sealed class Swatch : Drawable
                     if (look is not null) ClassGlyph.Draw(g, box, look, inherited);
                     break;
                 case SwatchShape.Square:
-                    ClassGlyph.DrawSquare(g, new RectangleF(2, (Height - 11) / 2f, 12, 11), line);
+                    ClassGlyph.DrawSquare(g, new RectangleF(2.5f, (float)Math.Floor((Height - 11) / 2f) + 0.5f, 11, 11), line);
                     break;
                 case SwatchShape.Circle:
-                    ClassGlyph.DrawCircle(g, new RectangleF(2, (Height - 12) / 2f, 12, 12), line, byRule);
+                    ClassGlyph.DrawCircle(g, new RectangleF(2.5f, (float)Math.Floor((Height - 12) / 2f) + 0.5f, 11, 11), line, byRule);
                     break;
             }
         };

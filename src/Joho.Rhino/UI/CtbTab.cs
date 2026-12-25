@@ -315,6 +315,7 @@ internal sealed class CtbTab : Panel
         using (var g = new Graphics(bitmap))
         {
             g.ScaleTransform(2);
+            ClassGlyph.Align(g);
             var box = new RectangleF(1.5f, 1.5f, 11, 11);
             g.FillRectangle(ClassGlyph.Screen(aci), box);
             g.DrawRectangle(ClassGlyph.Outline, box);
