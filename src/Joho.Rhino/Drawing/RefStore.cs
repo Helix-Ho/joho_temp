@@ -136,6 +136,74 @@ public static class RefStore
         return had;
     }
 
+    /// <summary>
+    /// 기준의 이름을 바꾼다. 그 이름을 점으로 쓴 주기 묶음도 새 이름으로 고쳐 다시 놓는다(끊기지 않게).
+    /// </summary>
+    public static List<string> Rename(RhinoDoc doc, string from, string to)
+    {
+        var warnings = new List<string>();
+        to = Clean(to, "새 이름");
+        if (from == to) return warnings;
+        var renamed = 0;
+        foreach (var (child, key) in new[] { (JohoKeys.GridLayer, JohoKeys.Grid), (JohoKeys.LevelLayer, JohoKeys.Level) })
+        {
+            foreach (var obj in Tagged(doc, child, key))
+            {
+                if (obj.Attributes.GetUserString(key) != from) continue;
+                var attributes = obj.Attributes.Duplicate();
+                attributes.SetUserString(key, to);
+                attributes.Name = to;
+                doc.Objects.ModifyAttributes(obj, attributes, true);
+                if (obj.Geometry is TextDot dot) doc.Objects.Replace(obj.Id, new TextDot(to, dot.Point));
+                renamed++;
+            }
+        }
+        if (renamed == 0) throw new ArgumentException($"'{from}'이라는 축선이나 레벨이 없습니다.");
+        foreach (var frame in SectionStore.All(doc))
+        {
+            if (!DrawingService.HasDrawing(frame)) continue;
+            foreach (var set in Annotator.Sets(doc, frame.Data.Id).Keys.ToList())
+            {
+                if (set == Annotator.RefSet) continue;
+                var (items, around, _) = Annotator.Items(doc, frame.Data.Id, set);
+                var changed = false;
+                foreach (var item in items) changed |= RenameIn(item, from, to);
+                if (!changed) continue;
+                try { Annotator.Apply(doc, frame, set, true, items, around); }
+                catch (ArgumentException error) { warnings.Add($"{frame.Data.Name}: '{set}' 묶음의 이름을 바꾸지 못했습니다: {error.Message}"); }
+            }
+        }
+        return warnings;
+    }
+
+    private static readonly string[] PointKeys = { "at", "from", "to", "center", "through", "position" };
+
+    /// <summary>항목에서 점 자리에 쓰인 이름을 바꾼다(글자 내용은 건드리지 않는다).</summary>
+    private static bool RenameIn(JsonObject item, string from, string to)
+    {
+        var changed = false;
+        foreach (var key in PointKeys)
+        {
+            if (item[key] is JsonValue value && value.TryGetValue<string>(out var name) && name.Trim() == from)
+            {
+                item[key] = to;
+                changed = true;
+            }
+        }
+        if (item["points"] is JsonArray points)
+        {
+            for (var i = 0; i < points.Count; i++)
+            {
+                if (points[i] is JsonValue value && value.TryGetValue<string>(out var name) && name.Trim() == from)
+                {
+                    points[i] = to;
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
     private static string Clean(string? name, string what)
     {
         name = name?.Trim() ?? "";
@@ -284,12 +352,7 @@ public static class RefStore
     /// <summary>점을 기준 이름으로 준 항목인가.</summary>
     private static bool UsesNames(JsonObject item)
     {
-        foreach (var (_, value) in item)
-        {
-            if (value is JsonArray array && array.Any(v => v is JsonValue j && j.TryGetValue<string>(out _))) return true;
-        }
-        foreach (var key in new[] { "at", "from", "to", "center", "through", "position" })
-            if (item[key] is JsonValue single && single.TryGetValue<string>(out _)) return true;
-        return false;
+        static bool Named(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out _);
+        return PointKeys.Any(key => Named(item[key])) || item["points"] is JsonArray points && points.Any(Named);
     }
 }

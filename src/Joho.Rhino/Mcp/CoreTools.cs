@@ -43,7 +43,8 @@ internal static class CoreTools
             "layer-link summary, JohoSections and settings, " +
             "plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; " +
             "rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools).",
-            new(), [], readOnly: true, _ => Context());
+            new() { ["document_id"] = Prop("integer", "Only this document. Omit to list every open document.") }, [], readOnly: true,
+            args => Context(args.Int("document_id") is null ? null : Doc(args)));
 
         McpHost.Add("joho_layers_read",
             "Read the user's Rhino layers and the drawing class each one is linked to. A layer without its own link inherits the nearest " +
@@ -101,11 +102,12 @@ internal static class CoreTools
             }, [], readOnly: false, StandardUpdate, destructive: true);
     }
 
-    private static JsonNode Context()
+    private static JsonNode Context(RhinoDoc? only = null)
     {
         var docs = new JsonArray();
         foreach (var doc in RhinoDoc.OpenDocuments())
         {
+            if (only is not null && doc.RuntimeSerialNumber != only.RuntimeSerialNumber) continue;
             var rows = LayerService.Read(doc);
             var summary = LayerService.Summarize(rows);
             var bounds = SectionService.ModelBounds(doc);

@@ -19,6 +19,7 @@ def stats(path):
         if cls: links[l.FullPath] = cls
     gen = collections.Counter(); add = collections.Counter(); model = collections.Counter()
     kinds = collections.Counter(); heights = collections.Counter(); dimstyles = collections.Counter(); ltscale = collections.Counter(); closed = collections.Counter()
+    refs = {"grids": {}, "levels": {}}; sets = collections.Counter()
     styles = {}
     for s in f.AllDimStyles: styles[s.Id] = s.Name
     for o in f.Objects:
@@ -30,10 +31,20 @@ def stats(path):
             if data:
                 d = json.loads(data); out["sections"].append({k: d.get(k) for k in ("name", "scale", "opposite", "number", "sheetScale") if k in d})
             continue
+        if path_.startswith("JOHO::축선") or path_.startswith("JOHO::레벨"):
+            if isinstance(g, Rhino.Geometry.Curve):
+                b = g.GetBoundingBox(True)
+                if a.GetUserString("joho.grid"):
+                    p0, p1 = g.PointAtStart, g.PointAtEnd
+                    refs["grids"][a.GetUserString("joho.grid")] = [round(p0.X), round(p0.Y), round(p1.X), round(p1.Y)]
+                if a.GetUserString("joho.level"): refs["levels"][a.GetUserString("joho.level")] = round(b.Min.Z)
+            continue
         if path_.startswith("JOHO::도면"):
             j = path_.split("::")[-1]
             if a.GetUserString("joho.gen"): gen[j] += 1
             else:
+                tag = a.GetUserString("joho.anno") or ""
+                sets[tag.split(":", 1)[1] if ":" in tag else "(묶음 없음)"] += 1
                 add[j] += 1; kinds[kind] += 1
                 if isinstance(g, Rhino.Geometry.AnnotationBase):
                     heights[round(g.TextHeight * g.DimensionScale, 1)] += 1; dimstyles[styles.get(g.DimensionStyleId, "?")] += 1
@@ -52,5 +63,7 @@ def stats(path):
     out["drawing_layers"] = {j: {"gen": gen.get(j, 0), "added": add.get(j, 0)} for j in sorted(set(gen) | set(add))}
     out["added"] = {"kinds": dict(kinds), "text_heights_model": {str(k): v for k, v in sorted(heights.items())}, "dimstyles": dict(dimstyles), "linetype_scales": {str(k): v for k, v in ltscale.items()}}
     out["off_layer_annotation"] = dict(out["off_layer_annotation"])
+    out["refs"] = refs
+    out["annotation_sets"] = dict(sets.most_common())
     out["doc_keys"] = [f.Strings.GetKey(i) for i in range(f.Strings.Count)][:30]
     return out

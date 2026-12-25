@@ -330,7 +330,7 @@ def main():
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1},
         {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [12000, 0, 0]], "side": "top", "tier": 2}]})
     warned = " ".join(crossing.get("warnings", []))
-    check("축선이 지나가는 숫자와 좁은 구간을 알린다", "12,000" in warned and "축선" in warned and "구간보다" in warned and "100" in warned, crossing.get("warnings"))
+    check("축선이 지나가는 숫자와 좁은 구간을 알린다", "12,000" in warned and "축선" in warned and "구간에 꽉" in warned and "100" in warned, crossing.get("warnings"))
     shifted = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
         {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1, "shift": [12]},
@@ -360,6 +360,19 @@ def main():
     check("도면명을 바꾼 뒤에도 결과를 돌려준다", renamed["sheet"]["name"] == "1층 평면도 (검사)", renamed.get("sheet"))
     must("joho_sheet_update", {"section": "1층 평면도 (검사)", "title": plan})
 
+    over = must("joho_annotate", {"section": plan, "set": "글자 겹침", "items": [
+        {"type": "polyline", "points": [[2000, 3000, 0], [5000, 3000, 0]], "layer": "J-ANNO-ETC"},
+        {"type": "text", "at": [3500, 3000, 0], "text": "선 위의 글자", "style": "label"},
+        {"type": "text", "at": [9000, 3000, 0], "text": "빈 곳의 글자", "style": "label"},
+        {"type": "arrow", "points": [[8000, 6000, 0], [9500, 6000, 0]], "text": "UP", "text_at": [8750, 6500, 0]}]})
+    warned = " ".join(over.get("warnings", []))
+    check("글자가 다른 주기의 선과 겹치면 알린다(겹치지 않은 글자는 빼고)", "선 위의 글자" in warned and "빈 곳의 글자" not in warned and "UP" not in warned, over.get("warnings"))
+    moved = must("joho_annotate", {"section": plan, "set": "글자 겹침", "items": [
+        {"type": "polyline", "points": [[2000, 3000, 0], [5000, 3000, 0]], "layer": "J-ANNO-ETC"},
+        {"type": "text", "at": [3500, 3400, 0], "text": "선 위의 글자", "style": "label"}]})
+    check("글자를 옮기면 경고가 없다", not moved.get("warnings"), moved.get("warnings"))
+    must("joho_annotate", {"section": plan, "set": "글자 겹침", "items": []})
+
     print("축선과 레벨")
     REFS = "축선·레벨"
     refs = must("joho_refs_set", {
@@ -369,6 +382,8 @@ def main():
         "levels": [{"name": "GL", "z": 0}, {"name": "지상 1층 F.L", "z": 300}, {"name": "지상 2층 F.L", "z": 3600}, {"name": "지붕 S.L", "z": 6900}]})
     check("축선 5, 레벨 4가 정해지고 도면들에 놓임", len(refs["grids"]) == 5 and len(refs["levels"]) == 4 and refs["drawings_updated"] >= 4, refs)
     check("joho_context가 수를 알려 줌", must("joho_context")["documents"][0]["refs"] == {"grids": 5, "levels": 4})
+    this = must("joho_context")["documents"][0]["document_id"]
+    check("joho_context에 document_id를 주면 그 문서만", [d["document_id"] for d in must("joho_context", {"document_id": this})["documents"]] == [this])
 
     def ref_items(section):
         sets = must("joho_annotate_read", {"section": section})["sets"]
@@ -412,6 +427,12 @@ def main():
     must("joho_section_update", {"section": "A-A 단면도", "refs": {"show": True, "level": "left", "grid_vertical": "top"}})
     check("다시 켜면 돌아옴", len(ref_items("A-A 단면도")) == 7)
 
+    renamed = must("joho_refs_set", {"rename": [{"from": "지상 2층 F.L", "to": "2층 F.L"}]})
+    sent = [x for x in must("joho_annotate_read", {"section": "A-A 단면도"})["sets"] if x["set"] == "층고"][0]["items"]
+    check("이름을 바꾸면 그 이름을 쓴 치수도 따라 바뀜", "2층 F.L" in [l["name"] for l in renamed["levels"]] and sent[0]["points"] == ["GL", "2층 F.L", "지붕 S.L"]
+          and not any("못했습니다" in w for w in renamed.get("warnings", [])), (sent, renamed.get("warnings")))
+    _, failed = call("joho_refs_set", {"rename": [{"from": "2층 F.L", "to": "GL"}]})
+    check("이미 있는 이름으로는 못 바꿈", failed)
     _, failed = call("joho_refs_set", {"levels": [{"name": "X1", "z": 100}]})
     check("축선과 같은 이름의 레벨은 거절", failed)
     _, failed = call("joho_refs_set", {"remove": ["없는 것"]})

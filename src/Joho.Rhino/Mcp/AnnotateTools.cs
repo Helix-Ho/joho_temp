@@ -33,7 +33,7 @@ internal static class AnnotateTools
             "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
             "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content " +
             "on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. " +
-            "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — " +
+            "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm, segments counted as they lie on the sheet (left to right, or bottom to top — not the order the points were sent in); + moves right on the sheet (up for a vertical dimension); the overall dimension is one more value at the end — " +
             "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +
             "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), its bubble outside the dimension tiers. " +
             "level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. " +
@@ -42,7 +42,7 @@ internal static class AnnotateTools
             "leader {points: [tip, …, text end], text, end: arrow|dot|none}. " +
             "section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content " +
             "(default: beyond three dimension tiers); or {name, from, to, look}. " +
-            "arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. " +
+            "arrow {points, text, text_at}: a direction arrow, e.g. stair UP; the text sits behind the tail unless text_at gives its centre. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. " +
             "polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. " +
             "arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). " +
             "Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.",

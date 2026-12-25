@@ -152,6 +152,7 @@ public static class Annotator
             foreach (var id in old) doc.Objects.Delete(id, true);
             context.CheckInsideArea();
             context.CheckDimensionText(frame.Data.Id);
+            context.CheckTextOverlap(frame.Data.Id);
         }
         finally
         {
@@ -503,7 +504,7 @@ public static class Annotator
                 if (Along(p) - Along(chain[^1]) > 0.5) chain.Add(p);
             if (chain.Count < 2) throw new ArgumentException("잰 방향으로 떨어진 점이 둘 이상 있어야 합니다.");
             var angle = Math.Atan2(direction.Y, direction.X);
-            // shift: 구간마다(전체 치수는 그 뒤에 하나 더) 숫자를 치수선을 따라 옮기는 거리, 종이 mm. +는 뒤 점 쪽.
+            // shift: 구간마다(전체 치수는 그 뒤에 하나 더) 숫자를 치수선을 따라 옮기는 거리, 종이 mm. 구간의 순서와 +는 종이에서 본 방향(오른쪽, 세로 치수는 위쪽)이다.
             var shifts = new List<double>();
             if (item["shift"] is JsonArray array)
                 foreach (var value in array) shifts.Add(value is JsonValue v && v.TryGetValue<double>(out var mm) ? mm : throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm)."));
@@ -549,6 +550,77 @@ public static class Annotator
         /// 읽기 어려운 치수 숫자를 알린다(고치지는 않는다. 자리는 부르는 쪽이 정한다):
         /// 구간보다 넓어 옆으로 밀린 숫자, 축선이 지나가는 숫자.
         /// </summary>
+        /// <summary>
+        /// 글자(문자 요소)가 이 도면의 다른 주기(글자, 선, 치수선·보조선, 지시선, 축선)와 겹치면 알린다. 고치지는 않는다.
+        /// 모델에서 나온 선은 보지 않는다(실명이 가구 선 위에 놓이는 것은 흔하다). 같은 항목 안의 것끼리도 보지 않는다.
+        /// </summary>
+        public void CheckTextOverlap(string sectionId)
+        {
+            var created = Created.ToHashSet();
+            var texts = new List<(Guid Id, string Item, string Value, BoundingBox Box)>();
+            var lines = new List<(Guid Id, string Item, Curve Curve, BoundingBox Box)>();
+            foreach (var obj in Objects(doc, sectionId))
+            {
+                var item = obj.Attributes.GetUserString(JohoKeys.AnnotationItem) ?? "";
+                var tag = obj.Attributes.GetUserString(JohoKeys.Annotation) + "|" + item;
+                void Line(Curve curve) => lines.Add((obj.Id, tag, curve, curve.GetBoundingBox(true)));
+                switch (obj.Geometry)
+                {
+                    case TextEntity text:
+                    {
+                        // 글자 둘레의 여백은 빼고 본다(닿기만 한 것은 겹친 것이 아니다).
+                        var box = text.GetBoundingBox(true);
+                        var inset = Math.Min(text.TextHeight * text.DimensionScale * 0.15, Math.Min(box.Diagonal.X, box.Diagonal.Y) * 0.3);
+                        box.Inflate(-inset, -inset, 0);
+                        if (box.IsValid) texts.Add((obj.Id, tag, text.PlainText, box));
+                        break;
+                    }
+                    case LinearDimension dim when dim.Get3dPoints(out var e1, out var e2, out var a1, out var a2, out _, out _):
+                        Line(new LineCurve(e1, a1));
+                        Line(new LineCurve(e2, a2));
+                        Line(new LineCurve(a1, a2));
+                        break;
+                    case Leader leader when leader.Points3D is { Length: > 1 } path:
+                        Line(new PolylineCurve(path));
+                        break;
+                    case Curve curve:
+                        Line(curve);
+                        break;
+                }
+            }
+            if (texts.Count == 0) return;
+            var tolerance = doc.ModelAbsoluteTolerance;
+            static bool Overlap(BoundingBox x, BoundingBox y) => x.Min.X < y.Max.X && y.Min.X < x.Max.X && x.Min.Y < y.Max.Y && y.Min.Y < x.Max.Y;
+            var found = new List<string>();
+            for (var i = 0; i < texts.Count; i++)
+            {
+                var t = texts[i];
+                var hit = false;
+                for (var j = 0; j < texts.Count && !hit; j++)
+                {
+                    var other = texts[j];
+                    if (i == j || t.Item == other.Item || (!created.Contains(t.Id) && !created.Contains(other.Id))) continue;
+                    hit = Overlap(t.Box, other.Box);
+                }
+                if (!hit)
+                {
+                    Curve? frame = null;
+                    foreach (var line in lines)
+                    {
+                        if (t.Item == line.Item || (!created.Contains(t.Id) && !created.Contains(line.Id)) || !Overlap(t.Box, line.Box)) continue;
+                        frame ??= new Rectangle3d(Plane.WorldXY, new Point3d(t.Box.Min.X, t.Box.Min.Y, 0), new Point3d(t.Box.Max.X, t.Box.Max.Y, 0)).ToNurbsCurve();
+                        var start = line.Curve.PointAtStart;
+                        var inside = start.X > t.Box.Min.X && start.X < t.Box.Max.X && start.Y > t.Box.Min.Y && start.Y < t.Box.Max.Y;
+                        if (inside || Rhino.Geometry.Intersect.Intersection.CurveCurve(frame, line.Curve, tolerance, tolerance).Count > 0) { hit = true; break; }
+                    }
+                }
+                if (hit) found.Add("'" + (t.Value.Length > 14 ? t.Value[..14] + "…" : t.Value).Replace("\n", " ").Replace("\r", "") + "'");
+            }
+            if (found.Count > 0)
+                Warnings.Add($"글자가 다른 주기(글자, 선, 치수선, 지시선, 축선)와 겹칩니다: {string.Join(", ", found.Distinct().Take(8))}{(found.Distinct().Count() > 8 ? " 외" : "")}. " +
+                    "at을 옮기거나, 자리가 없으면 leader로 바깥에 적으세요.");
+        }
+
         public void CheckDimensionText(string sectionId)
         {
             var d = a.Dimension;
@@ -565,12 +637,15 @@ public static class Annotator
             var moved = new HashSet<Guid>();
             foreach (var (id, dim) in dims)
             {
-                if (!dim.UseDefaultTextPoint || TextWidth(dim) <= dim.NumericValue) continue;
-                moved.Add(id);
+                if (!dim.UseDefaultTextPoint) continue;
+                var width = TextWidth(dim);
+                // 숫자 양옆에 글자 간격만큼도 남지 않으면 옆 구간의 숫자와 붙어 읽힌다(400900400).
+                if (width + 2 * Mm(d.TextGap) <= dim.NumericValue) continue;
+                if (width > dim.NumericValue) moved.Add(id);
                 if (created.Contains(id)) narrow.Add(dim.PlainText);
             }
             if (narrow.Count > 0)
-                Warnings.Add($"치수 숫자가 구간보다 넓어 옆으로 밀려 그려집니다: {string.Join(", ", narrow.Distinct().Take(6))}. " +
+                Warnings.Add($"치수 숫자가 구간에 꽉 차거나 넘칩니다(넘치면 옆으로 밀려 그려지고, 꽉 차면 옆 숫자와 붙어 읽힙니다): {string.Join(", ", narrow.Distinct().Take(6))}. " +
                     "그 치수의 shift로 자리를 정하거나(구간마다 종이 mm), 좁은 구간을 옆 구간과 합치세요.");
             if (grids.Count == 0) return;
             var crossed = new List<string>();
@@ -596,7 +671,7 @@ public static class Annotator
                 }
             }
             if (crossed.Count > 0)
-                Warnings.Add($"축선이 치수 숫자를 지나갑니다: {string.Join(", ", crossed.Distinct().Take(6))}. 그 치수의 shift로 숫자를 옆으로 옮기세요(구간마다 종이 mm, 전체 치수는 마지막 값).");
+                Warnings.Add($"축선이 치수 숫자를 지나갑니다: {string.Join(", ", crossed.Distinct().Take(6))}. 그 치수의 shift로 숫자를 옆으로 옮기세요(종이에서 왼쪽→오른쪽·아래→위 순서의 구간마다 종이 mm, +는 오른쪽·위, 전체 치수는 마지막 값).");
         }
 
         private void AddGrid(JsonObject item)
@@ -826,7 +901,11 @@ public static class Annotator
                 Fill(new[] { points[^1], neck + side * Mm(w.HeadWidth / 2), neck - side * Mm(w.HeadWidth / 2) }, layer);
                 Circle(points[0], Mm(w.Dot / 2), layer);
                 if (item.Str("text") is { Length: > 0 } text)
-                    Text(text, points[0] - first * Mm(w.Dot / 2 + 1.0 + w.TextHeight / 2), w.TextHeight, TextJustification.MiddleCenter, layer);
+                {
+                    // 글자는 꼬리 뒤에 놓인다. 거기가 막혀 있으면 text_at으로 자리를 정한다.
+                    var at = item["text_at"] is { } node ? Point(node, "text_at") : points[0] - first * Mm(w.Dot / 2 + 1.0 + w.TextHeight / 2);
+                    Text(text, at, w.TextHeight, TextJustification.MiddleCenter, layer);
+                }
             }
             finally { EndGroup(); }
         }

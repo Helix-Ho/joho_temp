@@ -18,7 +18,7 @@ internal static class RefTools
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true, args => Describe(CoreTools.Doc(args)));
 
         McpHost.Add("joho_refs_set",
-            "Create, move or remove grid lines and levels by name. Define them once, from the model's structure (column and wall centre lines, floor levels); " +
+            "Create, move, rename or remove grid lines and levels by name. Define them once, from the model's structure (column and wall centre lines, floor levels); " +
             "every drawing then shows them at the true position and follows later changes, so do not place grid or level items per drawing with joho_annotate. " +
             "A grid is a line in plan (a vertical plane); it appears on plans, and on sections and elevations it is not parallel to. A level is a height; it appears on sections and elevations. " +
             "In joho_annotate a point may be given as a grid or level name instead of coordinates, e.g. a dimension {points: [\"X1\", \"X2\", \"X3\"]} — such items follow the reference when it moves. " +
@@ -31,6 +31,8 @@ internal static class RefTools
                 ["levels"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{name, z} — z in model coordinates, mm." },
                     "Levels to create or move, matched by name. Drawings write the height from the datum next to the name."),
                 ["remove"] = ArrayOf(new JsonObject { ["type"] = "string" }, "Names of grid lines or levels to remove."),
+                ["rename"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{from, to}" },
+                    "Rename grid lines or levels (done first). Annotation items that use the old name as a point are rewritten to the new name."),
             }, [], readOnly: false, Set);
     }
 
@@ -55,7 +57,8 @@ internal static class RefTools
         var grids = Objects(args, "grids");
         var levels = Objects(args, "levels");
         var remove = args.StrList("remove") ?? new List<string>();
-        if (grids.Count + levels.Count + remove.Count == 0) throw new ArgumentException("grids, levels, remove 가운데 하나는 주세요.");
+        var renames = Objects(args, "rename").Select((r, i) => (From: r.NeedStr("from").Trim(), To: r.NeedStr("to").Trim(), Index: i)).ToList();
+        if (grids.Count + levels.Count + remove.Count + renames.Count == 0) throw new ArgumentException("grids, levels, remove, rename 가운데 하나는 주세요.");
 
         // 먼저 전부 읽어 본다: 하나라도 틀리면 아무것도 바꾸지 않는다.
         var newGrids = new List<(string Name, Point3d From, Point3d To)>();
@@ -82,6 +85,15 @@ internal static class RefTools
         if (names.GroupBy(n => n).FirstOrDefault(g => g.Count() > 1) is { } twice) throw new ArgumentException($"'{twice.Key}'이(가) 두 번 나옵니다. 축선과 레벨의 이름은 서로 달라야 합니다.");
         var gridNames = RefStore.Grids(doc).Select(g => g.Name).ToHashSet();
         var levelNames = RefStore.Levels(doc).Select(l => l.Name).ToHashSet();
+        // 이름 바꾸기를 먼저 한 것으로 치고 나머지를 본다.
+        foreach (var (from, to, index) in renames)
+        {
+            var set = gridNames.Contains(from) ? gridNames : levelNames.Contains(from) ? levelNames : throw new ArgumentException($"rename[{index}]: '{from}'이라는 축선이나 레벨이 없습니다.");
+            if (to.Length == 0) throw new ArgumentException($"rename[{index}]: 새 이름이 비어 있습니다.");
+            if (to != from && (gridNames.Contains(to) || levelNames.Contains(to))) throw new ArgumentException($"rename[{index}]: '{to}'은(는) 이미 있는 이름입니다.");
+            set.Remove(from);
+            set.Add(to);
+        }
         foreach (var g in newGrids) if (levelNames.Contains(g.Name) && !remove.Contains(g.Name)) throw new ArgumentException($"'{g.Name}'은(는) 이미 레벨의 이름입니다.");
         foreach (var l in newLevels) if (gridNames.Contains(l.Name) && !remove.Contains(l.Name)) throw new ArgumentException($"'{l.Name}'은(는) 이미 축선의 이름입니다.");
         foreach (var name in remove)
@@ -94,6 +106,7 @@ internal static class RefTools
         {
             using (DrawingWriter.Quiet())
             {
+                foreach (var (from, to, _) in renames) warnings.AddRange(RefStore.Rename(doc, from, to));
                 foreach (var name in remove)
                 {
                     RefStore.RemoveGrid(doc, name);
