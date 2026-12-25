@@ -47,6 +47,9 @@ public static class DrawingService
         Results[key] = result;
         // 쓰면서 배치 원점이 처음 정해질 수 있다. 지문은 쓴 뒤의 상태로 남긴다.
         var written = SectionStore.TryFind(doc, frame.Data.Id) ?? frame;
+        // 3D의 축선·레벨을 이 도면에 놓는다(도면을 만들 때마다 지금의 기준대로).
+        try { result.Warnings.AddRange(RefStore.Apply(doc, written)); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException) { result.Warnings.Add("축선·레벨을 놓지 못했습니다: " + error.Message); }
         Signatures[key] = Signature(doc, written, input);
         return result;
     }
@@ -105,6 +108,7 @@ public static class DrawingService
 public static class AutoUpdater
 {
     private static readonly Dictionary<uint, DateTime> Dirty = new();
+    private static readonly Dictionary<uint, DateTime> RefDirty = new();
     private static readonly HashSet<uint> Stale = new();
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(600);
     private static bool started;
@@ -154,6 +158,12 @@ public static class AutoUpdater
     {
         if (DrawingWriter.Writing || obj?.Document is not { } doc) return;
         // 도면 쪽 개체(만든 것, 덧그린 것)의 변화는 도면을 다시 만들 이유가 아니다.
+        // 기준(축선·레벨)이 바뀌면 선은 그대로 두고 도면 위의 축선·레벨만 다시 놓는다.
+        if (RefStore.IsRef(obj))
+        {
+            lock (Dirty) RefDirty[doc.RuntimeSerialNumber] = DateTime.UtcNow;
+            return;
+        }
         if (doc.Layers[obj.Attributes.LayerIndex] is { } layer && JohoDoc.IsJohoLayer(doc, layer) && obj.ObjectType != ObjectType.ClipPlane) return;
         Mark(doc);
     }
@@ -193,6 +203,7 @@ public static class AutoUpdater
     private static void OnIdle(object? sender, EventArgs e)
     {
         if (running != 0 || DrawingWriter.Writing || Rhino.Commands.Command.InCommand()) return;
+        ApplyRefs();
         uint serial = 0;
         lock (Dirty)
         {
@@ -211,6 +222,38 @@ public static class AutoUpdater
         if (doc is null) return;
         try { Begin(doc); }
         catch (Exception error) { RhinoApp.WriteLine("JOHO 자동 갱신 오류: " + error.Message); }
+    }
+
+    /// <summary>기준이 바뀌고 잠잠해진 문서의 도면들에 축선·레벨을 다시 놓는다.</summary>
+    private static void ApplyRefs()
+    {
+        uint serial = 0;
+        lock (Dirty)
+        {
+            var now = DateTime.UtcNow;
+            foreach (var (key, time) in RefDirty)
+            {
+                if (now - time < Quiet) continue;
+                serial = key;
+                break;
+            }
+            if (serial == 0) return;
+            RefDirty.Remove(serial);
+        }
+        var doc = RhinoDoc.FromRuntimeSerialNumber(serial);
+        if (doc is null) return;
+        try
+        {
+            if (RefStore.ApplyAll(doc) > 0) doc.Views.Redraw();
+        }
+        catch (Exception error) { RhinoApp.WriteLine("JOHO 축선·레벨 갱신 오류: " + error.Message); }
+        JohoDoc.RaiseChanged(doc, JohoChange.Drawings);
+    }
+
+    /// <summary>방금 축선·레벨을 모든 도면에 다시 놓았다.</summary>
+    public static void ClearRefs(RhinoDoc doc)
+    {
+        lock (Dirty) RefDirty.Remove(doc.RuntimeSerialNumber);
     }
 
     private static void Begin(RhinoDoc doc)

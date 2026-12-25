@@ -81,6 +81,15 @@ public static class DrawingWriter
         var orphans = Generated(doc).Select(o => o.Attributes.GetUserString(JohoKeys.Generated)).Where(id => !alive.Contains(id)).Distinct().ToList();
         var count = 0;
         foreach (var id in orphans) count += DeleteGenerated(doc, id);
+        // 단면이 사라진 도면의 축선·레벨 묶음(JOHO가 놓은 것)도 함께.
+        var suffix = ":" + Annotator.RefSet;
+        var stale = Additions(doc).Where(o => o.Attributes.GetUserString(JohoKeys.Annotation) is { Length: > 0 } tag
+            && tag.EndsWith(suffix, StringComparison.Ordinal) && !alive.Contains(tag[..^suffix.Length])).Select(o => o.Id).ToList();
+        if (stale.Count > 0)
+        {
+            using var quiet = Quiet();
+            foreach (var id in stale) if (doc.Objects.Delete(id, true)) count++;
+        }
         return count;
     }
 

@@ -22,6 +22,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_settings_update` | 출력 탭: 선두께 프리셋 / 도면 탭: 자동 갱신, 덧그린 것 보이기 / 레이어 탭: 미분류 레이어 |
 | `joho_export` | 출력 탭: 내보내기, PDF 한 파일로도 묶기 |
 | `joho_drawing_image` | (도면을 그림으로 보기) |
+| `joho_refs_read` / `joho_refs_set` | `JohoGrid`, `JohoLevel` 명령: 축선과 레벨(3D의 기준). 패널의 표는 아직 없다 |
 | `joho_annotate` / `joho_annotate_read` | (주기 요소 놓기, 놓은 묶음 다시 읽기. 패널과 명령은 아직 없다) |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 
@@ -218,6 +219,7 @@ Change a JohoSection: title, scale, size (lower-left corner stays), depth, oppos
 | `date` | string |  | Title block date. Empty string = automatic (yyyy.MM at generation time). |
 | `move` | array of number |  | Translate the section by [dx, dy, dz] in model coordinates. |
 | `flip` | boolean |  | true = look from the other side of the same rectangle. |
+| `refs` | object |  | How grid lines and levels (joho_refs_set) appear on this drawing: {show: bool, grid_vertical: top\|bottom\|both, grid_horizontal: left\|right\|both, level: left\|right}. grid_vertical is the bubble side of grid lines that run up the sheet, grid_horizontal of those that run across. Give only what changes. Default: shown, top, left, left. |
 
 ## `joho_section_delete`
 
@@ -247,9 +249,28 @@ Generate or regenerate the 2D drawing of a section (all sections that already ha
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
 | `section` | string |  | Section id or name from joho_section_list. |
 
+## `joho_refs_read`
+
+The project's grid lines and levels: reference objects kept in the 3D model (layers JOHO::축선, JOHO::레벨), independent of model geometry. JOHO draws them on every drawing they cross, in the standard shape (set '축선·레벨'), and redraws them when they are moved.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_refs_set`
+
+Create, move or remove grid lines and levels by name. Define them once, from the model's structure (column and wall centre lines, floor levels); every drawing then shows them at the true position and follows later changes, so do not place grid or level items per drawing with joho_annotate. A grid is a line in plan (a vertical plane); it appears on plans, and on sections and elevations it is not parallel to. A level is a height; it appears on sections and elevations. In joho_annotate a point may be given as a grid or level name instead of coordinates, e.g. a dimension {points: ["X1", "X2", "X3"]} — such items follow the reference when it moves. Where the bubbles and level marks sit on one drawing: joho_section_update refs.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+| `grids` | array of object |  | Grid lines to create or move, matched by name. |
+| `levels` | array of object |  | Levels to create or move, matched by name. Drawings write the height from the datum next to the name. |
+| `remove` | array of string |  | Names of grid lines or levels to remove. |
+
 ## `joho_annotate`
 
-Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks (text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). A point is model coordinates [x, y, z] (projected onto the drawing along the view direction) or paper millimetres [x, y] from the sheet's lower-left corner. The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. Item types — text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — use it when a warning says a number is crossed by a grid line or is wider than its segment. grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at', its bubble outside the dimension tiers. level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. leader {points: [tip, …, text end], text, end: arrow|dot|none}. section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content (default: beyond three dimension tiers); or {name, from, to, look}. arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.
+Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks (text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). A point is model coordinates [x, y, z] (projected onto the drawing along the view direction), paper millimetres [x, y] from the sheet's lower-left corner, or the name of a grid line or level (joho_refs_set): the point where it crosses this drawing, which follows the reference when it moves. The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. Item types — text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — use it when a warning says a number is crossed by a grid line or is wider than its segment. grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), its bubble outside the dimension tiers. level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. Grid lines and levels defined with joho_refs_set are drawn on every drawing automatically (set '축선·레벨', owned by JOHO); use grid and level items only for a one-off. split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. leader {points: [tip, …, text end], text, end: arrow|dot|none}. section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content (default: beyond three dimension tiers); or {name, from, to, look}. arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|

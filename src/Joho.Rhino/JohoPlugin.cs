@@ -27,6 +27,7 @@ public sealed class JohoPlugin : PlugIn
         Mcp.CoreTools.Register();
         Mcp.OutputTools.Register();
         Mcp.SectionTools.Register();
+        Mcp.RefTools.Register();
         Mcp.AnnotateTools.Register();
         Drawing.AutoUpdater.Start();
         Drawing.PreviewConduit.Instance.Start();

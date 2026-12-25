@@ -7,7 +7,8 @@
 - Rhino 모델을 잘라 사내 표준(J 레이어, 선두께, 도곽)에 맞는 2D 도면을 만든다. 도면은 A3 한 장이고, 정한 축척 그대로다.
 - 도면은 세 겹이다.
   1. **자동**: 모델에서 나오는 선과 채움, 도곽과 표제란. `joho_drawing_update`가 만들고, 모델이 바뀌면 다시 만든다. 손대지 않는다.
-  2. **주기**: 치수, 축선, 레벨, 문자, 지시선, 기호. 무엇을 어디에 둘지는 정해 주고, 모양은 표준이 정한다. `joho_annotate`.
+  2. **주기**: 치수, 문자, 지시선, 기호. 무엇을 어디에 둘지는 정해 주고, 모양은 표준이 정한다. `joho_annotate`.
+     축선과 레벨은 도면마다 놓지 않는다. 3D에 한 번 정해 두면(`joho_refs_set`) 걸치는 모든 도면에 나타난다.
   3. **직접 그린 것**: 위 둘로 안 되는 것은 J 레이어에 직접 그린다. `freehand` 주제.
 - 2와 3은 도면을 다시 만들어도 남고, 그대로 출력된다.
 
@@ -18,10 +19,11 @@
 1. `joho_context` — 열린 문서와 모델 범위를 본다. 문서가 둘 이상이면 이후 모든 호출에 `document_id`를 준다(주지 않으면 활성 문서에 적용된다).
 2. `joho_layers_read` → `joho_layers_update` — Rhino 레이어를 도면 분류에 연결한다. 개체에는 아무것도 붙이지 않는다. → `layers` 주제
 3. `joho_section_create` — 도면 하나에 단면(자르는 사각형) 하나. 평면·입면·단면의 구분은 사각형을 놓는 방향뿐이다. → `sections` 주제
-4. `joho_drawing_update` → `joho_drawing_image` — 만들고, 그림으로 확인한다. 고칠 것이 있으면 단면이나 분류를 고치고 다시 만든다.
-5. `joho_sheet_update` — 표제란(공사명 세 줄, 도면 번호).
-6. `joho_annotate` — 주기. → `annotation` 주제
-7. `joho_drawing_image`로 장마다 다시 확인한 뒤 `joho_export`. → `export` 주제
+4. `joho_refs_set` — 축선(구조의 중심선)과 레벨(층 바닥, 지붕 등)을 모델에서 읽어 한 번 정한다. → `annotation` 주제
+5. `joho_drawing_update` → `joho_drawing_image` — 만들고, 그림으로 확인한다. 고칠 것이 있으면 단면이나 분류를 고치고 다시 만든다.
+6. `joho_sheet_update` — 표제란(공사명 세 줄, 도면 번호).
+7. `joho_annotate` — 주기. → `annotation` 주제
+8. `joho_drawing_image`로 장마다 다시 확인한 뒤 `joho_export`. → `export` 주제
 
 ## 판단은 맡겨져 있다
 
@@ -32,4 +34,5 @@
 ## 모델을 고친 뒤
 
 - 선과 채움은 `joho_drawing_update`로 따라온다(자동 갱신이 켜져 있으면 저절로).
-- 주기는 모델에 묶여 있지 않다. 바뀐 곳의 주기 묶음(set)을 `joho_annotate`로 다시 보낸다. 같은 이름의 묶음은 통째로 바뀐다.
+- 층고나 스팬이 바뀌었으면 레벨과 축선을 `joho_refs_set`으로 옮긴다. 모든 도면의 축선·레벨과, 점을 그 이름으로 준 주기(예: 층고 치수)가 따라온다.
+- 그 밖의 주기는 모델에 묶여 있지 않다. 바뀐 곳의 주기 묶음(set)을 `joho_annotate_read`로 읽어 고친 뒤 `joho_annotate`로 다시 보낸다. 같은 이름의 묶음은 통째로 바뀐다.

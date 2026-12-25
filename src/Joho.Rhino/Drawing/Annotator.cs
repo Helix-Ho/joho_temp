@@ -21,6 +21,8 @@ public sealed record AnnotateResult(string Set, int Removed, Dictionary<string, 
 public static class Annotator
 {
     public const string DefaultSet = "주기";
+    /// <summary>3D의 축선·레벨에서 JOHO가 놓는 묶음. 도면을 만들 때마다 다시 놓는다.</summary>
+    public const string RefSet = "축선·레벨";
 
     private static string Tag(string sectionId, string set) => sectionId + ":" + set;
 
@@ -311,6 +313,12 @@ public static class Annotator
 
         private Point3d Point(JsonNode? node, string what)
         {
+            // 축선이나 레벨의 이름: 그 기준이 이 도면과 만나는 선 위의 점. 기준을 옮기면 따라간다.
+            if (node is JsonValue named && named.TryGetValue<string>(out var name))
+            {
+                var on = toSheet * RefStore.PointOf(doc, frame, name);
+                return new Point3d(on.X, on.Y, 0);
+            }
             if (node is JsonArray array && array.Count is 2 or 3 && array.All(v => v is JsonValue))
             {
                 var v = array.Select(n => n!.GetValue<double>()).ToArray();
@@ -318,11 +326,15 @@ public static class Annotator
                 var p = toSheet * new Point3d(v[0], v[1], v[2]);
                 return new Point3d(p.X, p.Y, 0);
             }
-            throw new ArgumentException($"'{what}'은(는) 모델 좌표 [x, y, z] 또는 종이 위 mm [x, y]여야 합니다.");
+            throw new ArgumentException($"'{what}'은(는) 모델 좌표 [x, y, z], 종이 위 mm [x, y], 또는 축선·레벨의 이름이어야 합니다.");
         }
 
-        private static double? ModelZ(JsonNode? node) =>
-            node is JsonArray { Count: 3 } array ? array[2]!.GetValue<double>() : null;
+        private double? ModelZ(JsonNode? node)
+        {
+            if (node is JsonArray { Count: 3 } array) return array[2]!.GetValue<double>();
+            if (node is JsonValue named && named.TryGetValue<string>(out var name)) return RefStore.Levels(doc).FirstOrDefault(l => l.Name == name.Trim())?.Z;
+            return null;
+        }
 
         private List<Point3d> Points(JsonObject item, string key, int min)
         {
@@ -460,6 +472,30 @@ public static class Annotator
                 "right" => new Point3d(Content.Max.X + offset, points[0].Y, 0),
                 _ => through!.Value,
             };
+            // 이름으로 준 점은 그 기준선 위 어디에서 재도 값이 같다: 보조선이 도면을 가로지르지 않도록
+            // 치수선 쪽 내용의 가장자리(through로 준 치수는 치수선)까지 기준선을 따라 옮긴다.
+            if (item["points"] is JsonArray raw)
+            {
+                var edge = side switch
+                {
+                    "top" => new Point3d(0, Content.Max.Y, 0),
+                    "bottom" => new Point3d(0, Content.Min.Y, 0),
+                    "left" => new Point3d(Content.Min.X, 0, 0),
+                    "right" => new Point3d(Content.Max.X, 0, 0),
+                    _ => linePoint,
+                };
+                for (var i = 0; i < raw.Count && i < points.Count; i++)
+                {
+                    if (raw[i] is not JsonValue value || !value.TryGetValue<string>(out var name)) continue;
+                    var model = RefStore.LineOf(doc, frame, name);
+                    Point3d from = toSheet * model.From, to = toSheet * model.To;
+                    var along = new Vector3d(to.X - from.X, to.Y - from.Y, 0);
+                    var cross = along.X * direction.Y - along.Y * direction.X;
+                    if (Math.Abs(cross) < 1e-9 * along.Length) continue;
+                    var t = ((edge.X - from.X) * direction.Y - (edge.Y - from.Y) * direction.X) / cross;
+                    points[i] = new Point3d(from.X + along.X * t, from.Y + along.Y * t, 0);
+                }
+            }
             double Along(Point3d p) => (p - Point3d.Origin) * direction;
             var ordered = points.OrderBy(Along).ToList();
             var chain = new List<Point3d> { ordered[0] };
@@ -568,25 +604,40 @@ public static class Annotator
             var g = a.Grid;
             var at = Point(item["at"], "at");
             var name = item.NeedStr("name");
-            var line = item.Str("line") ?? "vertical";
-            if (line is not ("vertical" or "horizontal")) throw new ArgumentException("line은 vertical(도면에서 세로선) 또는 horizontal(가로선)입니다.");
-            var vertical = line == "vertical";
+            // 방향: 'to'(선이 지나는 둘째 점)를 주면 그 방향, 아니면 line(세로·가로).
+            bool vertical;
+            Vector3d along;
+            if (item["to"] is { } second)
+            {
+                along = Point(second, "to") - at;
+                if (!along.Unitize()) throw new ArgumentException("'at'과 'to'가 같은 점입니다.");
+                vertical = Math.Abs(along.X) <= Math.Abs(along.Y);
+                if ((vertical ? along.Y : along.X) < 0) along = -along;
+            }
+            else
+            {
+                var line = item.Str("line") ?? "vertical";
+                if (line is not ("vertical" or "horizontal")) throw new ArgumentException("line은 vertical(도면에서 세로선) 또는 horizontal(가로선)입니다.");
+                vertical = line == "vertical";
+                along = vertical ? Vector3d.YAxis : Vector3d.XAxis;
+            }
             var bubble = item.Str("bubble") ?? (vertical ? "top" : "left");
             var allowed = vertical ? new[] { "top", "bottom", "both" } : new[] { "left", "right", "both" };
-            if (!allowed.Contains(bubble)) throw new ArgumentException($"bubble '{bubble}': {line} 축선에는 {string.Join(", ", allowed)}.");
+            if (!allowed.Contains(bubble)) throw new ArgumentException($"bubble '{bubble}': {(vertical ? "세로" : "가로")} 축선에는 {string.Join(", ", allowed)}.");
             var radius = Mm(g.Bubble / 2);
-            var along = vertical ? Vector3d.YAxis : Vector3d.XAxis;
             double min = vertical ? Content.Min.Y : Content.Min.X, max = vertical ? Content.Max.Y : Content.Max.X;
-            Point3d On(double t) => vertical ? new Point3d(at.X, t, 0) : new Point3d(t, at.Y, 0);
+            // 선 위에서 주축(세로선이면 Y) 좌표가 t인 점.
+            double origin = vertical ? at.Y : at.X, rate = vertical ? along.Y : along.X;
+            Point3d On(double t) => at + along * ((t - origin) / rate);
             var low = bubble is "bottom" or "left" or "both";
             var high = bubble is "top" or "right" or "both";
-            var start = low ? min - Mm(g.Offset) : min - Mm(g.Overshoot);
-            var end = high ? max + Mm(g.Offset) : max + Mm(g.Overshoot);
+            var start = On(low ? min - Mm(g.Offset) : min - Mm(g.Overshoot));
+            var end = On(high ? max + Mm(g.Offset) : max + Mm(g.Overshoot));
             BeginGroup();
             try
             {
-                Line(On(low ? start + radius : start), On(high ? end - radius : end), LayerOf(item, g.LineLayer));
-                foreach (var center in new[] { low ? On(start) : (Point3d?)null, high ? On(end) : null })
+                Line(low ? start + along * radius : start, high ? end - along * radius : end, LayerOf(item, g.LineLayer));
+                foreach (var center in new[] { low ? start : (Point3d?)null, high ? end : null })
                 {
                     if (center is not { } c) continue;
                     Circle(c, radius, g.BubbleLayer);

@@ -81,6 +81,8 @@ internal static class SectionTools
                 ["date"] = Prop("string", "Title block date. Empty string = automatic (yyyy.MM at generation time)."),
                 ["move"] = Vec("Translate the section by [dx, dy, dz] in model coordinates.", 3),
                 ["flip"] = Prop("boolean", "true = look from the other side of the same rectangle."),
+                ["refs"] = Prop("object", "How grid lines and levels (joho_refs_set) appear on this drawing: {show: bool, grid_vertical: top|bottom|both, grid_horizontal: left|right|both, level: left|right}. " +
+                    "grid_vertical is the bubble side of grid lines that run up the sheet, grid_horizontal of those that run across. Give only what changes. Default: shown, top, left, left."),
             }, ["section"], readOnly: false, Update);
 
         McpHost.Add("joho_section_delete",
@@ -140,6 +142,8 @@ internal static class SectionTools
             ["has_drawing"] = DrawingService.HasDrawing(frame),
             ["preview"] = frame.PreviewViewports.Length > 0,
         };
+        if (frame.Data.Refs is { } show)
+            item["refs"] = new JsonObject { ["show"] = show.Show, ["grid_vertical"] = show.GridVertical, ["grid_horizontal"] = show.GridHorizontal, ["level"] = show.Level };
         if (frame.Data.Number.Length > 0) item["number"] = frame.Data.Number;
         if (frame.Data.FileNumber.Length > 0) item["file_number"] = frame.Data.FileNumber;
         if (frame.Data.Date.Length > 0) item["date"] = frame.Data.Date;
@@ -242,6 +246,28 @@ internal static class SectionTools
                     if (args.Str("file_number") is { } fileNumber) d.FileNumber = fileNumber;
                     if (args.Str("date") is { } date) d.Date = date;
                 });
+            }
+            if (args["refs"] is { } refs)
+            {
+                if (refs is not JsonObject r) throw new ArgumentException("'refs' must be an object.");
+                var show = frame.Data.Refs ?? new RefShow();
+                static string Side(JsonObject r, string key, string[] allowed, string current)
+                {
+                    if (r.Str(key) is not { } value) return current;
+                    return allowed.Contains(value) ? value : throw new ArgumentException($"refs.{key} '{value}': {string.Join(", ", allowed)}.");
+                }
+                foreach (var (key, _) in r)
+                    if (key is not ("show" or "grid_vertical" or "grid_horizontal" or "level")) throw new ArgumentException($"refs에 '{key}'는 없습니다: show, grid_vertical, grid_horizontal, level.");
+                var next = new RefShow
+                {
+                    Show = r.Bool("show") ?? show.Show,
+                    GridVertical = Side(r, "grid_vertical", RefShow.VerticalSides, show.GridVertical),
+                    GridHorizontal = Side(r, "grid_horizontal", RefShow.HorizontalSides, show.GridHorizontal),
+                    Level = Side(r, "level", RefShow.LevelSides, show.Level),
+                };
+                frame = SectionStore.SetData(doc, frame, d => d.Refs = next);
+                // 선은 그대로이므로 축선·레벨만 지금 다시 놓는다.
+                if (DrawingService.HasDrawing(frame)) RefStore.Apply(doc, frame);
             }
         }
         finally { doc.EndUndoRecord(undo); }

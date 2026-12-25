@@ -185,7 +185,13 @@ public static class SectionStore
         var undo = doc.BeginUndoRecord("JohoSection 삭제");
         try
         {
-            if (deleteDrawing) DrawingWriter.DeleteGenerated(doc, frame.Data.Id);
+            if (deleteDrawing)
+            {
+                DrawingWriter.DeleteGenerated(doc, frame.Data.Id);
+                // 축선·레벨 묶음은 JOHO가 놓은 것이라 도면과 함께 지운다. 사용자가 놓은 주기와 덧그린 것은 남긴다.
+                using var quiet = DrawingWriter.Quiet();
+                foreach (var id in Annotator.Objects(doc, frame.Data.Id, Annotator.RefSet).Select(o => o.Id).ToList()) doc.Objects.Delete(id, true);
+            }
             SheetLayout.Delete(doc, frame);
             doc.Objects.Delete(frame.ObjectId, true);
         }

@@ -39,6 +39,12 @@ public static class JohoKeys
     // JOHO가 만드는 레이어
     public const string RootLayer = "JOHO";
     public const string SectionLayer = "단면";
+    /// <summary>축선과 레벨(프로젝트의 기준)이 놓이는 레이어. JOHO 아래.</summary>
+    public const string GridLayer = "축선";
+    public const string LevelLayer = "레벨";
+    /// <summary>기준 개체의 사용자 문자열: 값은 이름.</summary>
+    public const string Grid = "joho.grid";
+    public const string Level = "joho.level";
     public const string DrawingLayer = "도면";
 }
 
@@ -80,6 +86,22 @@ public sealed class ProjectInfo
 /// JohoSection 하나의 데이터. 절단 평면·사각형·깊이는 클리핑 평면 개체가 가지고,
 /// 여기에는 그 밖의 것만 둔다.
 /// </summary>
+/// <summary>축선·레벨(3D의 기준)을 도면 하나에 나타내는 방법.</summary>
+public sealed class RefShow
+{
+    public bool Show { get; set; } = true;
+    /// <summary>도면에서 세로로 서는 축선의 기호 자리: top, bottom, both.</summary>
+    public string GridVertical { get; set; } = "top";
+    /// <summary>도면에서 가로로 눕는 축선의 기호 자리: left, right, both.</summary>
+    public string GridHorizontal { get; set; } = "left";
+    /// <summary>레벨 표시의 자리: left, right.</summary>
+    public string Level { get; set; } = "left";
+
+    public static readonly string[] VerticalSides = { "top", "bottom", "both" };
+    public static readonly string[] HorizontalSides = { "left", "right", "both" };
+    public static readonly string[] LevelSides = { "left", "right" };
+}
+
 public sealed class SectionData
 {
     public string Id { get; set; } = "";
@@ -103,6 +125,8 @@ public sealed class SectionData
     public int? SheetScale { get; set; }
     /// <summary>이 도면의 레이아웃(종이) id. 없으면 아직 만들지 않음.</summary>
     public string? Layout { get; set; }
+    /// <summary>축선·레벨을 이 도면에 나타내는 방법. null이면 기본(보임, 기호는 위·왼쪽, 레벨은 왼쪽).</summary>
+    public RefShow? Refs { get; set; }
 
     public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
     public static SectionData? Parse(string? json)

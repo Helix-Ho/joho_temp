@@ -120,6 +120,7 @@ internal static class CoreTools
                 ["model_bounds"] = bounds.IsValid ? new JsonObject { ["min"] = Xyz(bounds.Min), ["max"] = Xyz(bounds.Max) } : null,
                 ["layers"] = ToNode(summary),
                 ["sections"] = SectionTools.SectionList(doc),
+                ["refs"] = new JsonObject { ["grids"] = Drawing.RefStore.Grids(doc).Count, ["levels"] = Drawing.RefStore.Levels(doc).Count },
                 ["settings"] = ToNode(JohoDoc.GetSettings(doc)),
                 ["custom_standard"] = JohoDoc.HasCustomStandard(doc),
             });

@@ -30,6 +30,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_settings_update` | 출력 탭: 선두께 프리셋 / 도면 탭: 자동 갱신, 덧그린 것 보이기 / 레이어 탭: 미분류 레이어 |
 | `joho_export` | 출력 탭: 내보내기, PDF 한 파일로도 묶기 |
 | `joho_drawing_image` | (도면을 그림으로 보기) |
+| `joho_refs_read` / `joho_refs_set` | `JohoGrid`, `JohoLevel` 명령: 축선과 레벨(3D의 기준). 패널의 표는 아직 없다 |
 | `joho_annotate` / `joho_annotate_read` | (주기 요소 놓기, 놓은 묶음 다시 읽기. 패널과 명령은 아직 없다) |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 """

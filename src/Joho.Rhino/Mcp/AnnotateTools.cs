@@ -25,7 +25,8 @@ internal static class AnnotateTools
         McpHost.Add("joho_annotate",
             "Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks " +
             "(text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). " +
-            "A point is model coordinates [x, y, z] (projected onto the drawing along the view direction) or paper millimetres [x, y] from the sheet's lower-left corner. " +
+            "A point is model coordinates [x, y, z] (projected onto the drawing along the view direction), paper millimetres [x, y] from the sheet's lower-left corner, " +
+            "or the name of a grid line or level (joho_refs_set): the point where it crosses this drawing, which follows the reference when it moves. " +
             "The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. " +
             "A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. " +
             "Item types — " +
@@ -34,8 +35,9 @@ internal static class AnnotateTools
             "on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. " +
             "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — " +
             "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +
-            "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at', its bubble outside the dimension tiers. " +
+            "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), its bubble outside the dimension tiers. " +
             "level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. " +
+            "Grid lines and levels defined with joho_refs_set are drawn on every drawing automatically (set '" + Annotator.RefSet + "', owned by JOHO); use grid and level items only for a one-off. " +
             "split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. " +
             "leader {points: [tip, …, text end], text, end: arrow|dot|none}. " +
             "section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content " +
@@ -106,6 +108,8 @@ internal static class AnnotateTools
         var frame = SectionStore.Find(doc, args.NeedStr("section"));
         if (args["items"] is not JsonArray array) throw new ArgumentException("'items' must be an array.");
         var items = array.Select((n, i) => n as JsonObject ?? throw new ArgumentException($"items[{i}] must be an object.")).ToList();
+        if (args.Str("set")?.Trim() == Annotator.RefSet)
+            throw new ArgumentException($"'{Annotator.RefSet}' 묶음은 JOHO가 3D의 축선·레벨에서 놓습니다. 기준은 joho_refs_set으로, 이 도면에서의 자리는 joho_section_update의 refs로 바꾸세요.");
         var result = Annotator.Apply(doc, frame, args.Str("set"), args.Bool("replace") ?? true, items, args["around"]);
         var added = new JsonObject();
         foreach (var (type, count) in result.Added) added[type] = count;

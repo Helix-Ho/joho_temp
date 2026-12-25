@@ -6,7 +6,7 @@
 
 - 장마다 `joho_drawing_image`로 본다. 볼 것: 도면 칸을 넘지 않는가, 주기가 서로 또는 선과 겹치지 않는가, 표제란(도면명, 번호, 축척)이 맞는가.
 - `joho_drawing_update`의 결과: `unclassified_objects`가 0인가, `fits_a3`가 true인가, `warnings`가 없는가.
-- 모든 도면이 같은 축선 이름, 같은 레벨 이름을 쓰는가.
+- 축선과 레벨이 `joho_refs_set`으로 정해져 있고(도면마다 따로 그린 것이 아니고), 지금의 모델과 맞는가.
 
 ## 파일
 

@@ -360,10 +360,84 @@ def main():
     check("도면명을 바꾼 뒤에도 결과를 돌려준다", renamed["sheet"]["name"] == "1층 평면도 (검사)", renamed.get("sheet"))
     must("joho_sheet_update", {"section": "1층 평면도 (검사)", "title": plan})
 
+    print("축선과 레벨")
+    REFS = "축선·레벨"
+    refs = must("joho_refs_set", {
+        "grids": [{"name": "X1", "from": [0, -1000], "to": [0, 9000]}, {"name": "X2", "from": [6000, -1000], "to": [6000, 9000]},
+                  {"name": "X3", "from": [12000, -1000], "to": [12000, 9000]},
+                  {"name": "Y1", "from": [-1000, 0], "to": [13000, 0]}, {"name": "Y2", "from": [-1000, 8000], "to": [13000, 8000]}],
+        "levels": [{"name": "GL", "z": 0}, {"name": "지상 1층 F.L", "z": 300}, {"name": "지상 2층 F.L", "z": 3600}, {"name": "지붕 S.L", "z": 6900}]})
+    check("축선 5, 레벨 4가 정해지고 도면들에 놓임", len(refs["grids"]) == 5 and len(refs["levels"]) == 4 and refs["drawings_updated"] >= 4, refs)
+    check("joho_context가 수를 알려 줌", must("joho_context")["documents"][0]["refs"] == {"grids": 5, "levels": 4})
+
+    def ref_items(section):
+        sets = must("joho_annotate_read", {"section": section})["sets"]
+        found = [x for x in sets if x["set"] == REFS]
+        return found[0]["items"] if found else []
+
+    on_plan = ref_items(plan)
+    check("평면: 축선 다섯, 레벨 없음", sorted(i["name"] for i in on_plan) == ["X1", "X2", "X3", "Y1", "Y2"] and all(i["type"] == "grid" for i in on_plan), on_plan)
+    on_sect = ref_items("A-A 단면도")
+    check("단면: 가로지르는 축선 셋과 레벨 넷(나란한 축선은 없음)",
+          sorted(i["name"] for i in on_sect if i["type"] == "grid") == ["X1", "X2", "X3"] and len([i for i in on_sect if i["type"] == "level"]) == 4, on_sect)
+    on_diag = ref_items("대각 단면도")
+    check("대각 단면: X와 Y 축선이 함께", {"X2", "Y2"} <= {i["name"] for i in on_diag}, on_diag)
+
+    named = must("joho_annotate", {"section": "A-A 단면도", "set": "층고", "items": [
+        {"type": "dimension", "points": ["GL", "지상 2층 F.L", "지붕 S.L"], "side": "right", "tier": 1},
+        {"type": "dimension", "points": ["X1", "X2", "X3"], "side": "bottom", "tier": 1}]})
+    check("점을 축선·레벨의 이름으로 준 치수", named["placed"].get("dimension") == 2, named)
+    _, failed = call("joho_annotate", {"section": "A-A 단면도", "set": "층고2", "items": [{"type": "dimension", "points": ["GL", "없는 레벨"], "side": "right"}]})
+    check("없는 이름은 거절", failed)
+    _, failed = call("joho_annotate", {"section": plan, "set": "층고2", "items": [{"type": "dimension", "points": ["GL", "지붕 S.L"], "side": "right"}]})
+    check("평면에서 레벨 이름은 거절(나란해서 만나지 않음)", failed)
+    _, failed = call("joho_annotate", {"section": plan, "set": REFS, "items": []})
+    check("'축선·레벨' 묶음은 joho_annotate로 못 바꿈", failed)
+
+    moved = must("joho_refs_set", {"levels": [{"name": "지붕 S.L", "z": 7500}]})
+    roof = [i for i in ref_items("A-A 단면도") if i.get("name") == "지붕 S.L"]
+    check("레벨을 옮기면 도면이 따라옴", len(moved["levels"]) == 4 and roof and roof[0]["value"] == 7500, roof)
+    regenerated = must("joho_drawing_update", {"section": "A-A 단면도"})
+    check("도면을 다시 만들어도 축선·레벨과 이름으로 준 치수가 남음", len(ref_items("A-A 단면도")) == 7
+          and any(x["set"] == "층고" for x in must("joho_annotate_read", {"section": "A-A 단면도"})["sets"]), regenerated.get("warnings"))
+
+    shown = must("joho_section_update", {"section": "A-A 단면도", "refs": {"level": "right", "grid_vertical": "both"}})
+    items = ref_items("A-A 단면도")
+    check("도면마다 기호의 쪽을 고름", shown["refs"]["level"] == "right" and all(i["side"] == "right" for i in items if i["type"] == "level")
+          and all(i["bubble"] == "both" for i in items if i["type"] == "grid"), items)
+    _, failed = call("joho_section_update", {"section": "A-A 단면도", "refs": {"level": "top"}})
+    check("없는 쪽은 거절", failed)
+    must("joho_section_update", {"section": "A-A 단면도", "refs": {"show": False}})
+    check("이 도면에서 끄면 묶음이 사라짐", ref_items("A-A 단면도") == [])
+    must("joho_section_update", {"section": "A-A 단면도", "refs": {"show": True, "level": "left", "grid_vertical": "top"}})
+    check("다시 켜면 돌아옴", len(ref_items("A-A 단면도")) == 7)
+
+    _, failed = call("joho_refs_set", {"levels": [{"name": "X1", "z": 100}]})
+    check("축선과 같은 이름의 레벨은 거절", failed)
+    _, failed = call("joho_refs_set", {"remove": ["없는 것"]})
+    check("없는 것을 지우라면 거절", failed)
+    removed = must("joho_refs_set", {"remove": ["Y2"]})
+    check("지우면 목록과 도면에서 빠짐", [g["name"] for g in removed["grids"]] == ["X1", "X2", "X3", "Y1"] and "Y2" not in {i["name"] for i in ref_items(plan)}, removed["grids"])
+    must("joho_annotate", {"section": "A-A 단면도", "set": "층고", "items": []})
+    # 다음 검사를 위해 기준을 모두 지운다.
+    left = must("joho_refs_read")
+    cleared = must("joho_refs_set", {"remove": [x["name"] for x in left["grids"] + left["levels"]]})
+    check("모두 지우면 도면의 묶음도 사라짐", cleared["grids"] == [] and cleared["levels"] == [] and ref_items(plan) == [] and ref_items("A-A 단면도") == [])
+
     print("단면 삭제")
+    must("joho_refs_set", {"grids": [{"name": "X9", "from": [3000, -1000], "to": [3000, 9000]}]})
     extra = must("joho_section_create", {"kind": "two_point", "name": "지울 평면", "corner_a": [0, 0, 1000], "corner_b": [6000, 4000, 1000]})
     must("joho_drawing_update", {"section": extra["id"]})
+    check("새 도면에도 축선이 놓임", [i["name"] for i in ref_items(extra["id"])] == ["X9"])
+    out = tempfile.mkdtemp(prefix="joho_check_")
     must("joho_section_delete", {"section": extra["id"]})
+    again = must("joho_section_create", {"kind": "two_point", "name": "지울 평면", "corner_a": [0, 0, 1000], "corner_b": [6000, 4000, 1000]})
+    must("joho_refs_set", {"remove": ["X9"]})
+    must("joho_drawing_update", {"section": again["id"]})
+    with open([f["path"] for f in must("joho_export", {"sections": [again["id"]], "formats": ["dxf"], "folder": out})["files"]][0], encoding="utf-8", errors="replace") as dxf:
+        check("지운 단면의 축선·레벨은 남지 않음(같은 자리의 새 도면에 섞이지 않음)", "X9" not in dxf.read())
+    shutil.rmtree(out, ignore_errors=True)
+    must("joho_section_delete", {"section": again["id"]})
     names = [x["name"] for x in must("joho_section_list")["sections"]]
     check("지운 단면은 목록에 없음", "지울 평면" not in names, names)
 
