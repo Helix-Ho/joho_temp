@@ -24,7 +24,9 @@ internal static class SectionTools
             "List the JohoSections of a document. A JohoSection is a rectangle that is both the cut plane and the view direction, plus a depth: " +
             "laid level it gives a plan, upright a section, outside the building an elevation (the code makes no such distinction). Frame: origin = lower-left corner of the drawing, " +
             "x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself " +
-            "is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update).",
+            "is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update). " +
+            "For a section that has a drawing: sheet_origin = lower-left corner of its sheet in model space, model_to_sheet = row-major 4×4 matrix taking a model point " +
+            "to its place on the drawing (for drawing by hand; joho_annotate does this for you), annotation_sets = annotation sets on it with object counts.",
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true,
             args => new JsonObject { ["sections"] = SectionList(CoreTools.Doc(args)) });
 
@@ -141,7 +143,19 @@ internal static class SectionTools
         if (frame.Data.Number.Length > 0) item["number"] = frame.Data.Number;
         if (frame.Data.FileNumber.Length > 0) item["file_number"] = frame.Data.FileNumber;
         if (frame.Data.Date.Length > 0) item["date"] = frame.Data.Date;
-        if (frame.Data.Origin is { Length: 2 } o) item["sheet_origin"] = new JsonArray(Round(o[0]), Round(o[1]));
+        if (frame.Data.Origin is { Length: 2 } o)
+        {
+            item["sheet_origin"] = new JsonArray(Round(o[0]), Round(o[1]));
+            // 모델 좌표 → 도면이 놓인 자리(모델 공간 XY). 행 우선 4×4. 직접 덧그릴 때 쓴다.
+            var place = DrawingWriter.Place(doc, frame, allocate: false);
+            var m = Annotator.ModelToSheet(frame, place);
+            var matrix = new JsonArray();
+            for (var r = 0; r < 4; r++)
+                for (var c = 0; c < 4; c++) matrix.Add(Math.Round(m[r, c], 9));
+            item["model_to_sheet"] = matrix;
+            var sets = Annotator.Sets(doc, frame.Data.Id);
+            if (sets.Count > 0) item["annotation_sets"] = new JsonObject(sets.Select(s => new KeyValuePair<string, JsonNode?>(s.Key, s.Value)));
+        }
         return item;
     }
 

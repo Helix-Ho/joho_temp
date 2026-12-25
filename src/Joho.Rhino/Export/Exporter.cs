@@ -247,6 +247,31 @@ public static class Exporter
             return patterns[sourceIndex] = found?.Index ?? temp.HatchPatterns.Add(source);
         }
 
+        // 치수와 지시선은 치수 스타일에 묶여 있다. 그 스타일(개체별 재정의 포함)을 CAD 파일용 문서에 옮긴다.
+        // 주석 축척은 풀어서 실제 크기로 적는다(글자와 같은 규칙).
+        var styles = new Dictionary<string, Guid>();
+        Guid Style(AnnotationBase annotation, bool generated)
+        {
+            var parent = doc.DimStyles.FindId(annotation.DimensionStyleId) ?? doc.DimStyles.Current;
+            var effective = annotation.GetDimensionStyle(parent);
+            var factor = generated || doc.ModelSpaceAnnotationScalingEnabled ? effective.DimensionScale : 1.0;
+            var key = annotation.HasPropertyOverrides ? "" : $"{parent.Id}|{factor:r}";
+            if (key.Length > 0 && styles.TryGetValue(key, out var known)) return known;
+            var baked = new DimensionStyle();
+            baked.CopyFrom(effective);
+            if (Math.Abs(factor - 1) > 1e-9) baked.ScaleLengthValues(factor);
+            baked.DimensionScale = 1.0;
+            // 스타일 그대로면 그 이름, 개체가 고쳐 쓴 것(끝 모양이 다른 지시선 등)은 '이름-1, -2 …'.
+            var name = key.Length > 0 ? parent.Name : parent.Name + "-1";
+            for (var n = 2; temp.DimStyles.FindName(name) is not null; n++) name = $"{parent.Name}-{n}";
+            baked.Name = name;
+            var index = temp.DimStyles.Add(baked, false);
+            if (index < 0) return temp.DimStyles.Current.Id;
+            var id = temp.DimStyles[index].Id;
+            if (key.Length > 0) styles[key] = id;
+            return id;
+        }
+
         // 모델 공간에서 보이는 글자 높이 = 글자 높이 × 모델 공간 축척(주석 축척이 켜져 있을 때).
         GeometryBase Convert(GeometryBase geometry, bool generated)
         {
@@ -260,6 +285,12 @@ public static class Exporter
                     copy.Justification = text.Justification;
                     copy.DimensionScale = 1.0;
                     return copy;
+                case AnnotationBase annotation:
+                    var styleId = Style(annotation, generated);
+                    var marked = (AnnotationBase)annotation.Duplicate();
+                    if (marked.HasPropertyOverrides) marked.ClearPropertyOverrides();
+                    marked.DimensionStyleId = styleId;
+                    return marked;
                 case Hatch hatch:
                     var duplicate = (Hatch)hatch.Duplicate();
                     duplicate.PatternIndex = Pattern(hatch.PatternIndex);
@@ -347,7 +378,9 @@ public static class Exporter
                 LayerIndex = Layer(LayerName(obj.Attributes.LayerIndex)),
                 LinetypePatternScale = obj.Attributes.LinetypePatternScale,
             };
-            var geometry = Convert(obj.Geometry, !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated)));
+            // JOHO가 만든 것(도면, 주기 요소)은 문서의 주석 설정과 상관없이 종이 크기 × 축척으로 놓여 있다.
+            var ours = !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated)) || !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Annotation));
+            var geometry = Convert(obj.Geometry, ours);
             geometry.Transform(move);
             if (temp.Objects.Add(geometry, attributes) == Guid.Empty) warnings.Add($"옮기지 못한 개체가 있습니다({obj.ObjectType}).");
             else written++;

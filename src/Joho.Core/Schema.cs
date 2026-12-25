@@ -23,6 +23,9 @@ public static class JohoKeys
     /// <summary>생성된 2D 개체가 속한 단면 id. 갱신 때 이 표식이 있는 것만 바꾼다.</summary>
     public const string Generated = "joho.gen";
 
+    /// <summary>주기 요소(JOHO가 놓은 덧그린 것)에 붙는 표식: "단면 id:묶음 이름". 묶음은 통째로 바뀐다.</summary>
+    public const string Annotation = "joho.anno";
+
     /// <summary>생성된 개체 중 도곽(틀과 고정 글자)에 붙는 표식. CAD로 내보낼 때 블록 하나로 바꾼다.</summary>
     public const string Part = "joho.part";
     public const string PartTitle = "title";

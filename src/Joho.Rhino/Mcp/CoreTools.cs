@@ -17,8 +17,21 @@ internal static class CoreTools
     internal static RhinoDoc Doc(JsonObject args)
     {
         var id = args.Int("document_id");
-        var doc = id is null ? RhinoDoc.ActiveDoc : RhinoDoc.FromRuntimeSerialNumber((uint)id.Value);
-        return doc ?? throw new InvalidOperationException("Rhino 문서를 찾을 수 없습니다. joho_context로 문서 목록을 다시 읽으세요.");
+        var doc = id is null ? DefaultDoc() : RhinoDoc.FromRuntimeSerialNumber((uint)id.Value);
+        return doc ?? throw new InvalidOperationException(id is null
+            ? "쓸 문서가 정해지지 않았습니다(활성 문서가 없고 열린 문서가 여럿). joho_context의 document_id를 주세요."
+            : "Rhino 문서를 찾을 수 없습니다. joho_context로 문서 목록을 다시 읽으세요.");
+    }
+
+    /// <summary>
+    /// document_id를 주지 않았을 때 쓰는 문서: 활성 문서. Mac에서는 문서 창을 닫은 뒤 활성 문서가 없는 상태가 된다.
+    /// 그때 열린 문서가 하나뿐이면 그 문서다.
+    /// </summary>
+    internal static RhinoDoc? DefaultDoc()
+    {
+        if (RhinoDoc.ActiveDoc is { } active) return active;
+        var open = RhinoDoc.OpenDocuments();
+        return open.Length == 1 ? open[0] : null;
     }
 
     internal static JsonNode ToNode<T>(T value) => JsonSerializer.SerializeToNode(value, Standard.Json)!;
@@ -26,9 +39,10 @@ internal static class CoreTools
     public static void Register()
     {
         McpHost.Add("joho_context",
-            "Start here. Lists open Rhino documents (document_id is runtime-only) with units, model_bounds (world-axis box of the model, for placing sections), " +
+            "Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), " +
             "layer-link summary, JohoSections and settings, " +
-            "plus the drawing classes available for linking.",
+            "plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; " +
+            "rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools).",
             new(), [], readOnly: true, _ => Context());
 
         McpHost.Add("joho_layers_read",
@@ -68,7 +82,7 @@ internal static class CoreTools
             new()
             {
                 ["document_id"] = DocProp(),
-                ["part"] = McpTool.Enum("Which part to return. Default classes.", "classes", "layers", "rules", "presets", "paper"),
+                ["part"] = McpTool.Enum("Which part to return. Default classes. annotation = shapes of annotation elements (text styles, dimension, grid bubble, level mark …; paper mm).", "classes", "layers", "rules", "annotation", "presets", "paper"),
                 ["preset"] = Prop("string", "With part=presets: a preset id to get its full pen table (default pen + the colours that differ). Omit for the list."),
             }, [], readOnly: true, StandardRead);
 
@@ -82,6 +96,7 @@ internal static class CoreTools
                 ["remove_classes"] = ArrayOf(Prop("string", "Class id."), "Classes to delete."),
                 ["layers"] = ArrayOf(Prop("object", "J layer: {name, aci, linetype, use, plot}."), "J layers to add or change, matched by name."),
                 ["rules"] = Prop("object", "Partial rules object to merge: sceneOutline, objectOutline, innerEdge, opposite, unclassified, highlightAci, frame."),
+                ["annotation"] = Prop("object", "Partial annotation object to merge (same shape as joho_standard_read part=annotation), e.g. {\"dimension\": {\"textHeight\": 1.8}} or {\"text\": {\"room\": {\"height\": 2.5, \"layer\": \"J-ANNO-TEXT1\"}}}. Lengths are paper mm."),
                 ["reset"] = Prop("boolean", "true discards this file's copy and returns to the built-in standard (other arguments are ignored)."),
             }, [], readOnly: false, StandardUpdate, destructive: true);
     }
@@ -99,7 +114,8 @@ internal static class CoreTools
             {
                 ["document_id"] = doc.RuntimeSerialNumber,
                 ["name"] = string.IsNullOrEmpty(doc.Name) ? "(저장 안 됨)" : doc.Name,
-                ["active"] = ReferenceEquals(doc, RhinoDoc.ActiveDoc) || doc.RuntimeSerialNumber == RhinoDoc.ActiveDoc?.RuntimeSerialNumber,
+                ["path"] = string.IsNullOrEmpty(doc.Path) ? null : doc.Path,
+                ["active"] = doc.RuntimeSerialNumber == DefaultDoc()?.RuntimeSerialNumber,
                 ["units"] = doc.ModelUnitSystem.ToString(),
                 ["model_bounds"] = bounds.IsValid ? new JsonObject { ["min"] = Xyz(bounds.Min), ["max"] = Xyz(bounds.Max) } : null,
                 ["layers"] = ToNode(summary),
@@ -108,10 +124,11 @@ internal static class CoreTools
                 ["custom_standard"] = JohoDoc.HasCustomStandard(doc),
             });
         }
-        var std = RhinoDoc.ActiveDoc is { } active ? JohoDoc.GetStandard(active) : Standard.LoadBuiltIn();
+        var std = DefaultDoc() is { } active ? JohoDoc.GetStandard(active) : Standard.LoadBuiltIn();
         return new JsonObject
         {
             ["joho_version"] = JohoInfo.Version,
+            ["rhino_pid"] = Environment.ProcessId,
             ["documents"] = docs,
             ["classes"] = new JsonArray(std.Classes.Select(c => (JsonNode?)new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["note"] = c.Note }).ToArray()),
         };
@@ -196,6 +213,7 @@ internal static class CoreTools
                 break;
             case "layers": result["layers"] = ToNode(std.Layers); result["linetypes"] = ToNode(std.Linetypes); break;
             case "rules": result["rules"] = ToNode(std.Rules); break;
+            case "annotation": result["annotation"] = ToNode(std.Annotation); break;
             case "presets":
                 result["in_use"] = PresetService.Current(doc).Id;
                 if (args.Str("preset") is { } one)
@@ -285,6 +303,18 @@ internal static class CoreTools
             var merged = (JsonObject)ToNode(std.Rules);
             foreach (var (key, value) in rules) merged[key] = value?.DeepClone();
             std.Rules = merged.Deserialize<RuleSet>(Standard.Json) ?? throw new ArgumentException("Invalid rules.");
+        }
+        if (args["annotation"] is JsonObject annotation)
+        {
+            // 한 단계 아래까지 합친다: {"dimension": {"textHeight": 1.8}}는 치수의 다른 값을 그대로 둔다.
+            var merged = (JsonObject)ToNode(std.Annotation);
+            foreach (var (key, value) in annotation)
+            {
+                if (value is JsonObject part && merged[key] is JsonObject current)
+                    foreach (var (name, item) in part) current[name] = item?.DeepClone();
+                else merged[key] = value?.DeepClone();
+            }
+            std.Annotation = merged.Deserialize<AnnotationDef>(Standard.Json) ?? throw new ArgumentException("Invalid annotation.");
         }
         JohoDoc.SetStandard(doc, std);
         return new JsonObject { ["custom"] = true, ["classes"] = std.Classes.Count, ["layers"] = std.Layers.Count };

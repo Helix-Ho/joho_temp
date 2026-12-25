@@ -17,6 +17,8 @@ public sealed class Standard
     public RuleSet Rules { get; set; } = new();
     public List<PenPreset> Presets { get; set; } = new();
     public Dictionary<string, PaperDef> Paper { get; set; } = new();
+    /// <summary>주기의 모양(글자 높이, 기호 크기, 레이어).</summary>
+    public AnnotationDef Annotation { get; set; } = new();
 
     public LayerDef? FindLayer(string? name) =>
         name is null ? null : Layers.FirstOrDefault(l => string.Equals(l.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -104,6 +106,7 @@ public sealed class Standard
         NeedLayer(Rules.Opposite, "규칙 opposite");
         NeedLayer(Rules.Unclassified, "규칙 unclassified");
         NeedLayer(Rules.Frame, "규칙 frame");
+        foreach (var (where, layer) in Annotation.Layers()) NeedLayer(layer, where);
         if (!Aci.IsValid(Rules.HighlightAci)) problems.Add($"규칙 highlightAci {Rules.HighlightAci}");
         if (Presets.Count == 0) problems.Add("선두께 프리셋이 없음");
         foreach (var g in Presets.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))

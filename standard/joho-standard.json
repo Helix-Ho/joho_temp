@@ -196,5 +196,23 @@
    },
    "fieldLayer": "J-BORD-TEXT"
   }
+ },
+ "annotation": {
+  "text": {
+   "label": {"height": 1.6, "layer": "J-ANNO-TEXT1", "use": "일반 문자(부위 이름, 설명)"},
+   "room": {"height": 2.2, "layer": "J-ANNO-TEXT1", "use": "실명"},
+   "note": {"height": 1.6, "layer": "J-ANNO-NOTE", "use": "주기"},
+   "title": {"height": 2.6, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
+  },
+  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.6, "dot": 0.8, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
+                "firstOffset": 8, "tierSpacing": 8, "thousands": true},
+  "grid": {"bubbleLayer": "J-ST-AXIS-BUB", "lineLayer": "J-ST-AXIS-CEN", "bubble": 6, "textHeight": 1.4, "offset": 32, "overshoot": 4},
+  "level": {"layer": "J-ANNO-LEVEL", "textHeight": 1.6, "symbolWidth": 2.9, "symbolHeight": 1.4, "length": 20, "offset": 16,
+            "datum": "GL", "datumZ": 0, "unit": "m"},
+  "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.6, "arrow": 1.8, "dot": 0.8, "landing": 2.0},
+  "sectionMark": {"layer": "J-ANNO-MARK", "bubble": 6, "textHeight": 2.2, "tail": 6, "offset": 28},
+  "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.6, "head": 2.0, "headWidth": 1.2, "dot": 0.8},
+  "break": {"layer": "J-STAIR-ETC", "size": 2.4, "overshoot": 1.5},
+  "north": {"layer": "J-ANNO-ETC", "size": 10, "textHeight": 2.2}
  }
 }

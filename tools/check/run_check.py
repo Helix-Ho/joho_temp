@@ -274,6 +274,62 @@ def main():
     kinds = [c.get("type") for c in reply.get("result", {}).get("content", [])]
     check("도면 그림(MCP 이미지)", "image" in kinds, kinds)
 
+    print("안내문")
+    topics = [t["topic"] for t in must("joho_guide")["topics"]]
+    check("주제 목록", topics[:2] == ["workflow", "layers"] and "annotation" in topics, topics)
+    text = must("joho_guide", {"topic": "annotation"})
+    check("주제 읽기", isinstance(text, str) and text.startswith("# 주기"), str(text)[:40])
+    _, failed = call("joho_guide", {"topic": "없는 주제"})
+    check("없는 주제는 거절", failed)
+
+    print("주기")
+    plan = "1층 평면도"
+    before = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan)
+    check("도면 좌표 변환 행렬", len(before.get("model_to_sheet", [])) == 16, before.get("model_to_sheet"))
+    placed = must("joho_annotate", {"section": plan, "set": "검사", "items": [
+        {"type": "grid", "name": "X1", "at": [0, 0, 0], "line": "vertical", "bubble": "top"},
+        {"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0], [12000, 0, 0]], "side": "bottom", "tier": 1, "overall": True},
+        {"type": "text", "at": [3000, 3000, 0], "text": "거실", "style": "room"},
+        {"type": "leader", "points": [[1000, 1000, 0], [2500, 2500, 0]], "text": "THK200", "end": "dot"},
+        {"type": "arrow", "points": [[4000, 4000, 0], [4000, 6000, 0]], "text": "UP"},
+        {"type": "break", "from": [3500, 5000, 0], "to": [4500, 5000, 0]},
+        {"type": "north"},
+        {"type": "polyline", "points": [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0]], "layer": "J-HIDDEN-ABOV"},
+    ]})
+    check("요소마다 놓임", placed["placed"] == {"grid": 1, "dimension": 1, "text": 1, "leader": 1, "arrow": 1, "break": 1, "north": 1, "polyline": 1}, placed["placed"])
+    count = placed["objects"]
+    check("묶음의 개체 수", placed["sets"] == {"검사": count} and count > 12, placed["sets"])
+    must("joho_drawing_update", {"section": plan})
+    after = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan)
+    check("도면을 다시 만들어도 남는다", after.get("annotation_sets") == {"검사": count}, after.get("annotation_sets"))
+    again = must("joho_annotate", {"section": plan, "set": "검사", "items": [{"type": "text", "at": [3000, 3000, 0], "text": "거실"}]})
+    check("같은 묶음은 통째로 바뀐다", again["removed_objects"] == count and again["sets"] == {"검사": 1}, again)
+    _, failed = call("joho_annotate", {"section": plan, "set": "검사", "items": [{"type": "text", "at": [0, 0, 0], "text": "a"}, {"type": "dimension", "points": [[0, 0, 0]], "side": "top"}]})
+    kept = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan).get("annotation_sets")
+    check("하나라도 틀리면 아무것도 바뀌지 않는다", failed and kept == {"검사": 1}, kept)
+    _, failed = call("joho_annotate", {"section": plan, "items": [{"type": "polyline", "points": [[0, 0, 0], [1, 1, 0]], "layer": "없는 레이어"}]})
+    check("표준에 없는 레이어는 거절", failed)
+    elevation = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "items": [
+        {"type": "level", "at": [0, 0, 0], "name": "GL"}, {"type": "level", "at": [0, 0, 150], "name": "1층 F.L"}, {"type": "level", "at": [0, 0, 3300], "name": "2층 F.L"}]})
+    check("레벨 표시", elevation["placed"] == {"level": 3}, elevation)
+    _, failed = call("joho_annotate", {"section": "남측 입면도", "items": [{"type": "north"}]})
+    check("입면에는 방위를 놓지 않는다", failed)
+    mark = must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [{"type": "section_mark", "name": "A", "section": "A-A 단면도"}]})
+    check("단면 표시는 다른 단면에서", mark["placed"] == {"section_mark": 1}, mark)
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        must("joho_annotate", {"section": plan, "set": "치수", "items": [{"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "side": "bottom"}]})
+        files = must("joho_export", {"folder": folder, "formats": ["dxf"], "sections": [plan]})["files"]
+        dxf = open(files[0]["path"], encoding="utf-8", errors="replace").read()
+        check("DXF에 치수와 JOHO 치수 스타일", "DIMENSION" in dxf and "JOHO 1_100" in dxf and "6,000" in dxf and files[0]["check"]["ok"], files[0]["check"])
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    gone = must("joho_annotate", {"section": plan, "set": "검사", "items": []})
+    check("빈 목록은 묶음을 지운다", "검사" not in gone["sets"], gone["sets"])
+    renamed = must("joho_sheet_update", {"section": plan, "title": "1층 평면도 (검사)"})
+    check("도면명을 바꾼 뒤에도 결과를 돌려준다", renamed["sheet"]["name"] == "1층 평면도 (검사)", renamed.get("sheet"))
+    must("joho_sheet_update", {"section": "1층 평면도 (검사)", "title": plan})
+
     print("단면 삭제")
     extra = must("joho_section_create", {"kind": "two_point", "name": "지울 평면", "corner_a": [0, 0, 1000], "corner_b": [6000, 4000, 1000]})
     must("joho_drawing_update", {"section": extra["id"]})

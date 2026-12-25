@@ -96,6 +96,20 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | CTB의 색 | `color=-1`이 개체 색. `0xC3RRGGBB`가 지정 색인데, `0xC3FFFFFF`는 "지정 색" 표시(`color_policy`의 4)가 없으면 개체 색으로 읽는다. 선두께는 `custom_lineweight_table`의 칸 번호 + 1 (0 = 개체 선두께). 표는 27칸 |
 | CTB 쓰기 검증 | 쓴 파일을 `standard/extract/ctb_to_presets.py`의 읽기와 ezdxf(`acadctb`)로 다시 읽어 회사 원본과 255색 모두 같음을 확인. **AutoCAD에서 여는 것은 이 컴퓨터에서 확인하지 못했다** |
 
+## 3차(주기, 안내문, E2E)에서 확인한 동작
+
+| 항목 | 결과 |
+|---|---|
+| Mac의 Rhino는 프로세스 하나 | 파일을 열면 같은 프로세스 안에 문서가 하나 더 생긴다. Rhino MCP의 슬롯도 문서마다 하나씩 생기고 이름이 바뀔 수 있다 |
+| 활성 문서 | 문서 창을 닫으면 `RhinoDoc.ActiveDoc`이 null인 채로 남는다(`ActiveDoc = doc`으로도 바뀌지 않는다). JOHO는 그때 열린 문서가 하나뿐이면 그 문서를 쓴다(`CoreTools.DefaultDoc`) |
+| 자동 저장 | 파일에서 연 문서는 저장 명령 없이도 제자리에 저장된다(연 지 1분 안에 덮어쓴 것을 확인). 받은 모델은 사본을 열어야 한다 |
+| 창 없이 끝내기 | 문서마다 Rhino MCP의 `close_doc`(저장 안 함) → AppleScript `quit`. 저장 안 한 문서가 있으면 저장 시트가 뜨고, 그냥 죽이면 다음 실행 때 복구 창이 뜬다. `tools/e2e/README.md` |
+| 치수 스타일 | `JOHO 1:<축척>`. 글자와 같은 규칙으로 레이아웃 주석 축척이 켜져 있으면 크기는 종이 mm + `DimensionScale = 축척`. 1,000 단위 쉼표는 스타일에 없어 치수 글자를 직접 적는다(`PlainText`) |
+| DWG의 치수 | 치수·지시선은 치수 스타일에 묶여 있어, CAD용 임시 문서에 스타일(개체가 고쳐 쓴 값 포함)을 실제 크기로 구워 넣어야 한다. 화살촉 블록 `_Dot`은 0번 레이어·ByBlock으로 나간다(CAD 관례) |
+| DXF의 선종류 축척 | 개체마다 도면 축척(100 등)이 들어가고 `$LTSCALE`은 1이다 |
+| 명령 기록 창 | 스크립트가 수백 줄을 출력하면 Rhino가 10분 넘게 멈춘 일이 있다(NSTextView 배치). 긴 결과는 파일로 받는다 |
+| 안내문 | `guide/*.md`가 플러그인에 포함된다(`Joho.Guide.<파일>.md`). 파일 이름 앞의 숫자는 순서, 첫 줄은 제목, 둘째 문단은 한 줄 요약 |
+
 ## 검사
 
 ```

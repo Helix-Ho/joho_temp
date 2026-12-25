@@ -26,6 +26,7 @@ public sealed class JohoPlugin : PlugIn
         Mcp.CoreTools.Register();
         Mcp.OutputTools.Register();
         Mcp.SectionTools.Register();
+        Mcp.AnnotateTools.Register();
         Drawing.AutoUpdater.Start();
         Drawing.PreviewConduit.Instance.Start();
         // 플러그인이 문서보다 늦게 올라온 경우: 이미 열려 있는 문서의 단면 레이어 색을 맞춘다.

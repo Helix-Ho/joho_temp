@@ -59,7 +59,9 @@ def entities(doc):
     for e in doc.modelspace():
         yield e
     for block in doc.blocks:
-        if block.name.startswith("*"):
+        # '*…'은 종이·치수의 익명 블록, '_…'은 치수 화살촉 블록(_Dot 등)이다.
+        # 화살촉 블록은 CAD의 관례대로 0번 레이어·ByBlock이어서 치수의 레이어와 색을 따른다.
+        if block.name.startswith("*") or block.name.startswith("_"):
             continue
         for e in block:
             yield e

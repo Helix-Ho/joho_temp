@@ -30,10 +30,15 @@ public static class McpHost
     private static McpHttpServer? server;
 
     public const string Instructions =
-        "JOHO turns a Rhino 3D model into company-standard 2D drawings. Everything is layer-centric: Rhino layers are linked to " +
-        "drawing classes (structure, masonry, glass, ...); objects carry no JOHO data, so never tag objects. Workflow: joho_context → " +
-        "joho_layers_read / joho_layers_update (link layers to classes) → joho_section_create (a cut rectangle with depth, given by a point, two points or three points; " +
-        "level = plan, upright = section, outside the building = elevation) → joho_drawing_update → joho_export. Lengths are in millimetres. " +
+        "JOHO turns a Rhino 3D model into the office's standard 2D drawings (A3 sheets, J layers, pen widths, title block). " +
+        "When the task is to make, change or export drawings from a Rhino model, do it with JOHO rather than drawing 2D by hand. " +
+        "Call joho_guide first: it explains the method (topic=workflow) and is short. " +
+        "A drawing has three tiers. (1) Automatic: lines and fills cut from the model, plus the sheet frame — joho_section_create → joho_drawing_update; never edit these, change the model, " +
+        "the layer links or the section instead. (2) Annotation: dimensions, grids, level marks, text, leaders, symbols — joho_annotate; you decide what goes where, JOHO decides how it looks. " +
+        "(3) Free: anything else, drawn by you on JOHO::도면::J-… layers (joho_guide topic=freehand). Tiers 2 and 3 survive regeneration and are exported. " +
+        "Everything is layer-centric: Rhino layers are linked to drawing classes (joho_layers_update); objects carry no JOHO data, so never tag objects. " +
+        "Which drawings to make, their scales and what to annotate is your judgement; shapes (layers, text heights, symbol sizes) come from the standard, do not invent them. " +
+        "Lengths are millimetres. With more than one document open, pass document_id (from joho_context) to every call. " +
         "Do not guess a class for a layer whose purpose is unclear; leave it unclassified and tell the user.";
 
     public static McpRegistry Registry { get; } = new();

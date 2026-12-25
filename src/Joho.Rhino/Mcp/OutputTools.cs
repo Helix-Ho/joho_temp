@@ -203,6 +203,8 @@ internal static class OutputTools
         var sectionFields = new[] { "title", "number", "file_number", "date" }.Where(args.ContainsKey).ToList();
         if (sectionFields.Count > 0 && args.Str("section") is null)
             throw new ArgumentException($"'{sectionFields[0]}' belongs to one sheet. Give 'section'.");
+        // 도면명을 바꾸면 이름으로는 다시 찾을 수 없다. 처음에 찾아 id로 기억한다.
+        var sheetId = args.Str("section") is { } sheetKey ? SectionStore.Find(doc, sheetKey).Data.Id : null;
         var undo = doc.BeginUndoRecord("JOHO 표제란");
         try
         {
@@ -218,9 +220,9 @@ internal static class OutputTools
                 if (contact.Count == 0) JohoDoc.ResetContact(doc);
                 else JohoDoc.SetContact(doc, contact);
             }
-            if (args.Str("section") is { } key && sectionFields.Count > 0)
+            if (sheetId is not null && sectionFields.Count > 0)
             {
-                var frame = SectionStore.Find(doc, key);
+                var frame = SectionStore.Find(doc, sheetId);
                 if (args.Str("title") is { } title && string.IsNullOrWhiteSpace(title)) throw new ArgumentException("'title' must not be empty.");
                 SectionStore.SetData(doc, frame, d =>
                 {
@@ -238,7 +240,7 @@ internal static class OutputTools
             ["project"] = new JsonObject { ["project1"] = saved.Project1, ["project2"] = saved.Project2, ["project3"] = saved.Project3 },
             ["contact"] = new JsonArray(JohoDoc.GetContact(doc).Select(l => (JsonNode?)JsonValue.Create(l)).ToArray()),
         };
-        if (args.Str("section") is { } shown) result["sheet"] = SectionTools.Describe(doc, SectionStore.Find(doc, shown));
+        if (sheetId is not null) result["sheet"] = SectionTools.Describe(doc, SectionStore.Find(doc, sheetId));
         return result;
     }
 
