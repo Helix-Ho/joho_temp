@@ -5,6 +5,8 @@ initial_src/
 bin/
 obj/
 out/
+# E2E 루프의 결과물(세션이 만든 모델·도면). 기록은 docs/E2E.md에 둔다.
+/e2e/
 .venv/
 __pycache__/
 *.user
