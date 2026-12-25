@@ -31,7 +31,7 @@ def main():
         else: shutil.move(src, to)
         moved.append(name)
     # 세션이 .claude 안에 만든 것(설정 파일 말고)도 치운다.
-    for name in os.listdir(os.path.join(RUN, ".claude")):
+    for name in (os.listdir(os.path.join(RUN, ".claude")) if os.path.isdir(os.path.join(RUN, ".claude")) else []):
         if name != "settings.json" and not a.keep:
             p = os.path.join(RUN, ".claude", name); shutil.move(p, os.path.join(dst, "_claude_" + name)); moved.append(".claude/" + name)
     if not a.keep and os.path.isdir(MEMORY):
