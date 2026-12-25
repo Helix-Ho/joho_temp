@@ -282,6 +282,15 @@ public static class DrawingWriter
                         doc.Objects.AddHatch(fill, attributes);
                         break;
                     default:
+                        // 용지 테두리(도곽 블록의 바깥 사각형)는 종이의 끝에 놓여 있어, 인쇄하면 가장자리에 가는 선으로 걸려 찍힌다.
+                        // 화면과 CAD 파일에는 두고 인쇄만 하지 않는다.
+                        var bounds = member.Geometry.GetBoundingBox(true);
+                        if (Math.Abs(bounds.Min.X) < 0.01 && Math.Abs(bounds.Min.Y) < 0.01
+                            && Math.Abs(bounds.Max.X - paper.Width) < 0.01 && Math.Abs(bounds.Max.Y - paper.Height) < 0.01)
+                        {
+                            attributes.PlotWeightSource = ObjectPlotWeightSource.PlotWeightFromObject;
+                            attributes.PlotWeight = -1;
+                        }
                         var geometry = member.Geometry.Duplicate();
                         geometry.Transform(toSheetScale);
                         doc.Objects.Add(geometry, attributes);

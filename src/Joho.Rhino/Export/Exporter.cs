@@ -56,7 +56,8 @@ public static class Exporter
     }
 
     /// <summary>여러 도면 × 여러 형식. 같은 이름의 파일이 있으면 덮어쓴다.</summary>
-    public static List<ExportResult> Export(RhinoDoc doc, IReadOnlyList<SectionFrame> frames, IReadOnlyList<ExportFormat> formats, string folder, int dpi = DefaultDpi)
+    /// <param name="combinedPdf">주면 고른 도면을 모두 담은 PDF 하나를 이 이름으로 더 쓴다(쪽 순서는 도면 번호 순).</param>
+    public static List<ExportResult> Export(RhinoDoc doc, IReadOnlyList<SectionFrame> frames, IReadOnlyList<ExportFormat> formats, string folder, int dpi = DefaultDpi, string? combinedPdf = null)
     {
         if (frames.Count == 0) throw new ArgumentException("내보낼 도면이 없습니다.");
         if (formats.Count == 0) throw new ArgumentException("형식을 하나 이상 고르세요.");
@@ -67,6 +68,15 @@ public static class Exporter
         var names = frames.Select(FileName).ToList();
         var clash = names.GroupBy(n => n, StringComparer.OrdinalIgnoreCase).FirstOrDefault(g => g.Count() > 1);
         if (clash is not null) throw new InvalidOperationException($"도면 이름이 같아 파일 이름이 겹칩니다: {clash.Key}. 도면명이나 도면 번호를 다르게 하세요.");
+        combinedPdf = string.IsNullOrWhiteSpace(combinedPdf) ? null : combinedPdf.Trim();
+        if (combinedPdf is not null)
+        {
+            if (combinedPdf.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase)) combinedPdf = combinedPdf[..^4];
+            if (combinedPdf.Length == 0 || combinedPdf.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0 || combinedPdf.Contains('/') || combinedPdf.Contains('\\'))
+                throw new ArgumentException("합본 PDF의 이름은 폴더 없이 파일 이름만 줍니다.");
+            if (names.Contains(combinedPdf, StringComparer.OrdinalIgnoreCase))
+                throw new ArgumentException($"합본 PDF의 이름이 도면 파일 이름과 같습니다: {combinedPdf}");
+        }
 
         var results = new List<ExportResult>();
         for (var i = 0; i < frames.Count; i++)
@@ -84,6 +94,23 @@ public static class Exporter
                 }
                 results.Add(new ExportResult(frame.Data.Name, Extension(format), path, new FileInfo(path).Length, notes, check));
             }
+        }
+        if (combinedPdf is not null)
+        {
+            // 도면 번호 순. 번호가 없는 도면은 뒤에, 주어진 순서대로.
+            var ordered = frames.Select((f, i) => (Frame: f, Index: i))
+                .OrderBy(x => string.IsNullOrEmpty(x.Frame.Data.Number) ? 1 : 0)
+                .ThenBy(x => x.Frame.Data.Number, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Index)
+                .Select(x => SectionStore.Find(doc, x.Frame.Data.Id))
+                .ToList();
+            var path = System.IO.Path.Combine(folder, combinedPdf + ".pdf");
+            if (File.Exists(path)) File.Delete(path);
+            var pdf = FilePdf.Create();
+            foreach (var frame in ordered) pdf.AddPage(PageSettings(doc, frame, dpi, raster: false));
+            pdf.Write(path);
+            if (!File.Exists(path)) throw new InvalidOperationException("파일을 쓰지 못했습니다: " + path);
+            results.Add(new ExportResult($"합본 {ordered.Count}장", "pdf", path, new FileInfo(path).Length, new List<string>(), null));
         }
         return results;
     }

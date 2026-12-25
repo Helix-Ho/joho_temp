@@ -96,6 +96,7 @@ internal static class OutputTools
 
         McpHost.Add("joho_export",
             "Export drawings to files, one file per drawing and format, named '<DWG NO.> <title>.<ext>'; existing files with the same name are overwritten. " +
+            "combined_pdf adds one PDF with all the sheets (a drawing set). " +
             "pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled " +
             "by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared " +
             "(check.ok). Drawings that are missing or out of date are regenerated first.",
@@ -106,6 +107,7 @@ internal static class OutputTools
                 ["formats"] = ArrayOf(McpTool.Enum("File format.", Formats), "One or more formats."),
                 ["sections"] = ArrayOf(Prop("string", "Section id or name."), "Which drawings. Default: every section that has a drawing."),
                 ["dpi"] = Prop("integer", "Resolution for png/jpg, 50–1200. Default 300."),
+                ["combined_pdf"] = Prop("string", "File name (no folder; '.pdf' optional) of one extra PDF that holds all the exported sheets as pages, ordered by DWG NO. Omit for none."),
             }, ["folder", "formats"], readOnly: false, Export, destructive: true);
 
         McpHost.Add("joho_drawing_image",
@@ -255,7 +257,7 @@ internal static class OutputTools
             ? SectionStore.All(doc).Where(DrawingService.HasDrawing).ToList()
             : keys.Select(k => SectionStore.Find(doc, k)).ToList();
         if (frames.Count == 0) throw new InvalidOperationException("도면이 있는 단면이 없습니다. joho_drawing_update로 먼저 도면을 만드세요.");
-        var results = Exporter.Export(doc, frames, formats, args.NeedStr("folder"), args.Int("dpi") ?? Exporter.DefaultDpi);
+        var results = Exporter.Export(doc, frames, formats, args.NeedStr("folder"), args.Int("dpi") ?? Exporter.DefaultDpi, args.Str("combined_pdf"));
         var files = new JsonArray();
         foreach (var r in results)
         {

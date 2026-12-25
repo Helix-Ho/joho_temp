@@ -47,6 +47,41 @@ public static class Annotator
         return sets;
     }
 
+    /// <summary>
+    /// 묶음을 놓을 때 보낸 항목을 개체에서 다시 읽는다(보낸 순서). 항목의 개체가 모두 지워졌으면 그 항목은 없다.
+    /// 개체를 손으로 옮긴 것은 반영되지 않는다: 돌려주는 것은 보낸 그대로다.
+    /// </summary>
+    public static (List<JsonObject> Items, JsonNode? Around, int Unknown) Items(RhinoDoc doc, string sectionId, string set)
+    {
+        var found = new SortedDictionary<int, string>();
+        string? around = null;
+        var unknown = 0;
+        foreach (var obj in Objects(doc, sectionId, set))
+        {
+            around ??= obj.Attributes.GetUserString(JohoKeys.AnnotationAround);
+            var source = obj.Attributes.GetUserString(JohoKeys.AnnotationItem);
+            var cut = source?.IndexOf(':') ?? -1;
+            if (cut > 0 && int.TryParse(source![..cut], out var index)) found[index] = source[(cut + 1)..];
+            else unknown++;
+        }
+        var items = new List<JsonObject>();
+        foreach (var json in found.Values)
+            if (JsonNode.Parse(json) is JsonObject item) items.Add(item);
+        return (items, string.IsNullOrEmpty(around) ? null : JsonNode.Parse(around), unknown);
+    }
+
+    private static int NextItemIndex(RhinoDoc doc, string sectionId, string set)
+    {
+        var next = 0;
+        foreach (var obj in Objects(doc, sectionId, set))
+        {
+            var source = obj.Attributes.GetUserString(JohoKeys.AnnotationItem);
+            var cut = source?.IndexOf(':') ?? -1;
+            if (cut > 0 && int.TryParse(source![..cut], out var index)) next = Math.Max(next, index + 1);
+        }
+        return next;
+    }
+
     /// <summary>모델 좌표 → 도면이 놓인 자리(모델 공간의 XY 평면). 보는 방향으로 투영한다.</summary>
     public static Transform ModelToSheet(SectionFrame frame, SheetPlace place) =>
         DrawingWriter.ToSheet(frame, place) * Transform.PlanarProjection(Plane.WorldXY) * frame.ToDrawing;
@@ -96,9 +131,13 @@ public static class Annotator
         try
         {
             context.CollectLevels(items);
+            // 더하는 경우(replace=false)에는 있던 항목 뒤에 순번을 잇는다.
+            var first = replace ? 0 : NextItemIndex(doc, frame.Data.Id, set);
+            context.Around = around?.ToJsonString();
             for (var i = 0; i < items.Count; i++)
             {
                 var type = items[i].Str("type") ?? "";
+                context.Item = $"{first + i}:{items[i].ToJsonString()}";
                 try { context.Add(type, items[i]); }
                 catch (Exception error) when (error is ArgumentException or InvalidOperationException or FormatException)
                 {
@@ -110,6 +149,7 @@ public static class Annotator
             }
             foreach (var id in old) doc.Objects.Delete(id, true);
             context.CheckInsideArea();
+            context.CheckDimensionText(frame.Data.Id);
         }
         finally
         {
@@ -203,6 +243,9 @@ public static class Annotator
         public BoundingBox Content { get; }
         public double S { get; }
         public List<Guid> Created { get; } = new();
+        /// <summary>지금 놓는 항목("<순번>:<JSON>")과 이 요청의 around. 만든 개체에 적어 둔다.</summary>
+        public string? Item { get; set; }
+        public string? Around { get; set; }
         public List<string> Warnings { get; } = new();
 
         public Context(RhinoDoc doc, SectionFrame frame, string tag, JsonNode? around)
@@ -300,6 +343,8 @@ public static class Annotator
             }
             var attributes = new ObjectAttributes { LayerIndex = index };
             attributes.SetUserString(JohoKeys.Annotation, tag);
+            if (Item is not null) attributes.SetUserString(JohoKeys.AnnotationItem, Item);
+            if (Around is not null) attributes.SetUserString(JohoKeys.AnnotationAround, Around);
             // 선종류 무늬는 종이 위 mm로 정의되어 있다. 1:1 모델 공간에서는 축척배로 키운다(만든 도면과 같다).
             if (std.FindLayer(layer) is { IsContinuous: false }) attributes.LinetypePatternScale = S;
             if (group >= 0) attributes.AddToGroup(group);
@@ -356,8 +401,9 @@ public static class Annotator
                 case "break": AddBreak(item); break;
                 case "north": AddNorth(item); break;
                 case "polyline": AddPolyline(item); break;
+                case "arc": AddArc(item); break;
                 default:
-                    throw new ArgumentException("type은 text, dimension, grid, level, leader, section_mark, arrow, break, north, polyline 중 하나여야 합니다.");
+                    throw new ArgumentException("type은 text, dimension, grid, level, leader, section_mark, arrow, break, north, polyline, arc 중 하나여야 합니다.");
             }
         }
 
@@ -371,7 +417,9 @@ public static class Annotator
                 "right" => TextJustification.MiddleRight,
                 var other => throw new ArgumentException($"align '{other}' (left, center, right)"),
             };
-            Text(item.NeedStr("text"), Point(item["at"], "at"), style.Height, justification, LayerOf(item, style.Layer), (item.Num("angle") ?? 0) * Math.PI / 180);
+            var text = item.NeedStr("text");
+            if (string.IsNullOrWhiteSpace(text)) throw new ArgumentException("text가 비어 있습니다.");
+            Text(text, Point(item["at"], "at"), style.Height, justification, LayerOf(item, style.Layer), (item.Num("angle") ?? 0) * Math.PI / 180);
         }
 
         private void AddDimension(JsonObject item)
@@ -419,22 +467,100 @@ public static class Annotator
                 if (Along(p) - Along(chain[^1]) > 0.5) chain.Add(p);
             if (chain.Count < 2) throw new ArgumentException("잰 방향으로 떨어진 점이 둘 이상 있어야 합니다.");
             var angle = Math.Atan2(direction.Y, direction.X);
-            void One(Point3d from, Point3d to, Point3d at)
+            // shift: 구간마다(전체 치수는 그 뒤에 하나 더) 숫자를 치수선을 따라 옮기는 거리, 종이 mm. +는 뒤 점 쪽.
+            var shifts = new List<double>();
+            if (item["shift"] is JsonArray array)
+                foreach (var value in array) shifts.Add(value is JsonValue v && v.TryGetValue<double>(out var mm) ? mm : throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm)."));
+            else if (item["shift"] is not null) throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm).");
+            var overall = item.Bool("overall") == true && chain.Count > 2;
+            var segments = chain.Count - 1 + (overall ? 1 : 0);
+            if (shifts.Count > segments) throw new ArgumentException($"shift가 {shifts.Count}개인데 치수는 {segments}개입니다(구간 {chain.Count - 1}개{(overall ? " + 전체 1개" : "")}).");
+            void One(Point3d from, Point3d to, Point3d at, int index)
             {
                 var dimension = LinearDimension.Create(AnnotationType.Rotated, DimStyle, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
                     ?? throw new InvalidOperationException("치수를 만들지 못했습니다.");
                 var length = Along(to) - Along(from);
                 // 1,000 단위 쉼표는 Rhino 치수 스타일에 없다. 글자를 직접 적는다(잰 값 그대로).
                 if (d.Thousands && length >= 999.5) dimension.PlainText = d.Format(length);
+                var shift = index < shifts.Count ? shifts[index] : 0;
+                if (Math.Abs(shift) > 1e-9)
+                {
+                    var position = dimension.TextPosition;
+                    dimension.UseDefaultTextPoint = false;
+                    // 치수의 평면은 잰 방향과 반대로 놓일 수 있다(세로 치수). +가 뒤 점 쪽이 되게 맞춘다.
+                    var sign = dimension.Plane.XAxis * direction >= 0 ? 1.0 : -1.0;
+                    dimension.TextPosition = new Point2d(position.X + sign * Mm(shift), position.Y);
+                }
                 Keep(doc.Objects.AddLinearDimension(dimension, Attributes(LayerOf(item, d.Layer))));
             }
-            for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint);
-            if (item.Bool("overall") == true && chain.Count > 2)
+            for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1);
+            if (overall)
             {
                 // 전체 치수는 한 단 바깥에 둔다. 바깥 = 잰 점들에서 치수선 쪽.
                 var outward = (linePoint - chain[0]) * normal >= 0 ? normal : -normal;
-                One(chain[0], chain[^1], linePoint + outward * Mm(d.TierSpacing));
+                One(chain[0], chain[^1], linePoint + outward * Mm(d.TierSpacing), chain.Count - 1);
             }
+        }
+
+        /// <summary>치수 숫자의 폭(모델 단위).</summary>
+        private double TextWidth(LinearDimension dimension)
+        {
+            if (!dimension.GetTextRectangle(out var corners) || corners is not { Length: >= 2 }) return 0;
+            return corners[0].DistanceTo(corners[1]) * DimStyle.DimensionScale;
+        }
+
+        /// <summary>
+        /// 읽기 어려운 치수 숫자를 알린다(고치지는 않는다. 자리는 부르는 쪽이 정한다):
+        /// 구간보다 넓어 옆으로 밀린 숫자, 축선이 지나가는 숫자.
+        /// </summary>
+        public void CheckDimensionText(string sectionId)
+        {
+            var d = a.Dimension;
+            var grids = new List<(Guid Id, Curve Curve)>();
+            var dims = new List<(Guid Id, LinearDimension Dim)>();
+            foreach (var obj in Objects(doc, sectionId))
+            {
+                if (obj.Geometry is LinearDimension dim) dims.Add((obj.Id, dim));
+                else if (obj.Geometry is Curve curve && doc.Layers[obj.Attributes.LayerIndex].Name == a.Grid.LineLayer) grids.Add((obj.Id, curve));
+            }
+            var created = Created.ToHashSet();
+            // 구간보다 넓은 숫자는 Rhino가 옆으로 밀어 그린다(그 자리는 알 수 없다). 숫자의 폭은 문서에 넣은 뒤에 잰다.
+            var narrow = new List<string>();
+            var moved = new HashSet<Guid>();
+            foreach (var (id, dim) in dims)
+            {
+                if (!dim.UseDefaultTextPoint || TextWidth(dim) <= dim.NumericValue) continue;
+                moved.Add(id);
+                if (created.Contains(id)) narrow.Add(dim.PlainText);
+            }
+            if (narrow.Count > 0)
+                Warnings.Add($"치수 숫자가 구간보다 넓어 옆으로 밀려 그려집니다: {string.Join(", ", narrow.Distinct().Take(6))}. " +
+                    "그 치수의 shift로 자리를 정하거나(구간마다 종이 mm), 좁은 구간을 옆 구간과 합치세요.");
+            if (grids.Count == 0) return;
+            var crossed = new List<string>();
+            var band = Mm(d.TextGap + d.TextHeight);
+            foreach (var (id, dim) in dims)
+            {
+                if (moved.Contains(id)) continue;
+                var half = TextWidth(dim) / 2;
+                if (half <= 0) continue;
+                var plane = dim.Plane;
+                var at = dim.TextPosition;
+                var box = new Polyline
+                {
+                    plane.PointAt(at.X - half, at.Y - band), plane.PointAt(at.X + half, at.Y - band),
+                    plane.PointAt(at.X + half, at.Y + band), plane.PointAt(at.X - half, at.Y + band), plane.PointAt(at.X - half, at.Y - band),
+                }.ToNurbsCurve();
+                foreach (var (gridId, curve) in grids)
+                {
+                    if (!created.Contains(id) && !created.Contains(gridId)) continue;
+                    if (Rhino.Geometry.Intersect.Intersection.CurveCurve(box, curve, 0.01, 0.01).Count == 0) continue;
+                    crossed.Add(dim.PlainText);
+                    break;
+                }
+            }
+            if (crossed.Count > 0)
+                Warnings.Add($"축선이 치수 숫자를 지나갑니다: {string.Join(", ", crossed.Distinct().Take(6))}. 그 치수의 shift로 숫자를 옆으로 옮기세요(구간마다 종이 mm, 전체 치수는 마지막 값).");
         }
 
         private void AddGrid(JsonObject item)
@@ -503,7 +629,8 @@ public static class Annotator
                 }, layer);
                 var tx = cx + Mm(l.SymbolWidth / 2 + 1.5);
                 // 이름이 기준 이름(GL)과 같으면 높이만 적는다("GL ± 0.00").
-                var name = item.Str("name") is { Length: > 0 } given && !given.Trim().Equals(l.Datum, StringComparison.OrdinalIgnoreCase) ? given.Trim() : null;
+                // 이름이 기준 이름과 같으면(G.L, gl 포함) 높이 글자에 이미 있으므로 적지 않는다.
+                var name = item.Str("name") is { Length: > 0 } given && !Plain(given).Equals(Plain(l.Datum), StringComparison.OrdinalIgnoreCase) ? given.Trim() : null;
                 var height = l.Format(value);
                 switch (layout)
                 {
@@ -691,6 +818,29 @@ public static class Annotator
                 Text("N", center + north * (radius + Mm(1.2 + n.TextHeight / 2)), n.TextHeight, TextJustification.MiddleCenter, layer);
             }
             finally { EndGroup(); }
+        }
+
+        private static string Plain(string text) => new(text.Where(char.IsLetterOrDigit).ToArray());
+
+        /// <summary>호: 중심, 시작점, 끝 방향. 시작점에서 끝 방향까지 짧은 쪽으로 돈다(문 열림 등).</summary>
+        private void AddArc(JsonObject item)
+        {
+            var layer = item.Str("layer") is { Length: > 0 } name ? name : throw new ArgumentException("arc에는 'layer'(J 레이어 이름)가 필요합니다.");
+            var center = Point(item["center"], "center");
+            var from = Point(item["from"], "from");
+            var to = Point(item["to"], "to");
+            var radius = center.DistanceTo(from);
+            var toward = to - center;
+            if (radius < 1e-6 || !toward.Unitize()) throw new ArgumentException("center, from, to가 서로 달라야 합니다.");
+            var start = from - center;
+            var angle = Vector3d.VectorAngle(start, toward, Plane.WorldXY);   // 반시계 0..2π
+            if (angle < 1e-9 || Math.Abs(angle - Math.PI) < 1e-6) throw new ArgumentException("from과 to의 방향이 같거나 정반대입니다. 반 바퀴 이상은 호 둘로 나눠 보내세요.");
+            var end = center + toward * radius;
+            // 가운데 점을 지나는 호: 짧은 쪽
+            var sweep = angle > Math.PI ? angle - 2 * Math.PI : angle;
+            var middle = start;
+            middle.Rotate(sweep / 2, Vector3d.ZAxis);
+            Keep(doc.Objects.AddArc(new Arc(from, center + middle, end), Attributes(layer)));
         }
 
         private void AddPolyline(JsonObject item)

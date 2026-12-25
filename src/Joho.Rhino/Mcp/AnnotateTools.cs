@@ -29,9 +29,11 @@ internal static class AnnotateTools
             "The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. " +
             "A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. " +
             "Item types — " +
-            "text {at, text, style: label|room|note|title, align: left|center|right, angle}. " +
+            "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
             "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content " +
             "on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. " +
+            "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — " +
+            "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +
             "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at', its bubble outside the dimension tiers. " +
             "level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. " +
             "split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. " +
@@ -40,6 +42,7 @@ internal static class AnnotateTools
             "(default: beyond three dimension tiers); or {name, from, to, look}. " +
             "arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. " +
             "polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. " +
+            "arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). " +
             "Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.",
             new()
             {
@@ -51,6 +54,40 @@ internal static class AnnotateTools
                     "Default: everything drawn except the sheet frame and backdrop classes (ground, surrounding buildings), i.e. usually the building."),
                 ["items"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{type, …} as described above." }, "Annotation items."),
             }, ["section", "items"], readOnly: false, Annotate);
+
+        McpHost.Add("joho_annotate_read",
+            "Read back the annotation sets of a drawing as the items they were placed with (the same shape joho_annotate takes), so a set can be changed without rewriting it: " +
+            "read it, edit the items that changed, send the whole list again with joho_annotate. " +
+            "Items are returned as sent: an object moved by hand afterwards is not reflected, and an item whose objects were all deleted is gone.",
+            new()
+            {
+                ["document_id"] = CoreTools.DocProp(),
+                ["section"] = Prop("string", "Section id or name."),
+                ["set"] = Prop("string", "One set. Omit for all sets of this drawing."),
+            }, ["section"], readOnly: true, Read);
+    }
+
+    private static JsonNode Read(JsonObject args)
+    {
+        var doc = CoreTools.Doc(args);
+        var frame = SectionStore.Find(doc, args.NeedStr("section"));
+        var counts = Annotator.Sets(doc, frame.Data.Id);
+        var wanted = args.Str("set") is { Length: > 0 } one ? one.Trim() : null;
+        if (wanted is not null && !counts.ContainsKey(wanted))
+            throw new ArgumentException($"이 도면에 '{wanted}' 묶음이 없습니다. 있는 묶음: {(counts.Count > 0 ? string.Join(", ", counts.Keys) : "없음")}");
+        var sets = new JsonArray();
+        foreach (var (name, count) in counts)
+        {
+            if (wanted is not null && name != wanted) continue;
+            var (items, around, unknown) = Annotator.Items(doc, frame.Data.Id, name);
+            var node = new JsonObject { ["set"] = name, ["objects"] = count };
+            if (around is not null) node["around"] = around;
+            node["items"] = new JsonArray(items.Select(i => (JsonNode?)i).ToArray());
+            // 항목이 적혀 있지 않은 개체(이 기능 전에 놓았거나 손으로 태그를 붙인 것)
+            if (unknown > 0) node["objects_without_item"] = unknown;
+            sets.Add(node);
+        }
+        return new JsonObject { ["section"] = frame.Data.Id, ["sets"] = sets };
     }
 
     private static JsonNode Guide(JsonObject args)

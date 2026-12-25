@@ -258,6 +258,11 @@ def main():
         check("파일 이름은 '도면번호 도면명'", any(os.path.basename(f["path"]) == "A-101 1층 평면도.pdf" for f in files), [os.path.basename(f["path"]) for f in files][:6])
         cad = [f for f in files if f["format"] in ("dxf", "dwg")]
         check("CAD 파일을 다시 읽어 견준 결과", all(f.get("check", {}).get("ok") for f in cad), [f for f in cad if not f.get("check", {}).get("ok")])
+        pdfs = must("joho_export", {"folder": folder, "formats": ["pdf"], "combined_pdf": "시험 도면집"})["files"]
+        book = [f for f in pdfs if os.path.basename(f["path"]) == "시험 도면집.pdf"]
+        check("PDF 합본", len(book) == 1 and len(pdfs) == len(SECTIONS) + 1 and book[0]["bytes"] > max(f["bytes"] for f in pdfs if f is not book[0]), [os.path.basename(f["path"]) for f in pdfs])
+        _, failed = call("joho_export", {"folder": folder, "formats": ["pdf"], "combined_pdf": "A-101 1층 평면도"})
+        check("합본 이름이 도면 파일과 같으면 거절", failed)
         _, failed = call("joho_export", {"folder": folder, "formats": ["bmp"]})
         check("없는 형식은 거절", failed)
         dxf = open(next(f["path"] for f in files if f["format"] == "dxf"), encoding="utf-8", errors="replace").read()
@@ -295,10 +300,21 @@ def main():
         {"type": "break", "from": [3500, 5000, 0], "to": [4500, 5000, 0]},
         {"type": "north"},
         {"type": "polyline", "points": [[0, 0, 0], [1000, 0, 0], [1000, 1000, 0]], "layer": "J-HIDDEN-ABOV"},
+        {"type": "arc", "center": [2000, 0, 0], "from": [2900, 0, 0], "to": [2000, 900, 0], "layer": "J-DOOR"},
     ]})
-    check("요소마다 놓임", placed["placed"] == {"grid": 1, "dimension": 1, "text": 1, "leader": 1, "arrow": 1, "break": 1, "north": 1, "polyline": 1}, placed["placed"])
+    check("요소마다 놓임", placed["placed"] == {"grid": 1, "dimension": 1, "text": 1, "leader": 1, "arrow": 1, "break": 1, "north": 1, "polyline": 1, "arc": 1}, placed["placed"])
     count = placed["objects"]
     check("묶음의 개체 수", placed["sets"] == {"검사": count} and count > 12, placed["sets"])
+    back = must("joho_annotate_read", {"section": plan, "set": "검사"})["sets"][0]
+    check("보낸 항목을 그대로 다시 읽는다", [i["type"] for i in back["items"]] == ["grid", "dimension", "text", "leader", "arrow", "break", "north", "polyline", "arc"]
+          and back["items"][2] == {"type": "text", "at": [3000, 3000, 0], "text": "거실", "style": "room"} and back["objects"] == count, back)
+    more = must("joho_annotate", {"section": plan, "set": "검사", "replace": False, "items": [{"type": "text", "at": [5000, 3000, 0], "text": "방"}]})
+    back = must("joho_annotate_read", {"section": plan, "set": "검사"})["sets"][0]
+    check("더한 항목은 뒤에 붙는다", len(back["items"]) == 10 and back["items"][-1]["text"] == "방", [i["type"] for i in back["items"]])
+    resent = must("joho_annotate", {"section": plan, "set": "검사", "items": back["items"][:9]})
+    check("읽은 것을 다시 보내면 같은 결과", resent["objects"] == count and resent["removed_objects"] == count + more["objects"], resent)
+    _, failed = call("joho_annotate_read", {"section": plan, "set": "없는 묶음"})
+    check("없는 묶음은 거절", failed)
     must("joho_drawing_update", {"section": plan})
     after = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan)
     check("도면을 다시 만들어도 남는다", after.get("annotation_sets") == {"검사": count}, after.get("annotation_sets"))
@@ -309,6 +325,20 @@ def main():
     check("하나라도 틀리면 아무것도 바뀌지 않는다", failed and kept == {"검사": 1}, kept)
     _, failed = call("joho_annotate", {"section": plan, "items": [{"type": "polyline", "points": [[0, 0, 0], [1, 1, 0]], "layer": "없는 레이어"}]})
     check("표준에 없는 레이어는 거절", failed)
+    crossing = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
+        {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1},
+        {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [12000, 0, 0]], "side": "top", "tier": 2}]})
+    warned = " ".join(crossing.get("warnings", []))
+    check("축선이 지나가는 숫자와 좁은 구간을 알린다", "12,000" in warned and "축선" in warned and "구간보다" in warned and "100" in warned, crossing.get("warnings"))
+    shifted = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
+        {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1, "shift": [12]},
+        {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [12000, 0, 0]], "side": "top", "tier": 2, "shift": [-6, 12]}]})
+    check("shift로 옮기면 경고가 없다", not shifted.get("warnings"), shifted.get("warnings"))
+    _, failed = call("joho_annotate", {"section": plan, "set": "겹침", "items": [{"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "shift": [1, 2]}]})
+    check("shift가 치수보다 많으면 거절", failed)
+    must("joho_annotate", {"section": plan, "set": "겹침", "items": []})
     elevation = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "items": [
         {"type": "level", "at": [0, 0, 0], "name": "GL"}, {"type": "level", "at": [0, 0, 150], "name": "1층 F.L"}, {"type": "level", "at": [0, 0, 3300], "name": "2층 F.L"}]})
     check("레벨 표시", elevation["placed"] == {"level": 3}, elevation)

@@ -20,6 +20,7 @@ internal sealed class OutputTab : Panel
     private readonly Button folderButton = new() { Text = "폴더…" };
     private readonly Button exportButton = new() { Text = "내보내기" };
     private readonly Label exportStatus = new() { Wrap = WrapMode.Word };
+    private readonly CheckBox combinedBox = new() { Text = "PDF 한 파일로도 묶기 (도면 번호 순)" };
     private readonly CheckBox mcpToggle = new() { Text = "MCP 서버 켜기 (이 컴퓨터 안에서만)" };
     private readonly Label mcpStatus = new() { Wrap = WrapMode.Word };
     private List<PenPreset> presets = new();
@@ -74,6 +75,7 @@ internal sealed class OutputTab : Panel
         body.Items.Add(sectionList);
         body.Items.Add(new Label { Text = "종이(A3, 도곽 포함)" });
         body.Items.Add(formatRow1);
+        body.Items.Add(combinedBox);
         body.Items.Add(new Label { Text = "CAD(1:1, 도곽은 축척배)" });
         body.Items.Add(formatRow2);
         body.Items.Add(new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(folderBox, true), folderButton) } });
@@ -145,7 +147,11 @@ internal sealed class OutputTab : Panel
         {
             try
             {
-                var results = Exporter.Export(doc, frames, formats, folder);
+                // 합본의 이름은 3dm 파일 이름을 따른다(저장 전이면 '도면집').
+                var combined = combinedBox.Checked == true
+                    ? (string.IsNullOrEmpty(doc.Name) ? "도면집" : System.IO.Path.GetFileNameWithoutExtension(doc.Name) + " 도면집")
+                    : null;
+                var results = Exporter.Export(doc, frames, formats, folder, Exporter.DefaultDpi, combined);
                 var warnings = results.SelectMany(r => r.Warnings).Distinct().ToList();
                 var text = $"파일 {results.Count}개를 썼습니다.\n{folder}";
                 var failed = results.Where(r => r.Check is { Ok: false }).ToList();

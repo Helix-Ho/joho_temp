@@ -20,11 +20,19 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_drawing_update` | 도면 탭: 도면 만들기, 모든 도면 갱신 |
 | `joho_sheet_update` | 도면 탭: 표제란 |
 | `joho_settings_update` | 출력 탭: 선두께 프리셋 / 도면 탭: 자동 갱신, 덧그린 것 보이기 / 레이어 탭: 미분류 레이어 |
-| `joho_export` | 출력 탭: 내보내기 |
+| `joho_export` | 출력 탭: 내보내기, PDF 한 파일로도 묶기 |
 | `joho_drawing_image` | (도면을 그림으로 보기) |
-| `joho_annotate` | (주기 요소 놓기. 패널과 명령은 아직 없다) |
+| `joho_annotate` / `joho_annotate_read` | (주기 요소 놓기, 놓은 묶음 다시 읽기. 패널과 명령은 아직 없다) |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 
+
+## `joho_guide`
+
+JOHO's drawing method in short texts (Korean): how to go from a model to finished sheets, what the classes mean, how to place sections, how to annotate, how to draw things JOHO does not automate, what to check before exporting. Without 'topic' it lists the topics. Read 'workflow' before making drawings; read the others when you reach that step.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `topic` | string |  | Topic id from the list. Omit to list topics. |
 
 ## `joho_context`
 
@@ -138,7 +146,7 @@ Fill in the title block. project1..3 are the three project-name lines shared by 
 
 ## `joho_export`
 
-Export drawings to files, one file per drawing and format, named '<DWG NO.> <title>.<ext>'; existing files with the same name are overwritten. pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared (check.ok). Drawings that are missing or out of date are regenerated first.
+Export drawings to files, one file per drawing and format, named '<DWG NO.> <title>.<ext>'; existing files with the same name are overwritten. combined_pdf adds one PDF with all the sheets (a drawing set). pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared (check.ok). Drawings that are missing or out of date are regenerated first.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -147,6 +155,7 @@ Export drawings to files, one file per drawing and format, named '<DWG NO.> <tit
 | `formats` | array of string | 예 | One or more formats. |
 | `sections` | array of string |  | Which drawings. Default: every section that has a drawing. |
 | `dpi` | integer |  | Resolution for png/jpg, 50–1200. Default 300. |
+| `combined_pdf` | string |  | File name (no folder; '.pdf' optional) of one extra PDF that holds all the exported sheets as pages, ordered by DWG NO. Omit for none. |
 
 ## `joho_drawing_image`
 
@@ -238,17 +247,9 @@ Generate or regenerate the 2D drawing of a section (all sections that already ha
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
 | `section` | string |  | Section id or name from joho_section_list. |
 
-## `joho_guide`
-
-JOHO's drawing method in short texts (Korean): how to go from a model to finished sheets, what the classes mean, how to place sections, how to annotate, how to draw things JOHO does not automate, what to check before exporting. Without 'topic' it lists the topics. Read 'workflow' before making drawings; read the others when you reach that step.
-
-| 인자 | 형 | 필수 | 설명 |
-|---|---|---|---|
-| `topic` | string |  | Topic id from the list. Omit to list topics. |
-
 ## `joho_annotate`
 
-Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks (text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). A point is model coordinates [x, y, z] (projected onto the drawing along the view direction) or paper millimetres [x, y] from the sheet's lower-left corner. The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. Item types — text {at, text, style: label|room|note|title, align: left|center|right, angle}. dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at', its bubble outside the dimension tiers. level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. leader {points: [tip, …, text end], text, end: arrow|dot|none}. section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content (default: beyond three dimension tiers); or {name, from, to, look}. arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.
+Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks (text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). A point is model coordinates [x, y, z] (projected onto the drawing along the view direction) or paper millimetres [x, y] from the sheet's lower-left corner. The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. Item types — text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm (+ toward the later point; the overall dimension is one more value at the end) — use it when a warning says a number is crossed by a grid line or is wider than its segment. grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at', its bubble outside the dimension tiers. level {at, name, side: left|right, layout: split|above|below}: a level mark outside the drawing at the height of 'at'; JOHO writes the height from the datum. split (default) = name above the line, height below; two levels sent together that are too close for that (GL and the 1st floor) are written above / below their lines instead. leader {points: [tip, …, text end], text, end: arrow|dot|none}. section_mark {name, section, offset}: marks where another JohoSection cuts this drawing and which way it looks (taken from that section), its two ends 'offset' paper mm outside the content (default: beyond three dimension tiers); or {name, from, to, look}. arrow {points, text}: a direction arrow, e.g. stair UP. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -258,3 +259,13 @@ Place annotation on a drawing in the office's standard shapes. You decide what t
 | `replace` | boolean |  | Default true: the existing set of this name on this drawing is replaced. false adds to it. |
 | `around` | array of  |  | Two points [p, p]: the box that side-placed items (dimension side/tier, grid bubbles, level marks) stay outside of. Default: everything drawn except the sheet frame and backdrop classes (ground, surrounding buildings), i.e. usually the building. |
 | `items` | array of object | 예 | Annotation items. |
+
+## `joho_annotate_read`
+
+Read back the annotation sets of a drawing as the items they were placed with (the same shape joho_annotate takes), so a set can be changed without rewriting it: read it, edit the items that changed, send the whole list again with joho_annotate. Items are returned as sent: an object moved by hand afterwards is not reflected, and an item whose objects were all deleted is gone.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+| `section` | string | 예 | Section id or name. |
+| `set` | string |  | One set. Omit for all sets of this drawing. |

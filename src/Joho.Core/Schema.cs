@@ -25,6 +25,10 @@ public static class JohoKeys
 
     /// <summary>주기 요소(JOHO가 놓은 덧그린 것)에 붙는 표식: "단면 id:묶음 이름". 묶음은 통째로 바뀐다.</summary>
     public const string Annotation = "joho.anno";
+    /// <summary>주기 개체가 나온 요청 항목: "<순번>:<JSON>". 묶음을 다시 읽어 고쳐 보낼 수 있게 한다.</summary>
+    public const string AnnotationItem = "joho.anno.item";
+    /// <summary>그 묶음을 놓을 때 준 around(JSON). 주지 않았으면 없다.</summary>
+    public const string AnnotationAround = "joho.anno.around";
 
     /// <summary>생성된 개체 중 도곽(틀과 고정 글자)에 붙는 표식. CAD로 내보낼 때 블록 하나로 바꾼다.</summary>
     public const string Part = "joho.part";
