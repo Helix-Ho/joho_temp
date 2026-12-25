@@ -7,7 +7,8 @@ namespace Joho.Mcp;
 /// <summary>주기 도구와 안내문 도구.</summary>
 internal static class AnnotateTools
 {
-    public static void Register()
+    /// <summary>안내문 도구. 도구 목록의 맨 앞에 오도록 가장 먼저 등록한다.</summary>
+    public static void RegisterGuide()
     {
         McpHost.Add("joho_guide",
             "JOHO's drawing method in short texts (Korean): how to go from a model to finished sheets, what the classes mean, how to place sections, " +
@@ -17,7 +18,10 @@ internal static class AnnotateTools
             {
                 ["topic"] = Prop("string", "Topic id from the list. Omit to list topics."),
             }, [], readOnly: true, Guide);
+    }
 
+    public static void Register()
+    {
         McpHost.Add("joho_annotate",
             "Place annotation on a drawing in the office's standard shapes. You decide what to place and where; JOHO decides how it looks " +
             "(text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). " +
