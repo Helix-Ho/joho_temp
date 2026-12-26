@@ -32,7 +32,8 @@ internal static class AnnotateTools
             "Item types — " +
             "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
             "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content " +
-            "on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line) with optional direction: x|y. " +
+            "on that side (tier 1 is nearest; 'overall' adds the total one tier further out); or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +
+            "extension: short|long — short (the standard's default) draws only a stub of the extension lines at the dimension line; long draws them from the measured points, for when it must be plain what is measured. " +
             "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm, segments counted as they lie on the sheet (left to right, or bottom to top — not the order the points were sent in); + moves right on the sheet (up for a vertical dimension); the overall dimension is one more value at the end — " +
             "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +
             "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), its bubble outside the dimension tiers. " +

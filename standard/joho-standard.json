@@ -204,7 +204,7 @@
    "note": {"height": 1.6, "layer": "J-ANNO-NOTE", "use": "주기"},
    "title": {"height": 2.6, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
   },
-  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.6, "dot": 0.8, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
+  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.6, "dot": 0.8, "extension": "short", "extensionLength": 3.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
                 "firstOffset": 8, "tierSpacing": 8, "thousands": true},
   "grid": {"bubbleLayer": "J-ST-AXIS-BUB", "lineLayer": "J-ST-AXIS-CEN", "bubble": 6, "textHeight": 1.4, "offset": 32, "overshoot": 4},
   "level": {"layer": "J-ANNO-LEVEL", "textHeight": 1.6, "symbolWidth": 2.9, "symbolHeight": 1.4, "length": 20, "offset": 16,

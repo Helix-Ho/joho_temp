@@ -181,10 +181,16 @@ public static class Annotator
     }
 
     /// <summary>이 축척의 도면에 쓰는 JOHO 치수 스타일. 표준의 값으로 만들거나 맞춘다.</summary>
-    public static DimensionStyle EnsureDimStyle(RhinoDoc doc, Standard std, int scale)
+    /// <remarks>
+    /// 보조선의 방식(짧게 / 길게)마다 스타일이 하나다. 표준의 기본 방식이 'JOHO 1:100'이고,
+    /// 다른 방식은 치수 하나하나가 고를 때만 생긴다('JOHO 1:100 긴 보조선').
+    /// </remarks>
+    public static DimensionStyle EnsureDimStyle(RhinoDoc doc, Standard std, int scale, string? extension = null)
     {
-        var name = $"JOHO 1:{scale}";
         var a = std.Annotation;
+        var standard = a.Dimension.Extension == "long" ? "long" : "short";
+        var mode = extension ?? standard;
+        var name = $"JOHO 1:{scale}" + (mode == standard ? "" : mode == "long" ? " 긴 보조선" : " 짧은 보조선");
         // 글자와 같은 규칙(DrawingWriter.MakeText): 레이아웃 주석 축척이 켜져 있으면 종이 크기 + 축척, 꺼져 있으면 축척배로 키운 크기.
         var scaled = doc.LayoutSpaceAnnotationScalingEnabled;
         var k = scaled ? 1.0 : scale;
@@ -201,6 +207,8 @@ public static class Annotator
             style.ArrowLength = a.Dimension.Dot * k;
             style.ExtensionLineExtension = a.Dimension.ExtensionBeyond * k;
             style.ExtensionLineOffset = a.Dimension.ExtensionOffset * k;
+            style.FixedExtensionOn = mode == "short";
+            style.FixedExtensionLength = a.Dimension.ExtensionLength * k;
             style.DimensionLineExtension = 0;
             style.LengthResolution = 0;
             style.DimTextLocation = DimensionStyle.TextLocation.AboveDimLine;
@@ -512,9 +520,13 @@ public static class Annotator
             var overall = item.Bool("overall") == true && chain.Count > 2;
             var segments = chain.Count - 1 + (overall ? 1 : 0);
             if (shifts.Count > segments) throw new ArgumentException($"shift가 {shifts.Count}개인데 치수는 {segments}개입니다(구간 {chain.Count - 1}개{(overall ? " + 전체 1개" : "")}).");
+            // 보조선: 표준의 기본 방식을 쓰거나, 이 치수만 short / long으로 정한다.
+            var extension = item.Str("extension");
+            if (extension is not (null or "short" or "long")) throw new ArgumentException("extension은 short 또는 long입니다.");
+            var style = extension is null ? DimStyle : EnsureDimStyle(doc, std, Place.Scale, extension);
             void One(Point3d from, Point3d to, Point3d at, int index)
             {
-                var dimension = LinearDimension.Create(AnnotationType.Rotated, DimStyle, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
+                var dimension = LinearDimension.Create(AnnotationType.Rotated, style, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
                     ?? throw new InvalidOperationException("치수를 만들지 못했습니다.");
                 var length = Along(to) - Along(from);
                 // 1,000 단위 쉼표는 Rhino 치수 스타일에 없다. 글자를 직접 적는다(잰 값 그대로).
@@ -576,6 +588,14 @@ public static class Annotator
                         break;
                     }
                     case LinearDimension dim when dim.Get3dPoints(out var e1, out var e2, out var a1, out var a2, out _, out _):
+                        // 짧은 보조선은 치수선 곁의 그 길이만 그려진다.
+                        if (doc.DimStyles.FindId(dim.DimensionStyleId) is { FixedExtensionOn: true } fixedStyle)
+                        {
+                            var length = fixedStyle.FixedExtensionLength * fixedStyle.DimensionScale;
+                            Point3d Near(Point3d e, Point3d a) => e.DistanceTo(a) > length ? a + (e - a) / e.DistanceTo(a) * length : e;
+                            e1 = Near(e1, a1);
+                            e2 = Near(e2, a2);
+                        }
                         Line(new LineCurve(e1, a1));
                         Line(new LineCurve(e2, a2));
                         Line(new LineCurve(a1, a2));

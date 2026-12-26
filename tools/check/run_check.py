@@ -360,6 +360,15 @@ def main():
     check("도면명을 바꾼 뒤에도 결과를 돌려준다", renamed["sheet"]["name"] == "1층 평면도 (검사)", renamed.get("sheet"))
     must("joho_sheet_update", {"section": "1층 평면도 (검사)", "title": plan})
 
+    ext = must("joho_annotate", {"section": plan, "set": "보조선", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "through": [0, 3000, 0]},
+        {"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "through": [0, 3600, 0], "extension": "long"}]})
+    check("치수 보조선: 기본(짧게)과 long을 함께 놓을 수 있다", ext["placed"].get("dimension") == 2, ext)
+    bad, failed = call("joho_annotate", {"section": plan, "set": "보조선", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "through": [0, 3000, 0], "extension": "middle"}]})
+    check("보조선 방식이 short / long이 아니면 거절", failed and "extension" in str(bad), bad)
+    must("joho_annotate", {"section": plan, "set": "보조선", "items": []})
+
     over = must("joho_annotate", {"section": plan, "set": "글자 겹침", "items": [
         {"type": "polyline", "points": [[2000, 3000, 0], [5000, 3000, 0]], "layer": "J-ANNO-ETC"},
         {"type": "text", "at": [3500, 3000, 0], "text": "선 위의 글자", "style": "label"},

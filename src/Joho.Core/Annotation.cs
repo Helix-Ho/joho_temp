@@ -69,6 +69,10 @@ public sealed class DimensionDef
     public double ExtensionOffset { get; set; } = 1.0;
     /// <summary>치수 보조선이 치수선을 넘어가는 길이.</summary>
     public double ExtensionBeyond { get; set; } = 1.0;
+    /// <summary>치수 보조선의 기본 방식. short: 치수선 곁에 ExtensionLength만큼만 긋는다. long: 잰 점에서 치수선까지 긋는다.</summary>
+    public string Extension { get; set; } = "short";
+    /// <summary>short일 때 보조선의 길이(치수선에서 잰 점 쪽으로).</summary>
+    public double ExtensionLength { get; set; } = 3.0;
     /// <summary>글자와 치수선 사이.</summary>
     public double TextGap { get; set; } = 0.6;
     /// <summary>도면 내용의 끝에서 첫째 단까지.</summary>
