@@ -1141,24 +1141,14 @@ public static class Annotator
             }
             var axis = to - from;
             if (!axis.Unitize() || !view.Unitize()) throw new ArgumentException("자르는 선이나 보는 방향을 정할 수 없습니다.");
-            // 양 끝의 자리: 종이의 띠(도면 칸의 네 쪽 끝에서 band.mark, 축선 기호의 바깥). 건물의 크기와 상관없이 장마다 같다.
-            // offset이나 around를 주면 도면 내용에서 잰다.
-            BoundingBox box;
-            if (item.Num("offset") is null && !aroundGiven)
-            {
-                var mark = Place.Paper.Band.Mark;
-                box = new BoundingBox(new Point3d(Place.FromFrame("left", mark), Place.FromFrame("bottom", mark), -1), new Point3d(Place.FromFrame("right", mark), Place.FromFrame("top", mark), 1));
-            }
-            else
-            {
-                var offset = item.Num("offset") ?? m.Offset;
-                if (offset < 0) throw new ArgumentException("offset은 0 이상입니다(종이 mm).");
-                box = Content;
-                box.Inflate(Mm(offset));
-            }
+            // 도면 내용의 바로 바깥으로 줄인다(단면 사각형은 보통 건물보다 넉넉하다).
+            var box = Content;
+            var offset = item.Num("offset") ?? m.Offset;
+            if (offset < 0) throw new ArgumentException("offset은 0 이상입니다(종이 mm).");
+            box.Inflate(Mm(offset));
             double t0 = (from - Point3d.Origin) * axis, t1 = (to - Point3d.Origin) * axis;
             var anchor = from - axis * t0;
-            // 다른 단면에서 가져온 선은 양 끝을 그 자리에 둔다(단면 사각형의 크기와 상관없이 같은 자리).
+            // 다른 단면에서 가져온 선은 양 끝을 내용에서 offset만큼 떨어진 곳에 둔다(단면 사각형의 크기와 상관없이 같은 자리).
             // 직접 준 두 점은 그대로 쓴다.
             if (derived && Rhino.Geometry.Intersect.Intersection.LineBox(new Line(from, to), box, 0, out var hit))
             {

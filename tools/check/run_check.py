@@ -483,8 +483,7 @@ def main():
         check(f"{why}은(는) 거절", failed)
     must("joho_annotate", {"section": plan, "set": "띠", "items": [
         {"type": "grid", "name": "A", "at": [3000, 0, 0], "line": "vertical", "bubble": "top"},
-        {"type": "grid", "name": "B", "at": [0, 5000, 0], "line": "horizontal", "bubble": "left"},
-        {"type": "section_mark", "name": "A", "section": "A-A 단면도"}]})
+        {"type": "grid", "name": "B", "at": [0, 5000, 0], "line": "horizontal", "bubble": "left"}]})
     out = tempfile.mkdtemp(prefix="joho_check_")
     exported = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": out})["files"][0]
     with open(exported["path"], encoding="utf-8", errors="replace") as dxf:
@@ -495,22 +494,16 @@ def main():
     # 종이의 띠: 축선 기호의 원은 도면 칸(A3: x 16~368, y 9~288)의 위쪽 끝이나 왼쪽 끝에서 15mm(원 12~18)에 있다. 건물의 자리와 상관없다.
     scale = next(x["scale"] for x in must("joho_section_list", {})["sections"] if x["name"] == plan)
     pairs = list(zip((x.strip() for x in lines[1::2]), (x.strip() for x in lines[2::2])))
-    bubbles, heads, entity = [], [], None
+    bubbles, entity = [], None
     for code, value in pairs:
         if code == "0":
             if entity and entity.get("0") == "CIRCLE" and entity.get("8") == "J-ST-AXIS-BUB":
                 bubbles.append((float(entity["10"]) / scale, float(entity["20"]) / scale))
-            if entity and entity.get("0") == "CIRCLE" and entity.get("8") == "J-ANNO-ETC":
-                heads.append((float(entity["10"]) / scale, float(entity["20"]) / scale))
             entity = {"0": value}
         elif entity is not None and code in ("8", "10", "20"):
             entity.setdefault(code, value)
     off = [b for b in bubbles if abs(288 - 15 - b[1]) > 0.01 and abs(16 + 15 - b[0]) > 0.01]
     check("축선 기호는 종이의 띠에 있다(도면 칸의 위·왼쪽 끝에서 15mm)", len(bubbles) >= 2 and not off, (bubbles, off))
-    # 평면의 단면 표시도 띠에 있다: 꼬리 선이 도면 칸의 끝에서 12mm 안쪽에서 시작하니 원의 가운데는 끝에서 4.75mm(12 - 4.25 - 3). 네 쪽 모두 같다.
-    # (그 레이어에는 내용 안에 놓인 다른 기호의 원도 있다. 띠와 여백에 있는 원만 본다.)
-    edge = [e for e in (min(abs(x - 16), abs(368 - x), abs(y - 9), abs(288 - y)) for x, y in heads) if e < 36]
-    check("단면 표시는 종이의 띠에 있다(원의 가운데가 도면 칸의 끝에서 4.75mm)", edge and all(abs(e - 4.75) < 0.01 for e in edge), (heads, edge))
     # 층 레벨 기호도 왼쪽 띠에 있다: 기준선의 바깥 끝이 도면 칸의 왼쪽 끝에서 2mm.
     sect = "A-A 단면도"
     must("joho_annotate", {"section": sect, "set": "띠", "items": [{"type": "level", "at": [0, 0, 3300], "name": "지상 2층 F.L"}]})
