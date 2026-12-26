@@ -150,6 +150,65 @@ def main():
     _, failed = call("joho_standard_update", {"rules": {"sceneOutline": "J-ELEV-OUT2"}})
     check("옛 윤곽 규칙 이름은 거절", failed)
     check("표준의 외곽선 레이어", must("joho_standard_read", {"part": "rules"})["rules"].get("outline") == "J-ELEV-OUT1")
+    # 위에서 내려다본 도면: 땅속의 기초(지붕보다 넓다)는 대지(배경)에 가려 그려지지 않는다. 덩어리에 들지 않아야 지붕의 바깥선이 외곽선이 된다.
+    top = must("joho_section_create", {"kind": "two_point", "name": "배치 외곽선 시험", "corner_a": [-3000, -3000, 9000], "corner_b": [15000, 11000, 9000],
+                                       "outline": True, "scale": 150})
+    roof = must("joho_drawing_update", {"section": top["id"]})["drawings"][0]
+    check("배경에 가려 그려지지 않은 것(땅속 기초)은 덩어리에 들지 않는다", roof["lines_by_layer"].get("J-ELEV-OUT1", 0) >= 4 and not roof.get("warnings"), roof)
+    must("joho_section_delete", {"section": top["id"]})
+
+    print("단면 사각형을 바꾸면 주기가 선을 따라온다")
+    # 사각형은 내용 칸의 가운데에 놓이므로 크기나 자리를 바꾸면 선이 종이에서 움직인다.
+    # 모델 좌표로 준 주기는 그만큼 따라가고, 종이 좌표로 준 것과 띠에 놓인 것은 종이에 남는다. 손으로 덧그린 것은 선과 함께 옮겨진다.
+    follow = must("joho_section_create", {"kind": "three_point", "name": "따라오기 시험", "origin": [-7000, -600, -2000], "right": [26000, -600, -2000],
+                                          "up": [-7000, -600, 11000], "scale": 150})
+    must("joho_drawing_update", {"section": follow["id"]})
+    must("joho_annotate", {"section": follow["id"], "set": "따라오기", "items": [
+        {"type": "text", "at": [3000, -600, 3000], "text": "FOLLOWMODEL"}, {"type": "text", "at": [120, 100], "text": "STAYPAPER"}]})
+
+    def where(section):
+        # DXF의 좌표는 도곽 왼쪽 아래에서 잰 모델 길이다(÷ 축척 = 종이 mm). 글자마다 놓인 점, 그리고 모델의 점 [3000, -600, 3000]이 놓여야 할 자리.
+        folder = tempfile.mkdtemp(prefix="joho_check_")
+        try:
+            path = must("joho_export", {"sections": [section], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+            with open(path, encoding="utf-8", errors="replace") as dxf:
+                rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        found, entity = {}, None
+        for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+            if code == "0":
+                for mark in ("FOLLOWMODEL", "STAYPAPER"):
+                    if entity and mark in entity.get("1", "") and "10" in entity: found[mark] = (float(entity["10"]), float(entity["20"]))
+                entity = {"0": value}
+            elif entity is not None and code in ("1", "10", "20"):
+                entity.setdefault(code, value)
+        now = next(x for x in must("joho_section_list")["sections"] if x["id"] == section)
+        m, o = now["model_to_sheet"], now["sheet_origin"]
+        found["target"] = (m[0] * 3000 + m[1] * -600 + m[2] * 3000 + m[3] - o[0], m[4] * 3000 + m[5] * -600 + m[6] * 3000 + m[7] - o[1])
+        return found
+
+    def gap(a, b): return math.hypot(a[0] - b[0], a[1] - b[1])
+    w0 = where(follow["id"])
+    check("놓은 글자를 CAD 파일에서 찾음", "FOLLOWMODEL" in w0 and "STAYPAPER" in w0, w0)
+    lead = (w0["FOLLOWMODEL"][0] - w0["target"][0], w0["FOLLOWMODEL"][1] - w0["target"][1])
+    must("joho_section_update", {"section": follow["id"], "height": 16000})
+    must("joho_drawing_update", {"section": follow["id"]})
+    w1 = where(follow["id"])
+    check("높이를 늘리면 선이 종이에서 내려간다(가운데에 놓으므로 늘린 만큼의 절반)", abs(w1["target"][1] - w0["target"][1] + 1500) < 0.5 and abs(w1["target"][0] - w0["target"][0]) < 0.5, (w0, w1))
+    check("모델 좌표로 준 글자가 따라온다", gap((w1["FOLLOWMODEL"][0] - w1["target"][0], w1["FOLLOWMODEL"][1] - w1["target"][1]), lead) < 0.5, (w0, w1))
+    check("종이 좌표로 준 글자는 종이에 남는다", gap(w1["STAYPAPER"], w0["STAYPAPER"]) < 0.5, (w0, w1))
+    must("joho_section_update", {"section": follow["id"], "move": [1500, 0, 0]})
+    must("joho_drawing_update", {"section": follow["id"]})
+    w2 = where(follow["id"])
+    check("사각형을 옆으로 옮겨도 따라온다", abs(w2["target"][0] - w1["target"][0] + 1500) < 0.5
+          and gap((w2["FOLLOWMODEL"][0] - w2["target"][0], w2["FOLLOWMODEL"][1] - w2["target"][1]), lead) < 0.5 and gap(w2["STAYPAPER"], w0["STAYPAPER"]) < 0.5, (w1, w2))
+    must("joho_section_update", {"section": follow["id"], "scale": 200})
+    must("joho_drawing_update", {"section": follow["id"]})
+    w3 = where(follow["id"])
+    check("축척을 바꾸면 종이 좌표의 글자는 종이의 같은 자리(모델 길이로는 축척배)", gap((w3["STAYPAPER"][0] / 200, w3["STAYPAPER"][1] / 200), (w0["STAYPAPER"][0] / 150, w0["STAYPAPER"][1] / 150)) < 0.05
+          and gap((w3["FOLLOWMODEL"][0] - w3["target"][0], w3["FOLLOWMODEL"][1] - w3["target"][1]), (lead[0] * 200 / 150, lead[1] * 200 / 150)) < 0.5, (w0, w3))
+    must("joho_section_delete", {"section": follow["id"]})
 
     print("단면 수정")
     updated = must("joho_section_update", {"section": "1층 평면도", "number": "A-101", "scale": 30})

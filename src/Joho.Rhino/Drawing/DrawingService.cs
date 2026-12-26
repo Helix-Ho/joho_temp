@@ -61,7 +61,8 @@ public static class DrawingService
         var written = SectionStore.TryFind(doc, frame.Data.Id) ?? frame;
         // 3D의 축선·레벨을 이 도면에 놓는다(도면을 만들 때마다 지금의 기준대로).
         // 다시 놓으면서 생긴 일(놓지 못한 묶음 등)은 이 결과에만 담고, 주기의 검사는 다 놓은 뒤 도면 전체를 한 번 본다.
-        try { result.Warnings.AddRange(RefStore.Apply(doc, written, check: false)); }
+        // 선이 도곽 안에서 움직였으면 주기 묶음도 모두 보낸 내용대로 다시 놓는다.
+        try { result.Warnings.AddRange(RefStore.Apply(doc, written, check: false, all: result.Moved)); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { result.Warnings.Add("축선·레벨을 놓지 못했습니다: " + error.Message); }
         result.Warnings.AddRange(Annotator.Check(doc, written));
         Signatures[key] = Signature(doc, written, input);

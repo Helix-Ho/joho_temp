@@ -310,7 +310,8 @@ public static class RefStore
 
     /// <summary>이 도면의 축선·레벨 묶음을 지금의 기준대로 다시 놓는다. 기준 이름을 점으로 쓴 다른 묶음도 다시 놓는다. 경고를 돌려준다.</summary>
     /// <param name="check">다시 놓은 묶음을 바로 검사하는가(Annotator.Apply의 check).</param>
-    public static List<string> Apply(RhinoDoc doc, SectionFrame frame, bool check = true)
+    /// <param name="all">기준 이름을 쓰지 않은 묶음도 다시 놓는가(선이 종이에서 움직였을 때).</param>
+    public static List<string> Apply(RhinoDoc doc, SectionFrame frame, bool check = true, bool all = false)
     {
         var warnings = new List<string>();
         if (!DrawingService.HasDrawing(frame)) return warnings;
@@ -322,10 +323,11 @@ public static class RefStore
         foreach (var set in Annotator.Sets(doc, frame.Data.Id).Keys.ToList())
         {
             if (set == Annotator.RefSet) continue;
-            var (sent, around, _) = Annotator.Items(doc, frame.Data.Id, set);
-            if (!sent.Any(UsesNames)) continue;
+            var (sent, around, unknown) = Annotator.Items(doc, frame.Data.Id, set);
+            // 보낸 내용이 남아 있지 않은 개체가 섞인 묶음은 다시 놓으면 그 개체가 사라진다. 옮겨진 자리에 그대로 둔다.
+            if (!sent.Any(UsesNames) && !(all && sent.Count > 0 && unknown == 0)) continue;
             try { warnings.AddRange(Annotator.Apply(doc, frame, set, true, sent, around, check).Warnings); }
-            catch (ArgumentException error) { warnings.Add($"'{set}' 묶음을 기준에 맞춰 다시 놓지 못했습니다: {error.Message}"); }
+            catch (ArgumentException error) { warnings.Add($"'{set}' 묶음을 다시 놓지 못했습니다: {error.Message}"); }
         }
         return warnings;
     }

@@ -70,7 +70,10 @@ internal static class SectionTools
 
         McpHost.Add("joho_section_update",
             "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, title-block fields, move, or flip the view direction. " +
-            "If the drawing already exists and auto-update is on, it is regenerated shortly after.",
+            "If the drawing already exists and auto-update is on, it is regenerated shortly after. " +
+            "The rectangle sits in the middle of the sheet's content area, so moving or resizing it (or changing the scale) moves the lines on the paper. " +
+            "Annotations already placed follow on the next regeneration: every set is re-placed from what was sent " +
+            "(model-coordinate points go with the lines, paper-coordinate points and the bands stay on the paper), so nothing has to be sent again.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),

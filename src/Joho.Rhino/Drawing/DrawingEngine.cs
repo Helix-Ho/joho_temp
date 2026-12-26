@@ -495,7 +495,7 @@ public static class DrawingEngine
     }
 
     /// <summary>
-    /// 외곽선. 배경이 아닌 것(면이 있는 것)에서 도면에 들어오는 부분만 남겨 은선 제거를 한 번 더 하고,
+    /// 외곽선. 배경이 아니고 이 도면에 선이 그려진 것(면이 있는 것)에서 도면에 들어오는 부분만 남겨 은선 제거를 한 번 더 하고,
     /// 그 덩어리(잘린 면 포함)를 밖에서 감싸는 선을 얻는다. 이미 그려진 보이는 선 가운데 그 선 위에 놓인 부분을
     /// 외곽선 레이어로 보낸다(선을 더 그리지 않는다. 겹친 선이 생기지 않는다).
     /// 덩어리 안쪽에 뚫린 곳(깊이 끝에서 비어 보이는 방 안, 관통한 구멍)의 테두리는 외곽선이 아니다.
@@ -508,10 +508,14 @@ public static class DrawingEngine
         // Rhino가 알려 주는 '장면의 윤곽'은 클리핑 평면으로 잘라 내기 전의 장면에서 정해진다.
         // 그래서 여기서는 클리핑 평면을 쓰지 않고, 자르는 면과 깊이 끝에 걸친 개체를 미리 잘라서 넣는다.
         var parameters = Parameters(input);
+        // 덩어리에 드는 것은 이 도면에 선이 그려진 것뿐이다. 배경에 다 가려진 것(땅속의 기초)까지 넣으면
+        // 배경을 빼고 보는 이 계산에서는 그것이 드러나 덩어리가 넓어지고, 건물의 선이 테두리에서 벗어난다.
+        var drawn = new HashSet<int>(owners);
         var count = 0;
-        foreach (var item in input.Items)
+        for (var i = 0; i < input.Items.Count; i++)
         {
-            if (item.Class is { Backdrop: true }) continue;
+            var item = input.Items[i];
+            if (item.Class is { Backdrop: true } || !drawn.Contains(i)) continue;
             foreach (var part in Within(item, frame, tol))
                 if (parameters.AddGeometry(part, Transform.Identity, 0)) count++;
         }

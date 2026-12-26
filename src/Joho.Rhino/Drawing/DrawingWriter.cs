@@ -35,7 +35,11 @@ public readonly record struct SheetPlace(Point3d Origin, int Scale, PaperDef Pap
 }
 
 /// <param name="FitsPaper">그려진 내용이 종이의 도면 칸 안에 있는가(단면 사각형이 칸보다 큰 것은 상관없다).</param>
-public sealed record WriteResult(int Lines, int Fills, Dictionary<string, int> ByLayer, bool FitsPaper, List<string> Warnings, double Seconds, int Unclassified);
+public sealed record WriteResult(int Lines, int Fills, Dictionary<string, int> ByLayer, bool FitsPaper, List<string> Warnings, double Seconds, int Unclassified)
+{
+    /// <summary>선이 도곽 안에서 움직였다(단면 사각형을 옮겼거나 크기·방향·축척을 바꿨다). 주기를 보낸 내용대로 다시 놓아야 한다.</summary>
+    public bool Moved { get; init; }
+}
 
 /// <summary>
 /// 엔진의 결과를 모델 공간에 1:1 도면으로 쓴다. 도곽은 축척배로 키워 놓는다.
@@ -204,6 +208,17 @@ public static class DrawingWriter
         SheetPlace? before = frame.Data.Origin is { Length: 2 } was
             ? new SheetPlace(new Point3d(was[0], was[1], 0), frame.Data.SheetScale ?? frame.Data.Scale, paper)
             : null;
+        // 단면 사각형을 옮기거나 크기를 바꿔도 선이 움직인다(사각형은 언제나 내용 칸의 가운데에 놓인다).
+        // 모델 좌표가 놓이는 자리를 지난번과 견주어, 덧그린 것을 얼마나 옮길지와 주기를 다시 놓을지를 정한다.
+        var placed = Placed(frame, place);
+        Vector3d? moved = null;
+        var turned = false;
+        if (before is not null && frame.Data.Placed is { Length: 8 } last)
+        {
+            foreach (var i in new[] { 0, 1, 2, 4, 5, 6 }) turned |= Math.Abs(placed[i] - last[i]) > 1e-9;
+            if (!turned) moved = new Vector3d(placed[3] - last[3], placed[7] - last[7], 0);
+        }
+        var reanchor = false;
         var lines = 0;
         var fills = 0;
 
@@ -219,7 +234,11 @@ public static class DrawingWriter
             DeleteGenerated(doc, id);
             if (before is { } old)
             {
-                var shift = place.ContentCenter - old.ContentCenter;
+                var sheetShift = place.ContentCenter - old.ContentCenter;
+                var shift = moved ?? sheetShift;
+                // 도곽째 옮긴 것이 아니면(선만 도곽 안에서 움직였거나, 돌았거나, 축척이 바뀌었으면) 주기는 다시 놓아야 제자리다:
+                // 띠에 놓인 것과 종이 좌표로 준 것은 종이에 남고, 모델 좌표로 준 것은 선을 따라간다.
+                reanchor = turned || old.Scale != place.Scale || (shift - sheetShift).Length > 1e-6;
                 if (shift.Length > 1e-6)
                 {
                     var bounds = old.Bounds;
@@ -358,13 +377,15 @@ public static class DrawingWriter
             try { layout = SheetLayout.Ensure(doc, frame, place).MainViewport.Id.ToString(); }
             catch (Exception error) { warnings.Add("레이아웃을 맞추지 못했습니다: " + error.Message); }
 
-            if (before is not { } kept || kept.Origin.DistanceTo(place.Origin) > 1e-6 || frame.Data.SheetScale != place.Scale || frame.Data.Layout != layout)
+            if (before is not { } kept || kept.Origin.DistanceTo(place.Origin) > 1e-6 || frame.Data.SheetScale != place.Scale || frame.Data.Layout != layout
+                || frame.Data.Placed is not { Length: 8 } saved || !saved.SequenceEqual(placed))
             {
                 SectionStore.SetData(doc, frame, d =>
                 {
                     d.Origin = new[] { place.Origin.X, place.Origin.Y };
                     d.SheetScale = place.Scale;
                     d.Layout = layout;
+                    d.Placed = placed;
                 }, raise: false);
             }
         }
@@ -377,7 +398,14 @@ public static class DrawingWriter
         ApplyAdditionsVisibility(doc);
         doc.Views.Redraw();
         JohoDoc.RaiseChanged(doc, JohoChange.Drawings);
-        return new WriteResult(lines, fills, output.CountByLayer(), fits, warnings, output.Seconds + watch.Elapsed.TotalSeconds, output.UnclassifiedObjects);
+        return new WriteResult(lines, fills, output.CountByLayer(), fits, warnings, output.Seconds + watch.Elapsed.TotalSeconds, output.UnclassifiedObjects) { Moved = reanchor };
+    }
+
+    /// <summary>모델 좌표가 도면에서 놓이는 자리(SectionData.Placed의 여덟 수).</summary>
+    private static double[] Placed(SectionFrame frame, SheetPlace place)
+    {
+        var map = ToSheet(frame, place) * Transform.PlanarProjection(Plane.WorldXY) * frame.ToDrawing;
+        return new[] { map.M00, map.M01, map.M02, map.M03, map.M10, map.M11, map.M12, map.M13 }.Select(v => Math.Round(v, 6)).ToArray();
     }
 
     /// <summary>

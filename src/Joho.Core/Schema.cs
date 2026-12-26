@@ -125,6 +125,11 @@ public sealed class SectionData
     public double[]? Origin { get; set; }
     /// <summary>도면을 마지막으로 쓴 때의 축척. 축척이 바뀌면 덧그린 것을 함께 옮기는 데 쓴다.</summary>
     public int? SheetScale { get; set; }
+    /// <summary>
+    /// 도면을 마지막으로 쓴 때 모델 좌표가 놓인 자리: 도면의 x = [0]·x + [1]·y + [2]·z + [3], y = [4]·x + [5]·y + [6]·z + [7].
+    /// 단면 사각형을 옮기거나 크기를 바꾸면 선이 종이에서 움직인다. 그만큼 덧그린 것을 옮기고 주기를 다시 놓는 데 쓴다.
+    /// </summary>
+    public double[]? Placed { get; set; }
     /// <summary>이 도면의 레이아웃(종이) id. 없으면 아직 만들지 않음.</summary>
     public string? Layout { get; set; }
     /// <summary>축선·레벨을 이 도면에 나타내는 방법. null이면 기본(보임, 기호는 위·왼쪽, 레벨은 왼쪽).</summary>

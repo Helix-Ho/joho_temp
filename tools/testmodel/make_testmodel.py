@@ -117,6 +117,9 @@ add("주변", box(18000, 0, -SLAB, 24000, 9000, 9500))
 add("주변::나무", rg.Sphere(rg.Point3d(-4000, 2000, 2800), 1800).ToBrep())
 add("주변::나무", rg.Cylinder(rg.Circle(rg.Plane(rg.Point3d(-4000, 2000, -SLAB), rg.Vector3d.ZAxis), 150), 1600).ToBrep(True, True))
 
+# ---- 기초: 땅속에 묻혀 있고 지붕보다 넓다. 위에서 보면 대지에 가려 한 줄도 그려지지 않는다(외곽선의 덩어리에 들면 안 된다).
+add("구조::기초", box(-1500, -1500, -1000, W + 1500, D + 1500, -400))
+
 # ---- 슬래브
 stair_hole = box(900, 5200, H - SLAB - 10, 4400, 6400, H + 10)
 add("구조::슬래브", box(0, 0, -SLAB, W, D, 0))
