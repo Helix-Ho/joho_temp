@@ -252,26 +252,37 @@ public class Revision1Tests
 {
     private static readonly Standard Std = Standard.LoadBuiltIn();
 
-    // 점 하나로 만드는 단면의 크기: 종이 위 264×210mm(도면 칸에서 바깥 자리의 띠를 뺀 크기).
+    // 점 하나로 만드는 단면의 크기: 도면 칸(352×279)에서 위·왼쪽의 띠(36)와 오른쪽·아래의 여백(10)을 뺀 306×233mm.
     [Theory]
-    [InlineData(200, 52_800, 42_000)]
-    [InlineData(100, 26_400, 21_000)]
-    [InlineData(50, 13_200, 10_500)]
+    [InlineData(200, 61_200, 46_600)]
+    [InlineData(100, 30_600, 23_300)]
+    [InlineData(50, 15_300, 11_650)]
     public void FitSizeLeavesRoomForGridAndDimensions(int scale, double width, double height)
     {
         var paper = Std.DefaultPaper;
         Assert.Equal((width, height), PaperFit.FitSize(paper, scale));
         Assert.True(PaperFit.Fits(paper, scale, width, height));
-        // 사방에 30mm 이상 남는다.
-        Assert.True(paper.AreaWidth - paper.FitWidth >= 60 && paper.AreaHeight - paper.FitHeight >= 60);
+        Assert.Equal(new[] { 16 + 36.0, 9 + 10, 368 - 10, 288 - 36 }, paper.ContentArea);
     }
 
+    // 표준도의 띠: 도면 칸의 끝에서 축선 기호 20, 치수선 32·28·24(안쪽 단부터), 안쪽 끝 36. 위와 왼쪽에만 있다.
     [Fact]
-    public void FitSizeFallsBackWhenStandardHasNone()
+    public void BandFollowsTheStandardSheet()
+    {
+        var band = Std.DefaultPaper.Band;
+        Assert.Equal(new[] { "top", "left" }, band.Sides);
+        Assert.Equal((20, 36, 10), (band.Grid, band.Inner, band.Margin));
+        Assert.Equal(new[] { 32.0, 28, 24 }, band.Dims);
+        Assert.Equal((36, 10), (band.Depth("top"), band.Depth("bottom")));
+    }
+
+    // fitArea를 적은 표준 사본은 그 크기를 쓴다.
+    [Fact]
+    public void FitAreaOverridesTheContentArea()
     {
         var paper = Std.Clone().DefaultPaper;
-        paper.FitArea = null;
-        Assert.Equal((paper.AreaWidth - 70, paper.AreaHeight - 70), (paper.FitWidth, paper.FitHeight));
+        paper.FitArea = new[] { 264.0, 210 };
+        Assert.Equal((264, 210), (paper.FitWidth, paper.FitHeight));
     }
 
     [Fact]
@@ -358,11 +369,12 @@ public class PaperOverflowTests
     public void ContentOutsideTheAreaIsReportedByAmount()
     {
         double w = 12_000, h = 6_000;
-        // 도면 칸 7,040×5,580 → 가로 허용 범위 2,480~9,520, 세로 210~5,790
+        // 도면 칸 7,040×5,580. 사각형의 중심은 내용 칸의 중심(도면 칸의 중심에서 오른쪽 13mm, 아래 13mm = 260)에 놓인다
+        // → 가로 허용 범위 2,220~9,260, 세로 470~6,050
         var content = new[] { 2_000.0, 300, 9_600, 5_900 };
         var (x, y) = PaperFit.Overflow(Paper, 20, w, h, content);
-        Assert.Equal(480 + 80, x, 6);
-        Assert.Equal(110, y, 6);
+        Assert.Equal(220 + 340, x, 6);
+        Assert.Equal(170, y, 6);
         Assert.Equal(30, PaperFit.SuggestScaleForContent(Paper, w, h, content));
     }
 

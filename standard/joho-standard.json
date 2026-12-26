@@ -183,7 +183,7 @@
    "titleBlock": "joho_title_2206",
    "font": "NanumSquare",
    "drawingArea": [16, 9, 368, 288],
-   "fitArea": [264, 210],
+   "band": {"sides": ["top", "left"], "grid": 20, "dims": [32, 28, 24], "inner": 36, "margin": 10},
    "fields": {
     "project1": {"label": "공사 위치", "x": 409.0, "y": 275.41, "height": 1.0, "justify": "BottomRight"},
     "project2": {"label": "시설 이름", "x": 409.0, "y": 270.41, "height": 1.0, "justify": "BottomRight"},
@@ -207,7 +207,7 @@
    "note": {"height": 1.5, "layer": "J-ANNO-NOTE", "use": "주기"},
    "title": {"height": 3.0, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
   },
-  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.5, "dot": 0.8, "extension": "short", "extensionLength": 4.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
+  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.5, "bandLayer": "J-ST-AXIS-DIM", "bandTextHeight": 2.0, "dot": 0.8, "extension": "short", "extensionLength": 4.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
                 "firstOffset": 8, "tierSpacing": 4, "tiers": 3, "thousands": true},
   "grid": {"symbol": "grid", "lineLayer": "J-ST-AXIS-CEN", "offset": 20, "overshoot": 4},
   "level": {"layer": "J-ANNO-LEVEL", "symbol": "level", "symbolAbove": "level-above", "symbolBelow": "level-below", "markSymbol": "level-mark", "length": 23, "offset": 20, "clearance": 6.5,

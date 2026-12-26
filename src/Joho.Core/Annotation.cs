@@ -85,6 +85,7 @@ public sealed class AnnotationDef
     {
         foreach (var (name, style) in Text) yield return ($"주기 문자 '{name}'", style.Layer);
         yield return ("주기 치수", Dimension.Layer);
+        yield return ("주기 축선 치수", Dimension.BandLayer);
         yield return ("주기 축선", Grid.LineLayer);
         yield return ("주기 레벨", Level.Layer);
         yield return ("주기 지시선", Leader.Layer);
@@ -115,6 +116,9 @@ public sealed class DimensionDef
 {
     public string Layer { get; set; } = "J-ANNO-DIM";
     public double TextHeight { get; set; } = 1.5;
+    /// <summary>종이의 띠에 놓는 치수(축선 치수)의 레이어와 글자 높이.</summary>
+    public string BandLayer { get; set; } = "J-ST-AXIS-DIM";
+    public double BandTextHeight { get; set; } = 2.0;
     /// <summary>치수선 끝의 점 지름.</summary>
     public double Dot { get; set; } = 0.8;
     /// <summary>치수 보조선이 잰 점에서 떨어지는 거리.</summary>
@@ -127,11 +131,11 @@ public sealed class DimensionDef
     public double ExtensionLength { get; set; } = 4.0;
     /// <summary>글자와 치수선 사이.</summary>
     public double TextGap { get; set; } = 0.6;
-    /// <summary>도면 내용의 끝에서 첫째 단까지.</summary>
+    /// <summary>종이의 띠가 없는 쪽이나 around로 상자를 준 묶음에서: 그 상자의 끝에서 첫째 단까지.</summary>
     public double FirstOffset { get; set; } = 8;
     /// <summary>단과 단 사이.</summary>
     public double TierSpacing { get; set; } = 4;
-    /// <summary>바깥 치수의 단 수. 이 바깥은 축선 기호와 레벨의 자리다.</summary>
+    /// <summary>띠 밖에서 쓰는 바깥 치수의 단 수(띠의 단 수는 종이의 band.dims).</summary>
     public int Tiers { get; set; } = 3;
     /// <summary>1,000 단위에 쉼표를 넣는다(6,630).</summary>
     public bool Thousands { get; set; } = true;
@@ -149,7 +153,7 @@ public sealed class GridDef
     /// <summary>축선 끝의 기호(기호 모음의 이름). 원점이 축선의 끝, +X가 바깥쪽이다.</summary>
     public string Symbol { get; set; } = "grid";
     public string LineLayer { get; set; } = "J-ST-AXIS-CEN";
-    /// <summary>도면 내용의 끝에서 축선의 끝(기호가 시작하는 곳)까지. 치수 세 단의 바깥이다.</summary>
+    /// <summary>around로 상자를 준 묶음에서: 그 상자의 끝에서 축선의 끝(기호가 시작하는 곳)까지. 종이에서는 band.grid가 정한다.</summary>
     public double Offset { get; set; } = 20;
     /// <summary>기호가 없는 쪽에서 축선이 도면 내용을 넘어가는 길이.</summary>
     public double Overshoot { get; set; } = 4;

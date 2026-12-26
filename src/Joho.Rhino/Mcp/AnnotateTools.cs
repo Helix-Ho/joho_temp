@@ -31,12 +31,13 @@ internal static class AnnotateTools
             "A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. " +
             "Item types — " +
             "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
-            "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points, placed outside the drawn content " +
-            "on that side (tier 1 is nearest; 'overall' adds the total one tier further out; the band holds three tiers at 8, 12 and 16 mm from the content, beyond it stand the grid bubbles and level marks); or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +
+            "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points. side top and left put it in the sheet's band — " +
+            "fixed places measured from the top / left edge of the drawing area, wherever the building is: dimension lines at 32, 28, 24 mm (tier 1, 2, 3; 'overall' adds the total one tier further out), " +
+            "extension lines starting at 36 mm, grid bubbles beyond at 12–20 mm; meant for grid dimensions. side right and bottom have no band: the line goes 8, 12, 16 mm outside the drawn content. Or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +
             "extension: short|long — short (the standard's default) draws only a stub of the extension lines at the dimension line; long draws them from the measured points, for when it must be plain what is measured. " +
             "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm, segments counted as they lie on the sheet (left to right, or bottom to top — not the order the points were sent in); + moves right on the sheet (up for a vertical dimension); the overall dimension is one more value at the end — " +
             "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +
-            "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), its bubble outside the dimension tiers. " +
+            "grid {name, at, line: vertical|horizontal, bubble: top|bottom|left|right|both}: a grid line across the drawing through 'at' (and 'to' for a slanted one), pulled to the sheet's band where its bubble stands at a fixed place (top for vertical lines, left for horizontal ones by default). " +
             "level {at, name, side: left|right, layout: split|above|below}: a floor level mark outside the drawing at the height of 'at' (filled triangle on a line; the name above the line, the height below it); JOHO writes the height from the datum. " +
             "Grid lines and levels defined with joho_refs_set are drawn on every drawing automatically (set '" + Annotator.RefSet + "', owned by JOHO); use grid and level items only for a one-off. " +
             "Of two levels sent together that are too close for that (GL and the 1st floor) the upper one gets both rows above its line (above) and the lower one both below (below). " +
@@ -62,8 +63,8 @@ internal static class AnnotateTools
                 ["section"] = Prop("string", "Section id or name; it must already have a drawing."),
                 ["set"] = Prop("string", $"Name of the set these items form, e.g. '치수', '실명'. Default '{Annotator.DefaultSet}'."),
                 ["replace"] = Prop("boolean", "Default true: the existing set of this name on this drawing is replaced. false adds to it."),
-                ["around"] = Prop("array", "Two points [p, p]: the box that side-placed items (dimension side/tier, grid bubbles, level marks) stay outside of. " +
-                    "Default: everything drawn except the sheet frame and backdrop classes (ground, surrounding buildings), i.e. usually the building."),
+                ["around"] = Prop("array", "Two points [p, p]: place this set's side-placed items (dimension side/tier, grid bubbles, level marks) around this box instead of in the sheet's band. " +
+                    "Default: grid bubbles and top/left dimensions go to the sheet's band; level marks and right/bottom dimensions stay outside everything drawn except the sheet frame and backdrop classes (ground, surrounding buildings)."),
                 ["items"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{type, …} as described above." }, "Annotation items."),
             }, ["section", "items"], readOnly: false, Annotate);
 

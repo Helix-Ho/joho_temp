@@ -119,20 +119,57 @@ public static class Annotator
     }
 
     /// <summary>
-    /// 도면 위의 점이 내용 바깥이면 그 쪽(top, bottom, left, right)과 가장 가까운 치수 단을 돌려준다. 안쪽이면 null.
+    /// 그 쪽 tier단의 치수선 자리(top·bottom은 Y, left·right는 X).
+    /// 종이의 띠가 있는 쪽(banded)은 도면 칸의 끝에서 잰 고정된 자리, 아니면 상자(content)의 끝에서 바깥으로 센다.
+    /// </summary>
+    public static double DimLine(SheetPlace place, DimensionDef d, BoundingBox content, string side, int tier, bool banded)
+    {
+        if (banded)
+        {
+            var dims = place.Paper.Band.Dims;
+            return place.FromFrame(side, tier <= dims.Length ? dims[tier - 1] : dims[^1] - (tier - dims.Length) * d.TierSpacing);
+        }
+        var offset = (d.FirstOffset + (tier - 1) * d.TierSpacing) * place.Scale;
+        return side switch
+        {
+            "top" => content.Max.Y + offset,
+            "bottom" => content.Min.Y - offset,
+            "left" => content.Min.X - offset,
+            _ => content.Max.X + offset,
+        };
+    }
+
+    /// <summary>
+    /// 도면 위의 점이 놓인 치수 자리: 그 쪽(top, bottom, left, right), 가장 가까운 단, 그 단의 치수선 자리(top·bottom은 Y, left·right는 X).
+    /// 종이의 띠 안이면 그 띠의 단, 띠가 없는 쪽에서 내용 바깥이면 내용에서 센 단. 그 밖이면 null.
     /// 사람이 찍은 자리를 MCP의 side·tier와 같은 자리로 맞추는 데 쓴다.
     /// </summary>
-    public static (string Side, int Tier, double Offset)? BandAt(RhinoDoc doc, SectionFrame frame, SheetPlace place, Point3d point)
+    public static (string Side, int Tier, double Line)? BandAt(RhinoDoc doc, SectionFrame frame, SheetPlace place, Point3d point)
     {
-        var box = Content(doc, frame, place);
         var d = JohoDoc.GetStandard(doc).Annotation.Dimension;
-        double left = box.Min.X - point.X, right = point.X - box.Max.X, bottom = box.Min.Y - point.Y, top = point.Y - box.Max.Y;
-        var far = Math.Max(Math.Max(left, right), Math.Max(bottom, top));
-        if (far <= 0) return null;
-        var side = far == top ? "top" : far == bottom ? "bottom" : far == left ? "left" : "right";
+        var band = place.Paper.Band;
+        // 띠: 도면 칸의 끝에서 안쪽 끝까지. 두 띠가 겹치는 모퉁이에서는 더 깊이 들어간 쪽.
+        (string Side, double Depth)? inBand = null;
+        foreach (var side in band.Sides)
+        {
+            var edge = place.FromFrame(side, 0);
+            var depth = (side switch { "top" => edge - point.Y, "bottom" => point.Y - edge, "left" => point.X - edge, _ => edge - point.X }) / place.Scale;
+            if (depth < band.Inner && (inBand is null || depth < inBand.Value.Depth)) inBand = (side, depth);
+        }
+        if (inBand is { } hit)
+        {
+            var nearest = Enumerable.Range(0, band.Dims.Length).OrderBy(i => Math.Abs(band.Dims[i] - hit.Depth)).First() + 1;
+            return (hit.Side, nearest, DimLine(place, d, BoundingBox.Empty, hit.Side, nearest, true));
+        }
+        var box = Content(doc, frame, place);
+        var far = 0.0;
+        string? outside = null;
+        foreach (var (side, amount) in new[] { ("top", point.Y - box.Max.Y), ("bottom", box.Min.Y - point.Y), ("left", box.Min.X - point.X), ("right", point.X - box.Max.X) })
+            if (!band.Has(side) && amount > far) (outside, far) = (side, amount);
+        if (outside is null) return null;
         var tier = (int)Math.Round((far / place.Scale - d.FirstOffset) / d.TierSpacing, MidpointRounding.AwayFromZero) + 1;
         tier = Math.Clamp(tier, 1, Math.Max(d.Tiers, 1));
-        return (side, tier, (d.FirstOffset + (tier - 1) * d.TierSpacing) * place.Scale);
+        return (outside, tier, DimLine(place, d, box, outside, tier, false));
     }
 
     /// <summary>배경 분류만 쓰는 J 레이어.</summary>
@@ -211,12 +248,13 @@ public static class Annotator
     /// 보조선의 방식(짧게 / 길게)마다 스타일이 하나다. 표준의 기본 방식이 'JOHO 1:100'이고,
     /// 다른 방식은 치수 하나하나가 고를 때만 생긴다('JOHO 1:100 긴 보조선').
     /// </remarks>
-    public static DimensionStyle EnsureDimStyle(RhinoDoc doc, Standard std, int scale, string? extension = null)
+    public static DimensionStyle EnsureDimStyle(RhinoDoc doc, Standard std, int scale, string? extension = null, bool band = false)
     {
         var a = std.Annotation;
-        var standard = a.Dimension.Extension == "long" ? "long" : "short";
+        // 띠의 치수(축선 치수)는 보조선이 띠의 안쪽 끝에서 치수선까지 가고(long), 글자가 크다.
+        var standard = band ? "long" : a.Dimension.Extension == "long" ? "long" : "short";
         var mode = extension ?? standard;
-        var name = $"JOHO 1:{scale}" + (mode == standard ? "" : mode == "long" ? " 긴 보조선" : " 짧은 보조선");
+        var name = $"JOHO 1:{scale}" + (band ? " 축선" : "") + (mode == standard ? "" : mode == "long" ? " 긴 보조선" : " 짧은 보조선");
         // 글자와 같은 규칙(DrawingWriter.MakeText): 레이아웃 주석 축척이 켜져 있으면 종이 크기 + 축척, 꺼져 있으면 축척배로 키운 크기.
         var scaled = doc.LayoutSpaceAnnotationScalingEnabled;
         var k = scaled ? 1.0 : scale;
@@ -226,7 +264,7 @@ public static class Annotator
             style.Name = name;
             if (font is not null) style.Font = font;
             style.DimensionScale = scaled ? scale : 1.0;
-            style.TextHeight = a.Dimension.TextHeight * k;
+            style.TextHeight = (band ? a.Dimension.BandTextHeight : a.Dimension.TextHeight) * k;
             style.TextGap = a.Dimension.TextGap * k;
             style.ArrowType1 = DimensionStyle.ArrowType.Dot;
             style.ArrowType2 = DimensionStyle.ArrowType.Dot;
@@ -299,6 +337,7 @@ public static class Annotator
             font = DrawingLayers.TitleFont(std, Place.Paper);
             solid = doc.HatchPatterns.FindName("Solid")?.Index ?? 0;
             var content = BoundingBox.Empty;
+            aroundGiven = around is not null;
             if (around is JsonArray { Count: 2 } corners)
                 content = new BoundingBox(new[] { Point(corners[0], "around[0]"), Point(corners[1], "around[1]") });
             else if (around is not null) throw new ArgumentException("'around'는 두 점 [p, p]입니다.");
@@ -307,6 +346,10 @@ public static class Annotator
         }
 
         private double Mm(double paper) => paper * S;
+
+        private readonly bool aroundGiven;
+        /// <summary>그 쪽에 종이의 띠가 있는가. around로 상자를 준 묶음은 그 상자의 둘레에 놓으므로 종이의 띠를 쓰지 않는다.</summary>
+        private bool Banded(string side) => !aroundGiven && Place.Paper.Band.Has(side);
 
         /// <summary>이 요청의 레벨들이 놓일 높이. 가까운 것끼리 비켜 적기 위해 먼저 본다(틀린 항목은 그릴 때 알린다).</summary>
         public void CollectLevels(IReadOnlyList<JsonObject> items)
@@ -661,31 +704,37 @@ public static class Annotator
             }
             var tier = item.Int("tier") ?? 1;
             if (tier < 1) throw new ArgumentException("tier는 1 이상입니다(1이 도면에 가장 가깝다).");
-            // 바깥 치수의 자리는 세 단이다. 넘으면 축선 기호·레벨의 자리와 겹친다(막지는 않는다).
-            if (side is not null && tier + (item.Bool("overall") == true ? 1 : 0) > d.Tiers)
-                Warnings.Add($"치수가 {d.Tiers}단을 넘었습니다({side} {tier}단{(item.Bool("overall") == true ? " + 전체" : "")}). 그 바깥은 축선 기호와 레벨의 자리입니다. 단을 줄이거나 도면 안에 through로 놓으세요.");
-            var offset = Mm(d.FirstOffset + (tier - 1) * d.TierSpacing);
+            var banded = side is not null && Banded(side);
+            // 바깥 치수의 자리는 정해진 단까지다. 넘으면 축선 기호의 자리와 겹친다(막지는 않는다).
+            var tiers = banded ? Place.Paper.Band.Dims.Length : d.Tiers;
+            if (side is not null && tier + (item.Bool("overall") == true ? 1 : 0) > tiers)
+                Warnings.Add($"치수가 {tiers}단을 넘었습니다({side} {tier}단{(item.Bool("overall") == true ? " + 전체" : "")}). 그 바깥은 축선 기호와 레벨의 자리입니다. 단을 줄이거나 도면 안에 through로 놓으세요.");
+            double LineAt(int t) => DimLine(Place, d, Content, side!, t, banded);
             var normal = new Vector3d(-direction.Y, direction.X, 0);
             var linePoint = side switch
             {
-                "top" => new Point3d(points[0].X, Content.Max.Y + offset, 0),
-                "bottom" => new Point3d(points[0].X, Content.Min.Y - offset, 0),
-                "left" => new Point3d(Content.Min.X - offset, points[0].Y, 0),
-                "right" => new Point3d(Content.Max.X + offset, points[0].Y, 0),
+                "top" or "bottom" => new Point3d(points[0].X, LineAt(tier), 0),
+                "left" or "right" => new Point3d(LineAt(tier), points[0].Y, 0),
                 _ => through!.Value,
             };
-            // 이름으로 준 점은 그 기준선 위 어디에서 재도 값이 같다: 보조선이 도면을 가로지르지 않도록
-            // 치수선 쪽 내용의 가장자리(through로 준 치수는 치수선)까지 기준선을 따라 옮긴다.
+            // 보조선이 시작하는 선. 띠의 치수는 띠의 안쪽 끝(보조선이 정확히 거기서 시작하도록 잰 점은 떨어지는 거리만큼 안쪽),
+            // 띠 밖의 바깥 치수는 내용의 가장자리, through로 준 치수는 치수선.
+            var inner = banded ? Place.FromFrame(side!, Place.Paper.Band.Inner + d.ExtensionOffset) : 0;
+            var edge = side switch
+            {
+                "top" => new Point3d(0, banded ? inner : Content.Max.Y, 0),
+                "bottom" => new Point3d(0, banded ? inner : Content.Min.Y, 0),
+                "left" => new Point3d(banded ? inner : Content.Min.X, 0, 0),
+                "right" => new Point3d(banded ? inner : Content.Max.X, 0, 0),
+                _ => linePoint,
+            };
+            // 띠의 치수는 보조선이 띠 안에만 있다: 잰 점을 모두 띠의 안쪽 끝으로 옮긴다(잰 값은 그대로다).
+            if (banded)
+                for (var i = 0; i < points.Count; i++)
+                    points[i] = direction.X != 0 ? new Point3d(points[i].X, edge.Y, 0) : new Point3d(edge.X, points[i].Y, 0);
+            // 이름으로 준 점은 그 기준선 위 어디에서 재도 값이 같다: 보조선이 도면을 가로지르지 않도록 그 선까지 기준선을 따라 옮긴다.
             if (item["points"] is JsonArray raw)
             {
-                var edge = side switch
-                {
-                    "top" => new Point3d(0, Content.Max.Y, 0),
-                    "bottom" => new Point3d(0, Content.Min.Y, 0),
-                    "left" => new Point3d(Content.Min.X, 0, 0),
-                    "right" => new Point3d(Content.Max.X, 0, 0),
-                    _ => linePoint,
-                };
                 for (var i = 0; i < raw.Count && i < points.Count; i++)
                 {
                     if (raw[i] is not JsonValue value || !value.TryGetValue<string>(out var name)) continue;
@@ -716,7 +765,7 @@ public static class Annotator
             // 보조선: 표준의 기본 방식을 쓰거나, 이 치수만 short / long으로 정한다.
             var extension = item.Str("extension");
             if (extension is not (null or "short" or "long")) throw new ArgumentException("extension은 short 또는 long입니다.");
-            var style = extension is null ? DimStyle : EnsureDimStyle(doc, std, Place.Scale, extension);
+            var style = banded ? EnsureDimStyle(doc, std, Place.Scale, extension, band: true) : extension is null ? DimStyle : EnsureDimStyle(doc, std, Place.Scale, extension);
             void One(Point3d from, Point3d to, Point3d at, int index)
             {
                 var dimension = LinearDimension.Create(AnnotationType.Rotated, style, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
@@ -733,14 +782,20 @@ public static class Annotator
                     var sign = dimension.Plane.XAxis * direction >= 0 ? 1.0 : -1.0;
                     dimension.TextPosition = new Point2d(position.X + sign * Mm(shift), position.Y);
                 }
-                Keep(doc.Objects.AddLinearDimension(dimension, Attributes(LayerOf(item, d.Layer))));
+                Keep(doc.Objects.AddLinearDimension(dimension, Attributes(LayerOf(item, banded ? d.BandLayer : d.Layer))));
             }
             for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1);
             if (overall)
             {
                 // 전체 치수는 한 단 바깥에 둔다. 바깥 = 잰 점들에서 치수선 쪽.
                 var outward = (linePoint - chain[0]) * normal >= 0 ? normal : -normal;
-                One(chain[0], chain[^1], linePoint + outward * Mm(d.TierSpacing), chain.Count - 1);
+                var next = side switch
+                {
+                    "top" or "bottom" => new Point3d(linePoint.X, LineAt(tier + 1), 0),
+                    "left" or "right" => new Point3d(LineAt(tier + 1), linePoint.Y, 0),
+                    _ => linePoint + outward * Mm(d.TierSpacing),
+                };
+                One(chain[0], chain[^1], next, chain.Count - 1);
             }
         }
 
@@ -839,10 +894,12 @@ public static class Annotator
             var d = a.Dimension;
             var grids = new List<(Guid Id, Curve Curve)>();
             var dims = new List<(Guid Id, LinearDimension Dim)>();
+            // 축선과, 띠에서 축선을 기호까지 잇는 선(기호의 레이어).
+            var gridLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { a.Grid.LineLayer, a.FindSymbol(a.Grid.Symbol).Layer };
             foreach (var obj in Objects(doc, sectionId))
             {
                 if (obj.Geometry is LinearDimension dim) dims.Add((obj.Id, dim));
-                else if (obj.Geometry is Curve curve && doc.Layers[obj.Attributes.LayerIndex].Name == a.Grid.LineLayer) grids.Add((obj.Id, curve));
+                else if (obj.Geometry is Curve curve && gridLayers.Contains(doc.Layers[obj.Attributes.LayerIndex].Name)) grids.Add((obj.Id, curve));
             }
             var created = Created.ToHashSet();
             // 구간보다 넓은 숫자는 Rhino가 옆으로 밀어 그린다(그 자리는 알 수 없다). 숫자의 폭은 문서에 넣은 뒤에 잰다.
@@ -862,7 +919,7 @@ public static class Annotator
                     "그 치수의 shift로 자리를 정하거나(구간마다 종이 mm), 좁은 구간을 옆 구간과 합치세요.");
             if (grids.Count == 0) return;
             var crossed = new List<string>();
-            var band = Mm(d.TextGap + d.TextHeight);
+            var band = Mm(d.TextGap + Math.Max(d.TextHeight, d.BandTextHeight));
             foreach (var (id, dim) in dims)
             {
                 if (moved.Contains(id)) continue;
@@ -918,16 +975,34 @@ public static class Annotator
             Point3d On(double t) => at + along * ((t - origin) / rate);
             var low = bubble is "bottom" or "left" or "both";
             var high = bubble is "top" or "right" or "both";
-            var start = On(low ? min - Mm(g.Offset) : min - Mm(g.Overshoot));
-            var end = On(high ? max + Mm(g.Offset) : max + Mm(g.Overshoot));
+            // 기호가 있는 끝: 종이 위에서는 축선을 그 쪽의 띠까지 끌어온다(띠의 안쪽 끝까지가 축선, 거기서 기호까지는 기호의 선).
+            // 띠가 없는 쪽은 여백에 기호를 둔다. around로 상자를 준 묶음은 그 상자에서 센다.
+            (double Line, double Symbol) End(string side, bool given, double edge, double sign)
+            {
+                if (!given) return (edge + sign * Mm(g.Overshoot), double.NaN);
+                if (aroundGiven) return (edge + sign * Mm(g.Offset), edge + sign * Mm(g.Offset));
+                var band = Place.Paper.Band;
+                return band.Has(side) ? (Place.FromFrame(side, band.Inner), Place.FromFrame(side, band.Grid)) : (Place.FromFrame(side, band.Margin), Place.FromFrame(side, band.Margin));
+            }
+            var (startLine, startSymbol) = End(vertical ? "bottom" : "left", low, min, -1);
+            var (endLine, endSymbol) = End(vertical ? "top" : "right", high, max, +1);
             var texts = new Dictionary<string, string> { ["name"] = name };
+            var symbolLayer = a.FindSymbol(g.Symbol).Layer;
             BeginGroup();
             try
             {
-                Line(start, end, LayerOf(item, g.LineLayer));
+                Line(On(startLine), On(endLine), LayerOf(item, g.LineLayer));
                 // 기호는 축선의 끝에서 바깥으로 놓인다.
-                if (low) Symbol(g.Symbol, start, -along, new Vector3d(along.Y, -along.X, 0), texts);
-                if (high) Symbol(g.Symbol, end, along, new Vector3d(-along.Y, along.X, 0), texts);
+                if (low)
+                {
+                    if (Math.Abs(startSymbol - startLine) > 1e-6) Line(On(startLine), On(startSymbol), symbolLayer);
+                    Symbol(g.Symbol, On(startSymbol), -along, new Vector3d(along.Y, -along.X, 0), texts);
+                }
+                if (high)
+                {
+                    if (Math.Abs(endSymbol - endLine) > 1e-6) Line(On(endLine), On(endSymbol), symbolLayer);
+                    Symbol(g.Symbol, On(endSymbol), along, new Vector3d(-along.Y, along.X, 0), texts);
+                }
             }
             finally { EndGroup(); }
         }

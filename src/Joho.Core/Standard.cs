@@ -117,6 +117,10 @@ public sealed class Standard
         foreach (var (id, p) in Paper)
         {
             if (p.DrawingArea.Length != 4) problems.Add($"종이 {id}: drawingArea는 [x0,y0,x1,y1]");
+            var band = p.Band;
+            if (band.Sides.Any(side => side is not ("top" or "bottom" or "left" or "right"))) problems.Add($"종이 {id}: band.sides는 top, bottom, left, right");
+            if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0)
+                problems.Add($"종이 {id}: band는 grid < dims의 값들 < inner 여야 한다");
             NeedLayer(p.FieldLayer, $"종이 {id} 글자 레이어");
         }
         return problems;
@@ -327,9 +331,10 @@ public sealed class PaperDef
     public string Font { get; set; } = "";
     /// <summary>도면이 들어가는 칸 [x0, y0, x1, y1].</summary>
     public double[] DrawingArea { get; set; } = Array.Empty<double>();
+    /// <summary>축선 기호와 축선 치수가 놓이는 띠. 도면 칸의 끝에서 잰 고정된 자리다.</summary>
+    public BandDef Band { get; set; } = new();
     /// <summary>
-    /// 점 하나로 단면을 만들 때의 사각형 크기 [폭, 높이](종이 위 mm). 도면 칸에서 축선 기호와 치수 자리를 뺀 크기다.
-    /// 없으면 도면 칸에서 사방 35mm를 뺀다.
+    /// 점 하나로 단면을 만들 때의 사각형 크기 [폭, 높이](종이 위 mm). 없으면 도면 칸에서 띠와 여백을 뺀 크기(ContentArea)다.
     /// </summary>
     public double[]? FitArea { get; set; }
     public Dictionary<string, FieldDef> Fields { get; set; } = new();
@@ -337,8 +342,36 @@ public sealed class PaperDef
 
     [JsonIgnore] public double AreaWidth => DrawingArea[2] - DrawingArea[0];
     [JsonIgnore] public double AreaHeight => DrawingArea[3] - DrawingArea[1];
-    [JsonIgnore] public double FitWidth => FitArea is { Length: 2 } f && f[0] > 0 ? Math.Min(f[0], AreaWidth) : Math.Max(AreaWidth - 70, AreaWidth / 2);
-    [JsonIgnore] public double FitHeight => FitArea is { Length: 2 } f && f[1] > 0 ? Math.Min(f[1], AreaHeight) : Math.Max(AreaHeight - 70, AreaHeight / 2);
+    /// <summary>도면 내용이 들어가는 칸 [x0, y0, x1, y1]: 도면 칸에서 띠가 있는 쪽은 띠를, 없는 쪽은 여백을 뺀다. 도면은 이 칸의 가운데에 놓인다.</summary>
+    [JsonIgnore] public double[] ContentArea => new[]
+    {
+        DrawingArea[0] + Band.Depth("left"), DrawingArea[1] + Band.Depth("bottom"),
+        DrawingArea[2] - Band.Depth("right"), DrawingArea[3] - Band.Depth("top"),
+    };
+    [JsonIgnore] public double FitWidth => FitArea is { Length: 2 } f && f[0] > 0 ? Math.Min(f[0], AreaWidth) : Math.Max(ContentArea[2] - ContentArea[0], AreaWidth / 2);
+    [JsonIgnore] public double FitHeight => FitArea is { Length: 2 } f && f[1] > 0 ? Math.Min(f[1], AreaHeight) : Math.Max(ContentArea[3] - ContentArea[1], AreaHeight / 2);
+}
+
+/// <summary>
+/// 종이 위의 띠(종이 mm, 도면 칸의 끝에서 안쪽으로 잰다). 표준도의 레이아웃 그대로:
+/// 축선 기호(원 12~18, 꼬리 18~20) · 치수선 24, 28, 32 · 띠의 안쪽 끝 36. 축선은 안쪽 끝까지 끌어오고 치수 보조선은 거기서 시작한다.
+/// </summary>
+public sealed class BandDef
+{
+    /// <summary>띠가 있는 쪽(top, bottom, left, right).</summary>
+    public string[] Sides { get; set; } = { "top", "left" };
+    /// <summary>축선 기호가 시작하는 곳(기호는 여기서 바깥으로 놓인다).</summary>
+    public double Grid { get; set; } = 20;
+    /// <summary>치수선의 자리. 안쪽 단(1단)부터.</summary>
+    public double[] Dims { get; set; } = { 32, 28, 24 };
+    /// <summary>띠의 안쪽 끝. 내용은 이 안에 담는다.</summary>
+    public double Inner { get; set; } = 36;
+    /// <summary>띠가 없는 쪽에 비우는 여백. 그 쪽에 축선 기호를 두면 여기에 놓인다.</summary>
+    public double Margin { get; set; } = 10;
+
+    public bool Has(string side) => Array.IndexOf(Sides, side) >= 0;
+    /// <summary>그 쪽에서 내용이 물러나는 깊이.</summary>
+    public double Depth(string side) => Has(side) ? Inner : Margin;
 }
 
 /// <summary>표제란의 글자 칸 하나.</summary>

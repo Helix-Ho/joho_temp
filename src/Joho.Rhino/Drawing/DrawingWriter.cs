@@ -15,7 +15,23 @@ public readonly record struct SheetPlace(Point3d Origin, int Scale, PaperDef Pap
     public BoundingBox Bounds => new(Origin, Origin + new Vector3d(Width, Height, 0));
     /// <summary>종이 위 mm → 모델 좌표.</summary>
     public Point3d At(double x, double y) => Origin + new Vector3d(x * Scale, y * Scale, 0);
-    public Point3d AreaCenter => At((Paper.DrawingArea[0] + Paper.DrawingArea[2]) / 2, (Paper.DrawingArea[1] + Paper.DrawingArea[3]) / 2);
+    /// <summary>도면 내용이 놓이는 칸(도면 칸에서 띠와 여백을 뺀 것)의 가운데.</summary>
+    public Point3d ContentCenter
+    {
+        get { var c = Paper.ContentArea; return At((c[0] + c[2]) / 2, (c[1] + c[3]) / 2); }
+    }
+    /// <summary>도면 칸의 그 쪽(top, bottom, left, right) 끝에서 안으로 mm 들어온 자리. top·bottom은 Y, left·right는 X.</summary>
+    public double FromFrame(string side, double mm)
+    {
+        var area = Paper.DrawingArea;
+        return side switch
+        {
+            "top" => At(0, area[3] - mm).Y,
+            "bottom" => At(0, area[1] + mm).Y,
+            "left" => At(area[0] + mm, 0).X,
+            _ => At(area[2] - mm, 0).X,
+        };
+    }
 }
 
 /// <param name="FitsPaper">그려진 내용이 종이의 도면 칸 안에 있는가(단면 사각형이 칸보다 큰 것은 상관없다).</param>
@@ -152,10 +168,10 @@ public static class DrawingWriter
         return box.IsValid ? new[] { box.Min.X, box.Min.Y, box.Max.X, box.Max.Y } : null;
     }
 
-    /// <summary>도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 도면 칸 가운데에 둔다.</summary>
+    /// <summary>도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 내용이 놓이는 칸(도면 칸에서 띠와 여백을 뺀 것)의 가운데에 둔다.</summary>
     public static Transform ToSheet(SectionFrame frame, SheetPlace place)
     {
-        var center = place.AreaCenter;
+        var center = place.ContentCenter;
         return Transform.Translation(center.X - frame.Width / 2, center.Y - frame.Height / 2, 0);
     }
 
@@ -203,7 +219,7 @@ public static class DrawingWriter
             DeleteGenerated(doc, id);
             if (before is { } old)
             {
-                var shift = place.AreaCenter - old.AreaCenter;
+                var shift = place.ContentCenter - old.ContentCenter;
                 if (shift.Length > 1e-6)
                 {
                     var bounds = old.Bounds;

@@ -109,7 +109,7 @@ public static class PaperFit
     }
 
     /// <summary>
-    /// 1:scale에서 점 하나로 만드는 단면 사각형의 크기(모델 단위 mm). 도면 칸에 축선과 치수를 그릴 자리를 남긴 크기다.
+    /// 1:scale에서 점 하나로 만드는 단면 사각형의 크기(모델 단위 mm). 도면 칸에서 축선·치수의 띠와 여백을 뺀 크기다.
     /// </summary>
     public static (double Width, double Height) FitSize(PaperDef paper, int scale) =>
         (paper.FitWidth * scale, paper.FitHeight * scale);
@@ -119,7 +119,8 @@ public static class PaperFit
 
     /// <summary>
     /// 그려진 내용이 종이의 도면 칸 밖으로 나간 길이(모델 mm, 가로·세로). 둘 다 0이면 들어간다.
-    /// 도면은 단면 사각형의 중심을 도면 칸의 중심에 두고 놓으므로, 사각형이 칸보다 커도 내용이 칸 안에 있으면 괜찮다.
+    /// 도면은 단면 사각형의 중심을 내용이 놓이는 칸(도면 칸에서 띠와 여백을 뺀 것)의 중심에 두고 놓으므로,
+    /// 사각형이 칸보다 커도 내용이 도면 칸 안에 있으면 괜찮다.
     /// </summary>
     /// <param name="width">단면 사각형의 폭.</param>
     /// <param name="height">단면 사각형의 높이.</param>
@@ -127,15 +128,17 @@ public static class PaperFit
     public static (double X, double Y) Overflow(PaperDef paper, int scale, double width, double height, double[]? content, double tolerance = 0.01)
     {
         if (content is not { Length: 4 }) return (0, 0);
-        var (w, h) = ModelSize(paper, scale);
-        double Over(double min, double max, double size, double area)
+        double[] area = paper.DrawingArea, inner = paper.ContentArea;
+        // 사각형의 중심에서 도면 칸의 양 끝까지(모델 mm).
+        double Over(double min, double max, double size, double before, double after)
         {
-            var low = (size - area) / 2;
-            var high = (size + area) / 2;
+            var low = size / 2 - before * scale;
+            var high = size / 2 + after * scale;
             var over = Math.Max(0, low - min) + Math.Max(0, max - high);
             return over <= tolerance ? 0 : over;
         }
-        return (Over(content[0], content[2], width, w), Over(content[1], content[3], height, h));
+        double cx = (inner[0] + inner[2]) / 2, cy = (inner[1] + inner[3]) / 2;
+        return (Over(content[0], content[2], width, cx - area[0], area[2] - cx), Over(content[1], content[3], height, cy - area[1], area[3] - cy));
     }
 
     /// <summary>내용이 도면 칸에 들어가는 가장 큰 상용 축척. 없으면 가장 작은 축척.</summary>

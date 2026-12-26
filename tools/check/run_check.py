@@ -127,12 +127,12 @@ def main():
 
     print("점으로 만들기")
     p = must("joho_section_create", {"kind": "point", "name": "점 평면", "center": [6000, 4000, 1200]})
-    check("기본 축척 1/200, 크기는 종이 위 264×210mm", p["scale"] == 200 and p["width"] == 52800 and p["height"] == 42000 and p["rect_fits_a3"], p)
-    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 26400, 4000 - 21000, 1200] and p["view_direction"] == [0, 0, -1], p)
+    check("기본 축척 1/200, 크기는 종이 위 306×233mm(도면 칸에서 띠와 여백을 뺀 칸)", p["scale"] == 200 and p["width"] == 61200 and p["height"] == 46600 and p["rect_fits_a3"], p)
+    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 30600, 4000 - 23300, 1200] and p["view_direction"] == [0, 0, -1], p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] == to_end(1200 - bounds["min"][2]) and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 정면", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100})
-    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 26400, p)
+    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 30600, p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] >= 10000 and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 우측", "center": [20000, 4000, 3000], "plane": "yz", "scale": 100, "flip": True})
@@ -481,6 +481,9 @@ def main():
                      ({"type": "revision", "points": [[0, 0, 0], [1000, 0, 0], [2000, 0, 0]]}, "넓이가 없는 변경 구름")]:
         _, failed = call("joho_annotate", {"section": plan, "set": "기호3", "replace": False, "items": [bad]})
         check(f"{why}은(는) 거절", failed)
+    must("joho_annotate", {"section": plan, "set": "띠", "items": [
+        {"type": "grid", "name": "A", "at": [3000, 0, 0], "line": "vertical", "bubble": "top"},
+        {"type": "grid", "name": "B", "at": [0, 5000, 0], "line": "horizontal", "bubble": "left"}]})
     out = tempfile.mkdtemp(prefix="joho_check_")
     exported = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": out})["files"][0]
     with open(exported["path"], encoding="utf-8", errors="replace") as dxf:
@@ -488,6 +491,19 @@ def main():
     # DXF는 (코드, 값) 두 줄씩이다. 코드 6이 개체의 선종류.
     own = [value.strip() for code, value in zip(lines[1::2], lines[2::2]) if code.strip() == "6" and value.strip().upper() != "BYLAYER"]
     check("그 도면의 DXF에 제 선종류를 가진 개체가 없다(모두 ByLayer)", exported["check"]["ok"] and not own, own[:5])
+    # 종이의 띠: 축선 기호의 원은 도면 칸(A3: x 16~368, y 9~288)의 위쪽 끝이나 왼쪽 끝에서 15mm(원 12~18)에 있다. 건물의 자리와 상관없다.
+    scale = next(x["scale"] for x in must("joho_section_list", {})["sections"] if x["name"] == plan)
+    pairs = list(zip((x.strip() for x in lines[1::2]), (x.strip() for x in lines[2::2])))
+    bubbles, entity = [], None
+    for code, value in pairs:
+        if code == "0":
+            if entity and entity.get("0") == "CIRCLE" and entity.get("8") == "J-ST-AXIS-BUB":
+                bubbles.append((float(entity["10"]) / scale, float(entity["20"]) / scale))
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "10", "20"):
+            entity.setdefault(code, value)
+    off = [b for b in bubbles if abs(288 - 15 - b[1]) > 0.01 and abs(16 + 15 - b[0]) > 0.01]
+    check("축선 기호는 종이의 띠에 있다(도면 칸의 위·왼쪽 끝에서 15mm)", len(bubbles) >= 2 and not off, (bubbles, off))
     shutil.rmtree(out, ignore_errors=True)
     must("joho_annotate", {"section": plan, "set": "기호3", "items": []})
     back = must("joho_annotate_read", {"section": plan, "set": "기호"})["sets"][0]["items"]

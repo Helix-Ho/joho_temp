@@ -64,28 +64,23 @@ public sealed class JohoDimCommand : Command
             picked.Add(new Point3d(point.X, point.Y, 0));
         }
 
-        // 치수선의 자리. 내용 바깥에 찍으면 그 쪽의 단에 붙는다. 아니면 찍은 자리를 지나고, 잰 방향은 Direction 옵션대로(Auto는 첫 점에서 끝 점 방향).
+        // 치수선의 자리. 종이의 띠 안(띠가 없는 쪽은 내용 바깥)에 찍으면 그 쪽의 단에 붙는다. 아니면 찍은 자리를 지나고, 잰 방향은 Direction 옵션대로(Auto는 첫 점에서 끝 점 방향).
         var place = DrawingWriter.Place(doc, frame!, allocate: false);
-        var content = Annotator.Content(doc, frame!, place);
         var free = direction switch { 1 => Vector3d.XAxis, 2 => Vector3d.YAxis, _ => picked[^1] - picked[0] };
         if (!free.Unitize()) { RhinoApp.WriteLine("JOHO: 첫 점과 끝 점이 같습니다."); return Result.Failure; }
         // 찍은 점 → (치수선 위의 한 점, 잰 방향, 붙은 단)
-        (Point3d On, Vector3d Along, (string Side, int Tier, double Offset)? Tier) Where(Point3d cursor)
+        (Point3d On, Vector3d Along, (string Side, int Tier, double Line)? Tier) Where(Point3d cursor)
         {
             if (!band || Annotator.BandAt(doc, frame!, place, cursor) is not { } hit) return (cursor, free, null);
-            return hit.Side switch
-            {
-                "top" => (new Point3d(cursor.X, content.Max.Y + hit.Offset, 0), Vector3d.XAxis, hit),
-                "bottom" => (new Point3d(cursor.X, content.Min.Y - hit.Offset, 0), Vector3d.XAxis, hit),
-                "left" => (new Point3d(content.Min.X - hit.Offset, cursor.Y, 0), Vector3d.YAxis, hit),
-                _ => (new Point3d(content.Max.X + hit.Offset, cursor.Y, 0), Vector3d.YAxis, hit),
-            };
+            return hit.Side is "top" or "bottom"
+                ? (new Point3d(cursor.X, hit.Line, 0), Vector3d.XAxis, hit)
+                : (new Point3d(hit.Line, cursor.Y, 0), Vector3d.YAxis, hit);
         }
         Point3d at;
         while (true)
         {
             var where = new GetPoint();
-            where.SetCommandPrompt("치수선이 지나는 자리 (도면 바깥에 찍으면 가까운 단에 붙습니다)");
+            where.SetCommandPrompt("치수선이 지나는 자리 (위·왼쪽의 띠에 찍으면 가까운 단에 붙습니다)");
             var toggle = new OptionToggle(band, "No", "Yes");
             var bandOption = where.AddOptionToggle("Band", ref toggle);
             where.DynamicDraw += (_, e) =>
