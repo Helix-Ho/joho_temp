@@ -212,11 +212,13 @@
   "grid": {"symbol": "grid", "lineLayer": "J-ST-AXIS-CEN", "offset": 20, "overshoot": 4},
   "level": {"layer": "J-ANNO-LEVEL", "symbol": "level", "symbolAbove": "level-above", "symbolBelow": "level-below", "markSymbol": "level-mark", "length": 23, "offset": 20, "clearance": 6.5,
             "datum": "GL", "datumZ": 0, "unit": "m"},
-  "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.5, "arrow": 1.5, "dot": 0.4, "landing": 2.5},
+  "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.5, "arrow": 1.5, "dot": 0.4, "landing": 2.5, "tick": 2.5, "lineSpacing": 2.5, "textGap": 1.0},
   "sectionMark": {"layer": "J-ANNO-ETC", "symbol": "section-head", "endSymbol": "section-end", "bubble": 6, "tail": 4.25, "offset": 20},
   "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.5, "head": 1.5, "headWidth": 0.5, "dot": 0.4},
   "break": {"layer": "J-STAIR-ETC", "size": 2.4, "overshoot": 1.5},
   "north": {"layer": "J-ANNO-ETC", "symbol": "north", "size": 5.4},
+  "detailMark": {"layer": "J-ANNO-MARK", "linetype": "STD_PROPERTY", "radius": 5, "symbol": "detail-head", "bubble": 6},
+  "revision": {"layer": "J-REV1", "chord": 2.0, "rise": 0.25},
   "symbols": {
    "grid": {"use": "축선 기호. 원점은 축선의 끝, +X가 바깥쪽", "layer": "J-ST-AXIS-BUB", "parts": [
      {"line": [[0, 0], [2, 0]]},
@@ -255,6 +257,12 @@
    ]},
    "section-head": {"use": "평면의 단면 표시. 원점은 원의 가운데, +X가 보는 방향. name은 단면 이름, sheet는 그 단면이 실린 도면 번호", "layer": "J-ANNO-ETC", "parts": [
      {"fill": [[0, 4.243], [4.243, 0], [0, -4.243]], "minus": [0, 0, 3]},
+     {"circle": [0, 0, 3]},
+     {"line": [[-3, 0], [3, 0]], "fixed": true},
+     {"text": "name", "at": [0, 1.4], "height": 1.0, "fixed": true},
+     {"text": "sheet", "at": [0, -1.0], "height": 1.0, "fixed": true}
+   ]},
+   "detail-head": {"use": "상세 표시의 원. 원점은 원의 가운데. name은 상세 이름, sheet는 그 상세가 실린 도면 번호", "layer": "J-ANNO-MARK", "parts": [
      {"circle": [0, 0, 3]},
      {"line": [[-3, 0], [3, 0]], "fixed": true},
      {"text": "name", "at": [0, 1.4], "height": 1.0, "fixed": true},

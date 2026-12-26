@@ -50,6 +50,9 @@ internal static class AnnotateTools
             "entrance / entrance-parking (tip at 'at', pointing 'toward'), slope (arrow tip at 'at'), window (number, type), room / room-number (name, number; the box fits the name), " +
             "title (number, series, sheet, title; the scale line is written by JOHO), level-mark and level-spot (placed with a level_mark item, which writes the height). " +
             "'toward' is a point the symbol's +X points at, 'angle' the same in degrees on the sheet; texts never rotate. " +
+            "detail_mark {from, to, name, sheet, bubble?}: marks the part drawn as a detail: a rounded box (two-dot chain line) with corners 'from' and 'to', a bubble with the detail's name over the number of the sheet it is on, and a line from the bubble (centre 'bubble', default outside the top-left corner) to the box. " +
+            "notes {points, to, texts: [..], side: right|left, grow: down|up}: a stacked note for a wall or floor build-up: a dot at each of 'points' (one per layer), a line through them to 'to', and from 'to' one row per text with a tick; the first row is level with 'to'. " +
+            "revision {points | from, to}: a revision cloud around a closed polygon or a rectangle; write what changed next to it with a text item on layer J-REV1. " +
             "polyline {points, layer, closed, fill}: free lines or a solid fill on any J layer. " +
             "arc {center, from, to, layer}: an arc around 'center' from 'from' to the direction of 'to', the shorter way round (a door swing: hinge, leaf end when open, leaf end when closed). " +
             "Any item may give 'layer' (a J layer name) to override its default layer. Look at the result with joho_drawing_image. More: joho_guide topic=annotation.",

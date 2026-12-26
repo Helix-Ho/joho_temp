@@ -110,7 +110,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | 명령 기록 창 | 스크립트가 수백 줄을 출력하면 Rhino가 10분 넘게 멈춘 일이 있다(NSTextView 배치). 긴 결과는 파일로 받는다 |
 | 축선과 레벨 | `RefStore`. 3D의 개체에서 읽어 도면마다 `joho_annotate`의 grid·level 항목으로 바꿔 '축선·레벨' 묶음으로 놓는다(모양은 주기와 같은 코드). 기준 개체의 변화는 `AutoUpdater`가 따로 표시해 두었다가 묶음만 다시 놓는다. 명령 `JohoGrid`, `JohoLevel` |
 | 기호 모음 | 기호의 모양은 표준의 데이터(`annotation.symbols`)이고 `Annotator.Context.Symbol`이 그린다. 축선·레벨·단면 표시·방위와 `symbol`·`level_mark` 항목이 모두 이것을 쓴다 |
-| 사람용 주기 명령 | `JohoDim`, `JohoSymbol`(`Commands/JohoAnnotateCommands.cs`). 찍은 점을 모델 좌표로 바꿔 `joho_annotate`와 같은 JSON 항목을 만들고 `Annotator.Apply`에 넘긴다. 바깥에 찍은 치수는 `Annotator.BandAt`으로 가까운 단(side·tier)에 붙는다 |
+| 사람용 주기 명령 | `JohoDim`, `JohoSymbol`, `JohoDetail`, `JohoNotes`, `JohoRevision`(`Commands/JohoAnnotateCommands.cs`). 찍은 점을 모델 좌표로 바꿔 `joho_annotate`와 같은 JSON 항목을 만들고 `Annotator.Apply`에 넘긴다. 바깥에 찍은 치수는 `Annotator.BandAt`으로 가까운 단(side·tier)에 붙는다 |
 | 대지경계선 | `ClassDef.Vertical`. 곡선을 수직면으로 보고 `DrawingEngine.CutVertical`이 단면 평면과 만나는 선만 그린다. 보이는 선·반대편 선 계산에는 넣지 않는다 |
 | 치수 숫자의 자리 | `Dimension.TextPosition`은 치수 평면의 좌표다. 세로 치수는 평면의 X축이 아래를 향하므로 잰 방향과 부호를 맞춘다. `GetTextRectangle`은 종이 크기의 사각형을 돌려주고(× `DimensionScale`), 문서에 넣기 전에는 쓸 수 없다 |
 | 글자 가림(`DrawTextMask`) | 화면과 그림(PNG)에서는 뒤의 선을 가리지만 벡터 PDF에서는 가리지 않는다. 쓰지 않는다 |

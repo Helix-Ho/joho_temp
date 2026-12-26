@@ -593,6 +593,9 @@ public static class Annotator
                 case "grid": AddGrid(item); break;
                 case "level": AddLevel(item); break;
                 case "level_mark": AddLevelMark(item); break;
+                case "detail_mark": AddDetailMark(item); break;
+                case "notes": AddNotes(item); break;
+                case "revision": AddRevision(item); break;
                 case "leader": AddLeader(item); break;
                 case "section_mark": AddSectionMark(item); break;
                 case "arrow": AddArrow(item); break;
@@ -602,7 +605,7 @@ public static class Annotator
                 case "arc": AddArc(item); break;
                 case "symbol": AddSymbol(item); break;
                 default:
-                    throw new ArgumentException("type은 text, dimension, grid, level, level_mark, leader, section_mark, arrow, break, north, symbol, polyline, arc 중 하나여야 합니다.");
+                    throw new ArgumentException("type은 text, dimension, grid, level, level_mark, leader, notes, section_mark, detail_mark, revision, arrow, break, north, symbol, polyline, arc 중 하나여야 합니다.");
             }
         }
 
@@ -1158,6 +1161,127 @@ public static class Annotator
             var middle = start;
             middle.Rotate(sweep / 2, Vector3d.ZAxis);
             Keep(doc.Objects.AddArc(new Arc(from, center + middle, end), Attributes(layer)));
+        }
+
+        /// <summary>
+        /// 상세 표시: 두 점이 모서리인 둥근 사각형(이점쇄선)과 원(상세 이름 / 도면 번호), 원에서 상자까지의 선.
+        /// 원의 자리(bubble)를 주지 않으면 상자의 왼쪽 위 바깥이다.
+        /// </summary>
+        private void AddDetailMark(JsonObject item)
+        {
+            var m = a.DetailMark;
+            Point3d p = Point(item["from"], "from"), q = Point(item["to"], "to");
+            double x0 = Math.Min(p.X, q.X), x1 = Math.Max(p.X, q.X), y0 = Math.Min(p.Y, q.Y), y1 = Math.Max(p.Y, q.Y);
+            if (x1 - x0 < 1e-6 || y1 - y0 < 1e-6) throw new ArgumentException("'from'과 'to'는 상자의 마주 보는 두 모서리입니다(가로와 세로가 모두 있어야 한다).");
+            var layer = LayerOf(item, m.Layer);
+            var radius = Math.Min(Mm(m.Radius), Math.Min(x1 - x0, y1 - y0) / 2 * 0.999);
+            var box = Curve.CreateFilletCornersCurve(new PolylineCurve(new[] { new Point3d(x0, y0, 0), new Point3d(x1, y0, 0), new Point3d(x1, y1, 0), new Point3d(x0, y1, 0), new Point3d(x0, y0, 0) }),
+                radius, doc.ModelAbsoluteTolerance, doc.ModelAngleToleranceRadians) ?? throw new InvalidOperationException("상세 표시의 상자를 만들지 못했습니다.");
+            var bubble = Mm(m.Bubble) / 2;
+            var center = item["bubble"] is { } node ? Point(node, "bubble") : new Point3d(x0 - bubble * 1.5, y1 + bubble * 1.5, 0);
+            BeginGroup();
+            try
+            {
+                var attributes = Attributes(layer);
+                attributes.LinetypeSource = ObjectLinetypeSource.LinetypeFromObject;
+                attributes.LinetypeIndex = DrawingLayers.EnsureLinetype(doc, std, m.Linetype);
+                attributes.LinetypePatternScale = S;
+                Keep(doc.Objects.AddCurve(box, attributes));
+                // 원의 가장자리에서 상자의 가장 가까운 곳까지.
+                if (box.ClosestPoint(center, out var t))
+                {
+                    var near = box.PointAt(t);
+                    var way = near - center;
+                    if (way.Length > bubble + 1e-6) { way.Unitize(); Line(center + way * bubble, near, layer); }
+                }
+                var texts = new Dictionary<string, string> { ["name"] = item.NeedStr("name") };
+                if (item.Str("sheet") is { Length: > 0 } sheet) texts["sheet"] = sheet;
+                Symbol(m.Symbol, center, Vector3d.XAxis, Vector3d.YAxis, texts, item.Str("layer") is { Length: > 0 } ? layer : null);
+            }
+            finally { EndGroup(); }
+        }
+
+        /// <summary>
+        /// 여러 줄 주기(벽체·바닥의 구성): 가리키는 점마다 점을 찍고, 그 점들을 지나 'to'까지 선을 긋고,
+        /// 'to'에서 세운 선에 줄마다 눈금과 글자를 놓는다. 첫 줄이 'to'의 높이이고 아래로(grow: up이면 위로) 쌓인다.
+        /// </summary>
+        private void AddNotes(JsonObject item)
+        {
+            var l = a.Leader;
+            var points = Points(item, "points", 1);
+            var to = Point(item["to"], "to");
+            var texts = item["texts"] is JsonArray rows
+                ? rows.Select(r => r is JsonValue v && v.TryGetValue<string>(out var text) ? text : throw new ArgumentException("texts는 글자의 목록입니다.")).ToList()
+                : throw new ArgumentException("'texts'(글자의 목록, 한 줄에 하나)가 필요합니다.");
+            if (texts.Count == 0) throw new ArgumentException("texts가 비어 있습니다.");
+            var side = item.Str("side") ?? "right";
+            if (side is not ("left" or "right")) throw new ArgumentException("side는 left 또는 right입니다(글자가 놓이는 쪽).");
+            var grow = item.Str("grow") ?? "down";
+            if (grow is not ("down" or "up")) throw new ArgumentException("grow는 down 또는 up입니다(줄이 쌓이는 쪽).");
+            double sign = side == "right" ? 1 : -1, step = (grow == "down" ? -1 : 1) * Mm(l.LineSpacing);
+            var layer = LayerOf(item, l.Layer);
+            BeginGroup();
+            try
+            {
+                foreach (var point in points)
+                    Fill(new ArcCurve(new Circle(new Plane(point, Vector3d.ZAxis), Mm(l.Dot) / 2)), layer);
+                var path = new List<Point3d>(points) { to };
+                if (texts.Count > 1) path.Add(to + new Vector3d(0, step * (texts.Count - 1), 0));
+                Polyline(path, layer);
+                for (var i = 0; i < texts.Count; i++)
+                {
+                    var row = to + new Vector3d(0, step * i, 0);
+                    Line(row, row + new Vector3d(sign * Mm(l.Tick), 0, 0), layer);
+                    Text(texts[i], row + new Vector3d(sign * Mm(l.Tick + l.TextGap), 0, 0), l.TextHeight,
+                        side == "right" ? TextJustification.MiddleLeft : TextJustification.MiddleRight, layer);
+                }
+            }
+            finally { EndGroup(); }
+        }
+
+        /// <summary>변경 구름: 닫힌 다각형(points) 또는 두 모서리(from, to)의 사각형을 따라 바깥으로 볼록한 호를 잇는다.</summary>
+        private void AddRevision(JsonObject item)
+        {
+            var r = a.Revision;
+            List<Point3d> corners;
+            if (item["points"] is not null) corners = Points(item, "points", 3);
+            else
+            {
+                Point3d p = Point(item["from"], "from"), q = Point(item["to"], "to");
+                corners = new List<Point3d> { new(Math.Min(p.X, q.X), Math.Min(p.Y, q.Y), 0), new(Math.Max(p.X, q.X), Math.Min(p.Y, q.Y), 0), new(Math.Max(p.X, q.X), Math.Max(p.Y, q.Y), 0), new(Math.Min(p.X, q.X), Math.Max(p.Y, q.Y), 0) };
+            }
+            if (corners.Count > 1 && corners[0].DistanceTo(corners[^1]) < 1e-6) corners.RemoveAt(corners.Count - 1);
+            double area = 0;
+            for (var i = 0; i < corners.Count; i++) { var u = corners[i]; var v = corners[(i + 1) % corners.Count]; area += u.X * v.Y - v.X * u.Y; }
+            if (Math.Abs(area) < 1e-6) throw new ArgumentException("변경 구름의 점들이 넓이를 이루지 않습니다.");
+            if (area < 0) corners.Reverse();   // 반시계 방향: 가는 쪽의 오른편이 바깥이다.
+            var chord = Mm(r.Chord);
+            var stops = new List<Point3d>();
+            for (var i = 0; i < corners.Count; i++)
+            {
+                Point3d u = corners[i], v = corners[(i + 1) % corners.Count];
+                var along = v - u;
+                var length = along.Length;
+                if (length < 1e-6) continue;
+                along.Unitize();
+                // 모서리에서 한 칸씩 물러난 점 사이를 고르게 나눈다. 모서리는 두 변을 잇는 호 하나가 감싼다.
+                var inset = Math.Min(chord, length / 3);
+                var count = Math.Max(1, (int)Math.Round((length - 2 * inset) / chord));
+                for (var k = 0; k <= count; k++) stops.Add(u + along * (inset + (length - 2 * inset) * k / count));
+            }
+            var cloud = new PolyCurve();
+            for (var i = 0; i < stops.Count; i++)
+            {
+                Point3d u = stops[i], v = stops[(i + 1) % stops.Count];
+                var along = v - u;
+                var length = along.Length;
+                if (length < 1e-6) continue;
+                along.Unitize();
+                var crest = u + along * (length / 2) + new Vector3d(along.Y, -along.X, 0) * (length * r.Rise);
+                cloud.Append(new ArcCurve(new Arc(u, crest, v)));
+            }
+            cloud.MakeClosed(doc.ModelAbsoluteTolerance);
+            Keep(doc.Objects.AddCurve(cloud, Attributes(LayerOf(item, r.Layer))));
         }
 
         private void AddPolyline(JsonObject item)

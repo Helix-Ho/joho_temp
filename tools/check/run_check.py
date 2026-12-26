@@ -468,6 +468,20 @@ def main():
         {"type": "level_mark", "at": [9000, 5000, 0], "value": 300, "name": "1층 F.L", "symbol": "level-spot"},
         {"type": "section_mark", "name": "A", "sheet": "A-301", "from": [6000, -500, 0], "to": [6000, 8500, 0], "look": [0, 4000, 0]}]})
     check("기호를 놓음", placed["placed"] == {"symbol": 5, "level_mark": 1, "section_mark": 1}, placed)
+    marks = must("joho_annotate", {"section": plan, "set": "기호3", "items": [
+        {"type": "detail_mark", "from": [-500, -500, 0], "to": [2500, 2500, 0], "name": "1", "sheet": "A-501"},
+        {"type": "notes", "points": [[11800, 4000, 0], [11950, 4000, 0], [12100, 4000, 0]], "to": [13500, 5000, 0], "texts": ["T30 외장재", "T100 단열재", "T200 콘크리트"]},
+        {"type": "revision", "from": [7000, 5000, 0], "to": [10000, 7000, 0]},
+        {"type": "revision", "points": [[1000, 5000, 0], [3000, 5000, 0], [3000, 6000, 0], [2000, 7000, 0], [1000, 7000, 0]]}]})
+    check("상세 표시, 여러 줄 주기, 변경 구름", marks["placed"] == {"detail_mark": 1, "notes": 1, "revision": 2}, marks)
+    again = must("joho_annotate", {"section": plan, "set": "기호3", "items": must("joho_annotate_read", {"section": plan, "set": "기호3"})["sets"][0]["items"]})
+    check("읽은 것을 다시 보내면 같은 결과", again["objects"] == marks["objects"], (again["objects"], marks["objects"]))
+    for bad, why in [({"type": "detail_mark", "from": [0, 0, 0], "to": [0, 2000, 0], "name": "1"}, "넓이가 없는 상세 상자"),
+                     ({"type": "notes", "points": [[0, 0, 0]], "to": [1000, 1000, 0], "texts": []}, "글자가 없는 여러 줄 주기"),
+                     ({"type": "revision", "points": [[0, 0, 0], [1000, 0, 0], [2000, 0, 0]]}, "넓이가 없는 변경 구름")]:
+        _, failed = call("joho_annotate", {"section": plan, "set": "기호3", "replace": False, "items": [bad]})
+        check(f"{why}은(는) 거절", failed)
+    must("joho_annotate", {"section": plan, "set": "기호3", "items": []})
     back = must("joho_annotate_read", {"section": plan, "set": "기호"})["sets"][0]["items"]
     check("놓은 기호를 그대로 다시 읽는다", [i.get("name") for i in back] == ["entrance", "room-number", "window", "slope", "title", "1층 F.L", "A"], back)
     short = must("joho_annotate", {"section": plan, "set": "기호2", "items": [{"type": "symbol", "name": "room", "at": [3000, 3000, 0], "texts": {"name": "실"}}]})

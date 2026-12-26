@@ -25,6 +25,8 @@ public sealed class AnnotationDef
     public ArrowDef Arrow { get; set; } = new();
     public BreakDef Break { get; set; } = new();
     public NorthDef North { get; set; } = new();
+    public DetailMarkDef DetailMark { get; set; } = new();
+    public RevisionDef Revision { get; set; } = new();
     /// <summary>
     /// 기호 모음. 이름 → 기호. 표준 사본에 없는 기호는 내장 표준의 것을 쓴다(<see cref="FindSymbol"/>).
     /// </summary>
@@ -61,7 +63,7 @@ public sealed class AnnotationDef
                     if (!slots.Contains(slot)) yield return $"기호 '{name}'의 부분 {i + 1}: 없는 글자 칸 '{slot}'";
             }
         }
-        foreach (var (where, name) in new[] { ("축선", Grid.Symbol), ("레벨", Level.Symbol), ("레벨(위)", Level.SymbolAbove), ("레벨(아래)", Level.SymbolBelow), ("레벨 표시", Level.MarkSymbol), ("단면 표시", SectionMark.Symbol), ("단면 표시의 끝", SectionMark.EndSymbol), ("방위", North.Symbol) })
+        foreach (var (where, name) in new[] { ("축선", Grid.Symbol), ("레벨", Level.Symbol), ("레벨(위)", Level.SymbolAbove), ("레벨(아래)", Level.SymbolBelow), ("레벨 표시", Level.MarkSymbol), ("단면 표시", SectionMark.Symbol), ("단면 표시의 끝", SectionMark.EndSymbol), ("방위", North.Symbol), ("상세 표시", DetailMark.Symbol) })
         {
             string? missing = null;
             try { FindSymbol(name); } catch (ArgumentException) { missing = name; }
@@ -90,6 +92,8 @@ public sealed class AnnotationDef
         yield return ("주기 방향 화살표", Arrow.Layer);
         yield return ("주기 파단선", Break.Layer);
         yield return ("주기 방위", North.Layer);
+        yield return ("주기 상세 표시", DetailMark.Layer);
+        yield return ("주기 변경 구름", Revision.Layer);
         foreach (var (name, symbol) in Symbols)
         {
             yield return ($"기호 '{name}'", symbol.Layer);
@@ -197,6 +201,36 @@ public sealed class LeaderDef
     public double Dot { get; set; } = 0.4;
     /// <summary>글자 쪽 끝의 수평 꼬리 길이.</summary>
     public double Landing { get; set; } = 2.5;
+    /// <summary>여러 줄 주기(notes): 줄마다 세운 선에서 글자 쪽으로 난 눈금의 길이.</summary>
+    public double Tick { get; set; } = 2.5;
+    /// <summary>여러 줄 주기: 줄 간격.</summary>
+    public double LineSpacing { get; set; } = 2.5;
+    /// <summary>여러 줄 주기: 눈금 끝에서 글자까지.</summary>
+    public double TextGap { get; set; } = 1.0;
+}
+
+/// <summary>상세 표시: 상세도로 그릴 곳을 두르는 둥근 사각형(이점쇄선)과 원(상세 이름 / 그 상세가 실린 도면 번호).</summary>
+public sealed class DetailMarkDef
+{
+    public string Layer { get; set; } = "J-ANNO-MARK";
+    /// <summary>상자의 선종류(표준의 선종류 이름).</summary>
+    public string Linetype { get; set; } = "STD_PROPERTY";
+    /// <summary>상자의 모서리 반지름.</summary>
+    public double Radius { get; set; } = 5;
+    /// <summary>원의 기호(기호 모음의 이름). 원점이 원의 가운데.</summary>
+    public string Symbol { get; set; } = "detail-head";
+    /// <summary>원의 지름.</summary>
+    public double Bubble { get; set; } = 6;
+}
+
+/// <summary>변경 구름: 바뀐 곳을 두르는 호의 띠.</summary>
+public sealed class RevisionDef
+{
+    public string Layer { get; set; } = "J-REV1";
+    /// <summary>호 하나의 현 길이.</summary>
+    public double Chord { get; set; } = 2.0;
+    /// <summary>호의 솟음(현 길이에 대한 비).</summary>
+    public double Rise { get; set; } = 0.25;
 }
 
 public sealed class SectionMarkDef

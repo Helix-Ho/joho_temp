@@ -31,7 +31,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_export` | 출력 탭: 내보내기, PDF 한 파일로도 묶기 |
 | `joho_drawing_image` | (도면을 그림으로 보기) |
 | `joho_refs_read` / `joho_refs_set` | `JohoGrid`, `JohoLevel` 명령: 축선과 레벨(3D의 기준). 패널의 표는 아직 없다 |
-| `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
+| `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시), `JohoDetail`(상세 표시), `JohoNotes`(여러 줄 주기), `JohoRevision`(변경 구름) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 """
 

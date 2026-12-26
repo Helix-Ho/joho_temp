@@ -231,8 +231,149 @@ public sealed class JohoSymbolCommand : Command
     }
 }
 
+/// <summary>JohoDetail: 상세 표시. 상자의 두 모서리, 원의 자리(Enter면 왼쪽 위 바깥), 상세 이름, 도면 번호. MCP의 detail_mark 항목과 같다.</summary>
+public sealed class JohoDetailCommand : Command
+{
+    public override string EnglishName => "JohoDetail";
+    private static string set = "기호";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        if (AnnotateCommand.Pick(doc, "상세 표시: 상자의 첫 모서리", null, ref set, out var frame, out var first) != Result.Success) return Result.Cancel;
+        var place = DrawingWriter.Place(doc, frame!, allocate: false);
+        var corner = new GetPoint();
+        corner.SetCommandPrompt("반대쪽 모서리");
+        corner.DynamicDraw += (_, e) => e.Display.DrawPolyline(new[] { first, new Point3d(e.CurrentPoint.X, first.Y, 0), new Point3d(e.CurrentPoint.X, e.CurrentPoint.Y, 0), new Point3d(first.X, e.CurrentPoint.Y, 0), first }, System.Drawing.Color.OrangeRed, 2);
+        if (corner.Get() != GetResult.Point) return Result.Cancel;
+        var item = new JsonObject { ["type"] = "detail_mark", ["from"] = AnnotateCommand.ModelPoint(frame!, place, first), ["to"] = AnnotateCommand.ModelPoint(frame!, place, corner.Point()) };
+        var bubble = new GetPoint();
+        bubble.SetCommandPrompt("원의 자리 (Enter면 상자의 왼쪽 위 바깥)");
+        bubble.AcceptNothing(true);
+        var where = bubble.Get();
+        if (where == GetResult.Point) item["bubble"] = AnnotateCommand.ModelPoint(frame!, place, bubble.Point());
+        else if (where != GetResult.Nothing) return Result.Cancel;
+        if (AnnotateCommand.AskText("상세 이름 (예: 1)", false, out var name) != Result.Success) return Result.Cancel;
+        item["name"] = name;
+        if (AnnotateCommand.AskText("그 상세가 실린 도면 번호 (Enter면 비움)", true, out var sheet) != Result.Success) return Result.Cancel;
+        if (sheet.Length > 0) item["sheet"] = sheet;
+        return AnnotateCommand.Place(doc, frame!, set, item);
+    }
+}
+
+/// <summary>JohoNotes: 여러 줄 주기(벽체·바닥의 구성). 가리키는 점들(Enter로 끝), 첫 줄의 자리, 줄마다의 글자(빈 줄로 끝). MCP의 notes 항목과 같다.</summary>
+public sealed class JohoNotesCommand : Command
+{
+    public override string EnglishName => "JohoNotes";
+    private static string set = "주기";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        if (AnnotateCommand.Pick(doc, "여러 줄 주기: 가리키는 첫 점", null, ref set, out var frame, out var first) != Result.Success) return Result.Cancel;
+        var place = DrawingWriter.Place(doc, frame!, allocate: false);
+        var picked = new List<Point3d> { first };
+        while (true)
+        {
+            var more = new GetPoint();
+            more.SetCommandPrompt("가리키는 다음 점 (Enter로 끝)");
+            more.SetBasePoint(picked[^1], true);
+            more.DrawLineFromPoint(picked[^1], true);
+            more.AcceptNothing(true);
+            var got = more.Get();
+            if (got == GetResult.Nothing) break;
+            if (got != GetResult.Point) return Result.Cancel;
+            picked.Add(new Point3d(more.Point().X, more.Point().Y, 0));
+        }
+        var to = new GetPoint();
+        to.SetCommandPrompt("첫 줄의 자리 (오른쪽에 찍으면 글자가 오른쪽으로, 왼쪽이면 왼쪽으로)");
+        to.SetBasePoint(picked[^1], true);
+        to.DrawLineFromPoint(picked[^1], true);
+        if (to.Get() != GetResult.Point) return Result.Cancel;
+        var texts = new JsonArray();
+        while (true)
+        {
+            if (AnnotateCommand.AskText($"{texts.Count + 1}번째 줄의 글자 (Enter로 끝)", true, out var row) != Result.Success) return Result.Cancel;
+            if (row.Length == 0) break;
+            texts.Add(row);
+        }
+        if (texts.Count == 0) return Result.Cancel;
+        var item = new JsonObject
+        {
+            ["type"] = "notes",
+            ["points"] = new JsonArray(picked.Select(p => (JsonNode?)AnnotateCommand.ModelPoint(frame!, place, p)).ToArray()),
+            ["to"] = AnnotateCommand.ModelPoint(frame!, place, to.Point()),
+            ["texts"] = texts,
+        };
+        if (to.Point().X < picked[^1].X) item["side"] = "left";
+        return AnnotateCommand.Place(doc, frame!, set, item);
+    }
+}
+
+/// <summary>JohoRevision: 변경 구름. 바뀐 곳을 두르는 점들(Enter로 끝, 셋 이상). MCP의 revision 항목과 같다.</summary>
+public sealed class JohoRevisionCommand : Command
+{
+    public override string EnglishName => "JohoRevision";
+    private static string set = "변경";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        if (AnnotateCommand.Pick(doc, "변경 구름: 첫 점", null, ref set, out var frame, out var first) != Result.Success) return Result.Cancel;
+        var place = DrawingWriter.Place(doc, frame!, allocate: false);
+        var picked = new List<Point3d> { first };
+        while (true)
+        {
+            var more = new GetPoint();
+            more.SetCommandPrompt(picked.Count < 3 ? "다음 점" : "다음 점 (Enter로 끝)");
+            more.DynamicDraw += (_, e) => e.Display.DrawPolyline(picked.Append(e.CurrentPoint).Append(picked[0]), System.Drawing.Color.OrangeRed, 2);
+            if (picked.Count >= 3) more.AcceptNothing(true);
+            var got = more.Get();
+            if (got == GetResult.Nothing) break;
+            if (got != GetResult.Point) return Result.Cancel;
+            picked.Add(new Point3d(more.Point().X, more.Point().Y, 0));
+        }
+        var item = new JsonObject { ["type"] = "revision", ["points"] = new JsonArray(picked.Select(p => (JsonNode?)AnnotateCommand.ModelPoint(frame!, place, p)).ToArray()) };
+        return AnnotateCommand.Place(doc, frame!, set, item);
+    }
+}
+
 internal static class AnnotateCommand
 {
+    /// <summary>도면 위의 첫 점을 받는다. 그 점이 놓인 도면이 주기를 놓을 도면이다. Set 옵션으로 묶음 이름을 바꾼다.</summary>
+    public static Result Pick(RhinoDoc doc, string prompt, Action<GetPoint>? options, ref string set, out SectionFrame? frame, out Point3d point)
+    {
+        frame = null;
+        point = Point3d.Origin;
+        while (true)
+        {
+            var get = new GetPoint();
+            get.SetCommandPrompt(prompt);
+            var setOption = get.AddOption("Set", set);
+            options?.Invoke(get);
+            var got = get.Get();
+            if (got == GetResult.Option)
+            {
+                if (get.Option().Index == setOption && AskSet(ref set) != Result.Success) return Result.Cancel;
+                continue;
+            }
+            if (got != GetResult.Point) return Result.Cancel;
+            point = new Point3d(get.Point().X, get.Point().Y, 0);
+            frame = DrawingAt(doc, point);
+            if (frame is not null) return Result.Success;
+            RhinoApp.WriteLine("JOHO: 도면 위의 점을 찍으세요(만든 도면의 도곽 안).");
+        }
+    }
+
+    /// <summary>글자 한 줄을 받는다. empty가 참이면 Enter로 비울 수 있다.</summary>
+    public static Result AskText(string prompt, bool empty, out string text)
+    {
+        text = "";
+        var ask = new GetString();
+        ask.SetCommandPrompt(prompt);
+        if (empty) ask.AcceptNothing(true);
+        var got = ask.GetLiteralString();
+        if (got == GetResult.String) { text = ask.StringResult().Trim(); return text.Length > 0 || empty ? Result.Success : Result.Cancel; }
+        return got == GetResult.Nothing && empty ? Result.Success : Result.Cancel;
+    }
+
     /// <summary>이 점이 놓인 도면(도곽 안). 없으면 null.</summary>
     public static SectionFrame? DrawingAt(RhinoDoc doc, Point3d point)
     {
