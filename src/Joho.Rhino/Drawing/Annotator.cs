@@ -506,8 +506,17 @@ public static class Annotator
                             // 글자가 뻗는 쪽이 도면에서 반대가 되면 맞춤을 뒤집는다.
                             var align = part.Align ?? "center";
                             var anchor = part.Anchor ?? "middle";
-                            if (!still && x.X < -0.5) align = align == "left" ? "right" : align == "right" ? "left" : align;
-                            if (!still && y.Y < -0.5) anchor = anchor == "bottom" ? "top" : anchor == "top" ? "bottom" : anchor;
+                            if (anchor == "side")
+                            {
+                                // 선 옆의 글자: 기호의 +Y가 도면에서 향하는 쪽으로 놓는다. 기호를 돌려도 선에 겹치지 않는다.
+                                align = y.X > 0.38 ? "left" : y.X < -0.38 ? "right" : "center";
+                                anchor = y.Y > 0.38 ? "bottom" : y.Y < -0.38 ? "top" : "middle";
+                            }
+                            else
+                            {
+                                if (!still && x.X < -0.5) align = align == "left" ? "right" : align == "right" ? "left" : align;
+                                if (!still && y.Y < -0.5) anchor = anchor == "bottom" ? "top" : anchor == "top" ? "bottom" : anchor;
+                            }
                             var justification = (anchor, align) switch
                             {
                                 ("bottom", "left") => TextJustification.BottomLeft, ("bottom", "right") => TextJustification.BottomRight, ("bottom", _) => TextJustification.BottomCenter,

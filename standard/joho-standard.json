@@ -287,7 +287,7 @@
    "slope": {"use": "경사 방향. 원점은 화살 끝, +X가 가리키는 방향", "layer": "J-ANNO-ETC", "parts": [
      {"line": [[0, 0], [-11.25, 0]]},
      {"fill": [[0, 0], [-2.5, 0], [-2.5, 0.6]]},
-     {"text": "text", "value": "SLOPE", "at": [-7.0, 1.6], "height": 1.5}
+     { "text": "text", "value": "SLOPE", "at": [-7.0, 0.85], "height": 1.5, "anchor": "side" }
    ]},
    "window": {"use": "창호 기호. 원점은 가운데. number는 창 번호, type은 창 종류", "layer": "J-ANNO-ETC", "parts": [
      {"circle": [0, 0, 4]},

@@ -52,7 +52,7 @@
 |---|---|---|---|
 | entrance | 주출입구·부출입구 | 뾰족한 끝이 `at`, 들어가는 쪽으로 `toward` | (옆에 text로 '주출입구') |
 | entrance-parking | 주차장 출입구 | 위와 같다 | |
-| slope | 경사 방향 | 화살 끝이 `at`. 글자가 선 아래로 가면 `mirror` | text(기본 SLOPE. 예: '1/50') |
+| slope | 경사 방향 | 화살 끝이 `at`. 글자는 선의 왼쪽(가리키는 쪽에서 본)에 붙고, 반대쪽에 두려면 `mirror` | text(기본 SLOPE. 예: '1/50') |
 | window | 창호 기호 | 원의 가운데 | number, type |
 | room, room-number | 실명 상자(글자 폭에 맞는다), 실 번호가 붙은 것 | 상자의 가운데 | name, number |
 | title | 도면 안의 도면명 | 원의 가운데 | number, series, sheet, title (축척 줄은 JOHO가 적는다) |

@@ -320,7 +320,7 @@ public sealed class SymbolPart
     public double? Pad { get; set; }
     /// <summary>left, center(기본), right.</summary>
     public string? Align { get; set; }
-    /// <summary>bottom, middle(기본), top.</summary>
+    /// <summary>bottom, middle(기본), top. side는 선 옆의 글자: at에서 기호의 +Y가 도면에서 향하는 쪽으로 놓인다(align은 쓰지 않는다).</summary>
     public string? Anchor { get; set; }
     /// <summary>true면 기호를 돌려도 이 부분은 돌지 않는다(원점에서의 자리가 종이 기준).</summary>
     public bool? Fixed { get; set; }
