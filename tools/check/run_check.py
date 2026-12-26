@@ -504,6 +504,23 @@ def main():
             entity.setdefault(code, value)
     off = [b for b in bubbles if abs(288 - 15 - b[1]) > 0.01 and abs(16 + 15 - b[0]) > 0.01]
     check("축선 기호는 종이의 띠에 있다(도면 칸의 위·왼쪽 끝에서 15mm)", len(bubbles) >= 2 and not off, (bubbles, off))
+    # 층 레벨 기호도 왼쪽 띠에 있다: 기준선의 바깥 끝이 도면 칸의 왼쪽 끝에서 2mm.
+    sect = "A-A 단면도"
+    must("joho_annotate", {"section": sect, "set": "띠", "items": [{"type": "level", "at": [0, 0, 3300], "name": "지상 2층 F.L"}]})
+    exported = must("joho_export", {"sections": [sect], "formats": ["dxf"], "folder": out})["files"][0]
+    scale = next(x["scale"] for x in must("joho_section_list", {})["sections"] if x["name"] == sect)
+    with open(exported["path"], encoding="utf-8", errors="replace") as dxf:
+        lines = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    ends, entity = [], None
+    for code, value in list(zip((x.strip() for x in lines[1::2]), (x.strip() for x in lines[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("0") == "LINE" and entity.get("8") == "J-ANNO-LEVEL":
+                ends.append(min(float(entity["10"]), float(entity["11"])) / scale)
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "10", "11"):
+            entity.setdefault(code, value)
+    check("층 레벨 기호는 왼쪽 띠에 있다(기준선의 바깥 끝이 도면 칸의 끝에서 2mm)", ends and all(abs(x - 18) < 0.01 for x in ends), ends)
+    must("joho_annotate", {"section": sect, "set": "띠", "items": []})
     shutil.rmtree(out, ignore_errors=True)
     must("joho_annotate", {"section": plan, "set": "기호3", "items": []})
     back = must("joho_annotate_read", {"section": plan, "set": "기호"})["sets"][0]["items"]

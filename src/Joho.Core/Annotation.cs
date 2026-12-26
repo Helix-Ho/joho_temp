@@ -170,9 +170,9 @@ public sealed class LevelDef
     public string SymbolBelow { get; set; } = "level-below";
     /// <summary>특정한 선이나 면의 높이를 덧붙여 적는 기호(level_mark). 원점이 가리키는 점, +X가 글자가 뻗는 쪽.</summary>
     public string MarkSymbol { get; set; } = "level-mark";
-    /// <summary>기호 선의 길이.</summary>
+    /// <summary>기호 선의 길이. 종이의 띠에서는 띠의 칸(level ~ grid)이 길이를 정한다.</summary>
     public double Length { get; set; } = 23;
-    /// <summary>도면 내용의 끝에서 기준선의 안쪽 끝까지. 치수 세 단의 바깥이다.</summary>
+    /// <summary>종이의 띠가 없는 쪽에서: 도면 내용의 끝에서 기호의 안쪽 끝까지. 치수 세 단의 바깥이다.</summary>
     public double Offset { get; set; } = 20;
     /// <summary>같은 쪽의 두 레벨이 이보다 가까우면 위의 것은 모두 선 위에, 아래 것은 모두 선 아래에 적는다(기호와 글자 두 줄이 차지하는 높이).</summary>
     public double Clearance { get; set; } = 6.5;

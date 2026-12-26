@@ -119,8 +119,8 @@ public sealed class Standard
             if (p.DrawingArea.Length != 4) problems.Add($"종이 {id}: drawingArea는 [x0,y0,x1,y1]");
             var band = p.Band;
             if (band.Sides.Any(side => side is not ("top" or "bottom" or "left" or "right"))) problems.Add($"종이 {id}: band.sides는 top, bottom, left, right");
-            if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0)
-                problems.Add($"종이 {id}: band는 grid < dims의 값들 < inner 여야 한다");
+            if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0 || band.Level < 0 || band.Level >= band.Grid)
+                problems.Add($"종이 {id}: band는 0 ≤ level < grid < dims의 값들 < inner 여야 한다");
             NeedLayer(p.FieldLayer, $"종이 {id} 글자 레이어");
         }
         return problems;
@@ -362,6 +362,11 @@ public sealed class BandDef
     public string[] Sides { get; set; } = { "top", "left" };
     /// <summary>축선 기호가 시작하는 곳(기호는 여기서 바깥으로 놓인다).</summary>
     public double Grid { get; set; } = 20;
+    /// <summary>
+    /// 층 레벨 기호의 바깥 끝. 기호는 여기서 <see cref="Grid"/>까지 놓인다(축선 기호가 서는 칸. 입면·단면에는 그 쪽에 축선이 없다).
+    /// 표준도의 레이아웃에는 레벨의 자리가 없어 정한 값이다.
+    /// </summary>
+    public double Level { get; set; } = 2;
     /// <summary>치수선의 자리. 안쪽 단(1단)부터.</summary>
     public double[] Dims { get; set; } = { 32, 28, 24 };
     /// <summary>띠의 안쪽 끝. 내용은 이 안에 담는다.</summary>

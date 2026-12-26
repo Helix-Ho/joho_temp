@@ -1017,8 +1017,11 @@ public static class Annotator
             if (side is not ("left" or "right")) throw new ArgumentException("side는 left 또는 right입니다.");
             var sign = side == "right" ? 1.0 : -1.0;
             var edge = side == "right" ? Content.Max.X : Content.Min.X;
-            var inner = item["position"] is { } node ? Point(node, "position").X : edge + sign * Mm(l.Offset);
-            var outer = inner + sign * Mm(l.Length);
+            // 종이의 띠가 있는 쪽: 기호는 띠의 정해진 칸에 놓이고(건물이 어디에 있든 같은 자리), 기준선이 거기서 건물 앞까지 온다.
+            // position을 주거나 띠가 없는 쪽이면 그 자리(내용의 끝)에서 센다.
+            var banded = item["position"] is null && Banded(side);
+            var inner = item["position"] is { } node ? Point(node, "position").X : banded ? Place.FromFrame(side, Place.Paper.Band.Grid) : edge + sign * Mm(l.Offset);
+            var outer = banded ? Place.FromFrame(side, Place.Paper.Band.Level) : inner + sign * Mm(l.Length);
             var y = at.Y;
             var layer = LayerOf(item, l.Layer);
             BeginGroup();

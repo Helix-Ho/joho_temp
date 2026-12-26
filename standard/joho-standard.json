@@ -183,7 +183,7 @@
    "titleBlock": "joho_title_2206",
    "font": "NanumSquare",
    "drawingArea": [16, 9, 368, 288],
-   "band": {"sides": ["top", "left"], "grid": 20, "dims": [32, 28, 24], "inner": 36, "margin": 10},
+   "band": {"sides": ["top", "left"], "grid": 20, "level": 2, "dims": [32, 28, 24], "inner": 36, "margin": 10},
    "fields": {
     "project1": {"label": "공사 위치", "x": 409.0, "y": 275.41, "height": 1.0, "justify": "BottomRight"},
     "project2": {"label": "시설 이름", "x": 409.0, "y": 270.41, "height": 1.0, "justify": "BottomRight"},
