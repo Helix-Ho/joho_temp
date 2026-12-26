@@ -213,7 +213,7 @@
   "level": {"layer": "J-ANNO-LEVEL", "symbol": "level", "symbolAbove": "level-above", "symbolBelow": "level-below", "markSymbol": "level-mark", "length": 23, "offset": 20, "clearance": 6.5,
             "datum": "GL", "datumZ": 0, "unit": "m"},
   "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.5, "arrow": 1.5, "dot": 0.4, "landing": 2.5, "tick": 2.5, "lineSpacing": 2.5, "textGap": 1.0},
-  "sectionMark": {"layer": "J-ANNO-ETC", "symbol": "section-head", "endSymbol": "section-end", "bubble": 6, "tail": 4.25, "offset": 20},
+  "sectionMark": {"layer": "J-ANNO-ETC", "symbol": "section-head", "endSymbol": "section-end", "bubble": 6, "tail": 4.25, "offset": 20, "dash": 30, "gap": 1.0, "dot": 1.0},
   "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.5, "head": 1.5, "headWidth": 0.5, "dot": 0.4},
   "break": {"layer": "J-STAIR-ETC", "size": 2.4, "overshoot": 1.5},
   "north": {"layer": "J-ANNO-ETC", "symbol": "north", "size": 5.4},

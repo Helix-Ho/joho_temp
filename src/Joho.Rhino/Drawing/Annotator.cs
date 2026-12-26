@@ -1129,6 +1129,8 @@ public static class Annotator
                 to = ordered[^1];
                 var v = toSheet * (other.Center + other.ViewDir * 1000) - toSheet * other.Center;
                 view = new Vector3d(v.X, v.Y, 0);
+                if ((item["from"] is null) != (item["to"] is null))
+                    throw new ArgumentException("'section'과 함께 양 끝의 자리를 줄 때는 'from'과 'to'를 모두 줍니다(자르는 선 위로 옮겨 쓴다).");
             }
             else
             {
@@ -1141,21 +1143,40 @@ public static class Annotator
             }
             var axis = to - from;
             if (!axis.Unitize() || !view.Unitize()) throw new ArgumentException("자르는 선이나 보는 방향을 정할 수 없습니다.");
-            // 도면 내용의 바로 바깥으로 줄인다(단면 사각형은 보통 건물보다 넉넉하다).
-            var box = Content;
+            // 양 끝(꼬리 선의 안쪽 끝)의 자리는 종이에 정해져 있지 않다(표준도에 자리가 없다. 도면의 상황에 맞춰 놓는다).
             var offset = item.Num("offset") ?? m.Offset;
             if (offset < 0) throw new ArgumentException("offset은 0 이상입니다(종이 mm).");
-            box.Inflate(Mm(offset));
             double t0 = (from - Point3d.Origin) * axis, t1 = (to - Point3d.Origin) * axis;
             var anchor = from - axis * t0;
-            // 다른 단면에서 가져온 선은 양 끝을 내용에서 offset만큼 떨어진 곳에 둔다(단면 사각형의 크기와 상관없이 같은 자리).
-            // 직접 준 두 점은 그대로 쓴다.
-            if (derived && Rhino.Geometry.Intersect.Intersection.LineBox(new Line(from, to), box, 0, out var hit))
+            if (derived && item["from"] is { } first && item["to"] is { } second)
             {
-                var a0 = (from + (to - from) * hit.Min - Point3d.Origin) * axis;
-                var a1 = (from + (to - from) * hit.Max - Point3d.Origin) * axis;
+                // 두 점을 주면 그 점을 자르는 선 위로 옮겨 양 끝으로 쓴다(순서는 상관없다. 머리는 그 단면이 정한 쪽).
+                double a0 = (Point(first, "from") - Point3d.Origin) * axis, a1 = (Point(second, "to") - Point3d.Origin) * axis;
+                if (Math.Abs(a1 - a0) < 1e-6) throw new ArgumentException("'from'과 'to'가 자르는 선 위에서 같은 자리입니다.");
                 t0 = Math.Min(a0, a1);
                 t1 = Math.Max(a0, a1);
+            }
+            else if (derived)
+            {
+                // 주지 않으면 도면 내용에서 offset만큼 떨어진 곳(단면 사각형은 보통 건물보다 넉넉하다. 그 크기와 상관없이 같은 자리).
+                var box = Content;
+                box.Inflate(Mm(offset));
+                if (item.Num("offset") is null && !aroundGiven)
+                {
+                    // 띠와 여백으로는 넘어가지 않는다: 기호 전체(꼬리, 원, 원에 외접하는 삼각형의 끝)가 내용 칸 안에 있게 멈춘다.
+                    var c = Place.Paper.ContentArea;
+                    var reach = Mm(m.Tail + m.Bubble / 2 * (1 + Math.Sqrt(2)));
+                    Point3d low = Place.At(c[0], c[1]), high = Place.At(c[2], c[3]);
+                    var inside = BoundingBox.Intersection(box, new BoundingBox(new Point3d(low.X + reach, low.Y + reach, box.Min.Z), new Point3d(high.X - reach, high.Y - reach, box.Max.Z)));
+                    if (inside.IsValid) box = inside;
+                }
+                if (Rhino.Geometry.Intersect.Intersection.LineBox(new Line(from, to), box, 0, out var hit))
+                {
+                    var a0 = (from + (to - from) * hit.Min - Point3d.Origin) * axis;
+                    var a1 = (from + (to - from) * hit.Max - Point3d.Origin) * axis;
+                    t0 = Math.Min(a0, a1);
+                    t1 = Math.Max(a0, a1);
+                }
             }
             var texts = new Dictionary<string, string> { ["name"] = item.NeedStr("name") };
             if (item.Str("sheet") is { Length: > 0 } sheet) texts["sheet"] = sheet;
@@ -1171,6 +1192,23 @@ public static class Annotator
                     Line(end, tail, layer);
                     if (head) Symbol(m.Symbol, tail + outward * Mm(m.Bubble / 2), view, -outward, texts, layer);
                     else Symbol(m.EndSymbol, tail, view, -outward, null, layer);
+                }
+                // connect: 양 끝 사이를 일점쇄선으로 잇는다. 선종류가 아니라 도형으로 그린다(CAD 파일에서 모든 개체가 ByLayer이도록).
+                // 긴 선이 Dash를 넘지 않는 가장 적은 수의 무늬(틈, 점, 틈)를 같은 간격으로 둔다. 무늬가 들어가지 않게 짧으면 이어 긋는다.
+                if (item.Bool("connect") == true)
+                {
+                    double gap = Mm(m.Gap), dot = Mm(m.Dot), pattern = 2 * gap + dot, length = t1 - t0, dash = Mm(m.Dash);
+                    var breaks = length < pattern + 2 * dot ? 0 : Math.Max(1, (int)Math.Ceiling((length - dash) / (dash + pattern)));
+                    var piece = (length - breaks * pattern) / (breaks + 1);
+                    var at = t0;
+                    for (var i = 0; i <= breaks; i++)
+                    {
+                        Line(anchor + axis * at, anchor + axis * (at + piece), layer);
+                        at += piece;
+                        if (i == breaks) break;
+                        Line(anchor + axis * (at + gap), anchor + axis * (at + gap + dot), layer);
+                        at += pattern;
+                    }
                 }
             }
             finally { EndGroup(); }

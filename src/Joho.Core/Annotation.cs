@@ -249,8 +249,15 @@ public sealed class SectionMarkDef
     public double Bubble { get; set; } = 6;
     /// <summary>자르는 자리를 나타내는 꼬리 선의 길이.</summary>
     public double Tail { get; set; } = 4.25;
-    /// <summary>도면 내용의 끝에서 꼬리 선의 안쪽 끝까지.</summary>
+    /// <summary>양 끝의 자리를 주지 않았을 때, 도면 내용의 끝에서 꼬리 선의 안쪽 끝까지(띠가 없는 쪽의 바깥 치수 세 단의 바깥). 내용 칸은 넘지 않는다.</summary>
     public double Offset { get; set; } = 20;
+    /// <summary>
+    /// 양 끝 사이를 이을 때(connect)의 일점쇄선: 긴 선이 Dash를 넘지 않게 틈, 점(짧은 선), 틈을 같은 간격으로 둔다. 선종류가 아니라 도형으로 그린다.
+    /// 틈과 점은 표준도의 단면 기호에서 잰 값(꼬리 선 다음의 틈 1.0, 점 1.0). 긴 선은 축선의 선종류 STD_CENTER의 비(60:2:2:2)를 틈 1.0에 맞춘 값이다.
+    /// </summary>
+    public double Dash { get; set; } = 30;
+    public double Gap { get; set; } = 1.0;
+    public double Dot { get; set; } = 1.0;
 }
 
 public sealed class ArrowDef

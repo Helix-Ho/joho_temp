@@ -348,6 +348,15 @@ def main():
     check("입면에는 방위를 놓지 않는다", failed)
     mark = must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [{"type": "section_mark", "name": "A", "section": "A-A 단면도"}]})
     check("단면 표시는 다른 단면에서", mark["placed"] == {"section_mark": 1}, mark)
+    # 양 끝의 자리는 두 점으로 준다(자르는 선 위로 옮겨 쓴다). connect는 그 사이를 일점쇄선으로 잇는다:
+    # 140mm면 무늬 넷(긴 선 다섯 + 점 넷 = 선 9개)이 더해진다.
+    ends = {"type": "section_mark", "name": "A", "section": "A-A 단면도", "from": [-1000, 0, 0], "to": [13000, 9000, 0]}
+    plain = must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [ends]})
+    joined = must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [dict(ends, connect=True)]})
+    check("단면 표시의 가운데 선(connect)", joined["objects"] - plain["objects"] == 9 and not joined.get("warnings"), (plain["objects"], joined["objects"], joined.get("warnings")))
+    _, failed = call("joho_annotate", {"section": plan, "set": "단면 표시", "items": [{"type": "section_mark", "name": "A", "section": "A-A 단면도", "from": [-1000, 0, 0]}]})
+    check("단면 표시의 양 끝은 둘 다 준다", failed)
+    must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [{"type": "section_mark", "name": "A", "section": "A-A 단면도"}]})
     folder = tempfile.mkdtemp(prefix="joho_check_")
     try:
         must("joho_annotate", {"section": plan, "set": "치수", "items": [{"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "side": "bottom"}]})
