@@ -405,6 +405,16 @@ public static class Exporter
                 LayerIndex = Layer(LayerName(obj.Attributes.LayerIndex)),
                 LinetypePatternScale = obj.Attributes.LinetypePatternScale,
             };
+            // 개체가 제 선종류를 가진 것(상세 표시의 상자)은 그 선종류를 옮긴다. 표준의 선종류만 그렇게 쓴다.
+            if (obj.Attributes.LinetypeSource == ObjectLinetypeSource.LinetypeFromObject && doc.Linetypes[obj.Attributes.LinetypeIndex] is { } own)
+            {
+                var name = own.Name.StartsWith("JOHO_", StringComparison.Ordinal) ? own.Name["JOHO_".Length..] : own.Name;
+                if (std.FindLinetype(name) is not null)
+                {
+                    attributes.LinetypeSource = ObjectLinetypeSource.LinetypeFromObject;
+                    attributes.LinetypeIndex = DrawingLayers.EnsureLinetype(temp, std, name);
+                }
+            }
             // JOHO가 만든 것(도면, 주기 요소)은 문서의 주석 설정과 상관없이 종이 크기 × 축척으로 놓여 있다.
             var ours = !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated)) || !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Annotation));
             var geometry = Convert(obj.Geometry, ours);

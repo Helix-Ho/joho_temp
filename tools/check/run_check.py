@@ -7,6 +7,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'.
     python3 tools/check/run_check.py            전체
     python3 tools/check/run_check.py --keep     이미 만든 단면을 지우지 않고 이어서
 """
+import re
 import json
 import math
 import os
@@ -481,6 +482,11 @@ def main():
                      ({"type": "revision", "points": [[0, 0, 0], [1000, 0, 0], [2000, 0, 0]]}, "넓이가 없는 변경 구름")]:
         _, failed = call("joho_annotate", {"section": plan, "set": "기호3", "replace": False, "items": [bad]})
         check(f"{why}은(는) 거절", failed)
+    out = tempfile.mkdtemp(prefix="joho_check_")
+    with open([f["path"] for f in must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": out})["files"][0:1]][0], encoding="utf-8", errors="replace") as dxf:
+        entities = dxf.read().split("ENTITIES", 1)[1]
+    check("상세 상자의 이점쇄선이 DXF에 남는다", re.search(r"\n\s*6\r?\n(JOHO_)?STD_PROPERTY", entities) is not None)
+    shutil.rmtree(out, ignore_errors=True)
     must("joho_annotate", {"section": plan, "set": "기호3", "items": []})
     back = must("joho_annotate_read", {"section": plan, "set": "기호"})["sets"][0]["items"]
     check("놓은 기호를 그대로 다시 읽는다", [i.get("name") for i in back] == ["entrance", "room-number", "window", "slope", "title", "1층 F.L", "A"], back)
