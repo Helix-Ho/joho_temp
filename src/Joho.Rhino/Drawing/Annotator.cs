@@ -109,6 +109,32 @@ public static class Annotator
         return box.IsValid ? box : all;
     }
 
+    /// <summary>바깥에 놓는 주기(치수의 단, 축선 기호, 레벨)가 비켜 서는 상자: 그려진 내용의 범위. 그려진 것이 없으면 단면 사각형.</summary>
+    public static BoundingBox Content(RhinoDoc doc, SectionFrame frame, SheetPlace place)
+    {
+        var content = ContentBounds(doc, frame.Data.Id, JohoDoc.GetStandard(doc), place.Paper);
+        if (content.IsValid) return content;
+        var corner = DrawingWriter.ToSheet(frame, place) * Point3d.Origin;
+        return new BoundingBox(corner, corner + new Vector3d(frame.Width, frame.Height, 0));
+    }
+
+    /// <summary>
+    /// 도면 위의 점이 내용 바깥이면 그 쪽(top, bottom, left, right)과 가장 가까운 치수 단을 돌려준다. 안쪽이면 null.
+    /// 사람이 찍은 자리를 MCP의 side·tier와 같은 자리로 맞추는 데 쓴다.
+    /// </summary>
+    public static (string Side, int Tier, double Offset)? BandAt(RhinoDoc doc, SectionFrame frame, SheetPlace place, Point3d point)
+    {
+        var box = Content(doc, frame, place);
+        var d = JohoDoc.GetStandard(doc).Annotation.Dimension;
+        double left = box.Min.X - point.X, right = point.X - box.Max.X, bottom = box.Min.Y - point.Y, top = point.Y - box.Max.Y;
+        var far = Math.Max(Math.Max(left, right), Math.Max(bottom, top));
+        if (far <= 0) return null;
+        var side = far == top ? "top" : far == bottom ? "bottom" : far == left ? "left" : "right";
+        var tier = (int)Math.Round((far / place.Scale - d.FirstOffset) / d.TierSpacing, MidpointRounding.AwayFromZero) + 1;
+        tier = Math.Clamp(tier, 1, Math.Max(d.Tiers, 1));
+        return (side, tier, (d.FirstOffset + (tier - 1) * d.TierSpacing) * place.Scale);
+    }
+
     /// <summary>배경 분류만 쓰는 J 레이어.</summary>
     private static HashSet<string> BackdropLayers(Standard std)
     {
@@ -276,13 +302,7 @@ public static class Annotator
             if (around is JsonArray { Count: 2 } corners)
                 content = new BoundingBox(new[] { Point(corners[0], "around[0]"), Point(corners[1], "around[1]") });
             else if (around is not null) throw new ArgumentException("'around'는 두 점 [p, p]입니다.");
-            else content = ContentBounds(doc, frame.Data.Id, std, Place.Paper);
-            if (!content.IsValid)
-            {
-                // 그려진 것이 없으면 단면 사각형을 내용으로 본다.
-                var corner = DrawingWriter.ToSheet(frame, Place) * Point3d.Origin;
-                content = new BoundingBox(corner, corner + new Vector3d(frame.Width, frame.Height, 0));
-            }
+            else content = Content(doc, frame, Place);
             Content = content;
         }
 
@@ -392,9 +412,165 @@ public static class Annotator
         {
             var points = polygon.ToList();
             points.Add(points[0]);
-            var hatches = Hatch.Create(new PolylineCurve(points), solid, 0, 1, doc.ModelAbsoluteTolerance);
+            Fill(new PolylineCurve(points), layer);
+        }
+
+        private void Fill(Curve closed, string layer)
+        {
+            var hatches = Hatch.Create(closed, solid, 0, 1, doc.ModelAbsoluteTolerance);
             if (hatches is null || hatches.Length == 0) throw new InvalidOperationException("채움을 만들지 못했습니다.");
-            Keep(doc.Objects.AddHatch(hatches[0], Attributes(layer)));
+            foreach (var hatch in hatches) Keep(doc.Objects.AddHatch(hatch, Attributes(layer)));
+        }
+
+        /// <summary>이 글자가 차지하는 폭(모델 길이).</summary>
+        private double TextWidth(string value, double paperHeight)
+        {
+            var text = DrawingWriter.MakeText(doc, value, Point3d.Origin, paperHeight, Place.Scale, TextJustification.BottomLeft, font);
+            // 문서에 넣기 전의 글자는 주석 축척이 곱해지지 않은 크기로 잰다.
+            var box = text.GetBoundingBox(true);
+            return box.IsValid ? (box.Max.X - box.Min.X) * text.DimensionScale : 0;
+        }
+
+        // ---- 기호
+
+        /// <summary>
+        /// 기호 모음의 기호 하나를 놓는다. x와 y는 기호의 +X와 +Y가 도면에서 향하는 방향(단위 벡터. 뒤집힌 짝도 된다).
+        /// 글자는 돌지 않고 자리만 따라간다. 기호가 뒤집히면 글자의 맞춤도 따라 뒤집힌다(왼쪽 ↔ 오른쪽, 아래 ↔ 위).
+        /// </summary>
+        private void Symbol(string name, Point3d origin, Vector3d x, Vector3d y, IReadOnlyDictionary<string, string>? texts = null, string? layer = null)
+        {
+            var def = a.FindSymbol(name);
+            var slots = def.Slots().ToList();
+            if (texts is not null)
+                foreach (var key in texts.Keys)
+                    if (!slots.Contains(key))
+                        throw new ArgumentException($"기호 '{name}'에 '{key}' 칸이 없습니다. 이 기호의 글자 칸: {(slots.Count > 0 ? string.Join(", ", slots) : "없음")}");
+            Point3d At(double px, double py, bool still) =>
+                still ? origin + new Vector3d(Mm(px), Mm(py), 0) : origin + x * Mm(px) + y * Mm(py);
+            string? Value(string slot)
+            {
+                if (texts is not null && texts.TryGetValue(slot, out var given)) return given.Trim().Length > 0 ? given.Trim() : null;
+                var fallback = def.Parts.FirstOrDefault(p => p.Text == slot)?.Value;
+                return fallback?.Replace("{scale}", Place.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("{paper}", PaperDef.DefaultId);
+            }
+            Curve ArcOf(double[] v, bool still)
+            {
+                double a0 = v[3] * Math.PI / 180, a1 = v[4] * Math.PI / 180, am = (a0 + a1) / 2;
+                Point3d On(double angle) => At(v[0] + v[2] * Math.Cos(angle), v[1] + v[2] * Math.Sin(angle), still);
+                return new ArcCurve(new Arc(On(a0), On(am), On(a1)));
+            }
+            var own = group < 0;
+            if (own) BeginGroup();
+            try
+            {
+                foreach (var part in def.Parts)
+                {
+                    var on = layer ?? part.Layer ?? def.Layer;
+                    var still = part.Fixed == true;
+                    switch (part.Kind)
+                    {
+                        case "line":
+                            Polyline(part.Line!.Select(p => At(p[0], p[1], still)), on);
+                            break;
+                        case "circle":
+                            Circle(At(part.Circle![0], part.Circle[1], still), Mm(part.Circle[2]), on);
+                            break;
+                        case "arc":
+                            Keep(doc.Objects.AddCurve(ArcOf(part.Arc!, still), Attributes(on)));
+                            break;
+                        case "pie":
+                        {
+                            var arc = ArcOf(part.Pie!, still);
+                            var center = At(part.Pie![0], part.Pie[1], still);
+                            var closed = new PolyCurve();
+                            closed.Append(new LineCurve(center, arc.PointAtStart));
+                            closed.Append(arc);
+                            closed.Append(new LineCurve(arc.PointAtEnd, center));
+                            Fill(closed, on);
+                            break;
+                        }
+                        case "fill":
+                        {
+                            var points = part.Fill!.Select(p => At(p[0], p[1], still)).ToList();
+                            if (part.Minus is not { } hole) { Fill(points, on); break; }
+                            points.Add(points[0]);
+                            var cut = new ArcCurve(new Circle(new Plane(At(hole[0], hole[1], still), Vector3d.ZAxis), Mm(hole[2])));
+                            var left = Curve.CreateBooleanDifference(new PolylineCurve(points), cut, doc.ModelAbsoluteTolerance);
+                            if (left is null || left.Length == 0) throw new InvalidOperationException($"기호 '{name}'의 채움을 만들지 못했습니다.");
+                            foreach (var piece in left) Fill(piece, on);
+                            break;
+                        }
+                        case "text":
+                        {
+                            if (Value(part.Text!) is not { } value) break;
+                            // 글자가 뻗는 쪽이 도면에서 반대가 되면 맞춤을 뒤집는다.
+                            var align = part.Align ?? "center";
+                            var anchor = part.Anchor ?? "middle";
+                            if (!still && x.X < -0.5) align = align == "left" ? "right" : align == "right" ? "left" : align;
+                            if (!still && y.Y < -0.5) anchor = anchor == "bottom" ? "top" : anchor == "top" ? "bottom" : anchor;
+                            var justification = (anchor, align) switch
+                            {
+                                ("bottom", "left") => TextJustification.BottomLeft, ("bottom", "right") => TextJustification.BottomRight, ("bottom", _) => TextJustification.BottomCenter,
+                                ("top", "left") => TextJustification.TopLeft, ("top", "right") => TextJustification.TopRight, ("top", _) => TextJustification.TopCenter,
+                                (_, "left") => TextJustification.MiddleLeft, (_, "right") => TextJustification.MiddleRight, _ => TextJustification.MiddleCenter,
+                            };
+                            Text(value, At(part.At![0], part.At[1], still), part.Height!.Value, justification, on);
+                            break;
+                        }
+                        case "frame":
+                        {
+                            // 글자 폭에 맞춘 상자. 칸이 비었으면 그리지 않는다.
+                            var slot = def.Parts.First(p => p.Text == part.Frame);
+                            if (Value(part.Frame!) is not { } value) break;
+                            var half = TextWidth(value, slot.Height!.Value) / 2 + Mm(part.Pad ?? 0);
+                            var tall = Mm(part.Height!.Value / 2);
+                            var c = At(part.At![0], part.At[1], true);
+                            Polyline(new[]
+                            {
+                                new Point3d(c.X - half, c.Y - tall, 0), new Point3d(c.X + half, c.Y - tall, 0), new Point3d(c.X + half, c.Y + tall, 0),
+                                new Point3d(c.X - half, c.Y + tall, 0), new Point3d(c.X - half, c.Y - tall, 0),
+                            }, on);
+                            break;
+                        }
+                        case "under":
+                        {
+                            var from = At(part.At![0], part.At[1], true);
+                            var end = from.X;
+                            foreach (var slot in def.Parts.Where(p => p.Text is not null && part.Under!.Contains(p.Text)))
+                                if (Value(slot.Text!) is { } value)
+                                    end = Math.Max(end, origin.X + Mm(slot.At![0]) + TextWidth(value, slot.Height!.Value));
+                            Line(from, new Point3d(end + Mm(part.Pad ?? 0), from.Y, 0), on);
+                            break;
+                        }
+                    }
+                }
+            }
+            finally { if (own) EndGroup(); }
+        }
+
+        private void AddSymbol(JsonObject item)
+        {
+            var name = item.NeedStr("name");
+            var at = Point(item["at"], "at");
+            var x = Vector3d.XAxis;
+            if (item["toward"] is { } target)
+            {
+                if (item["angle"] is not null) throw new ArgumentException("angle과 toward 가운데 하나만 주세요.");
+                x = Point(target, "toward") - at;
+                if (!x.Unitize()) throw new ArgumentException("'at'과 'toward'가 같은 점입니다.");
+            }
+            else if (item.Num("angle") is { } angle) x.Rotate(angle * Math.PI / 180, Vector3d.ZAxis);
+            var y = new Vector3d(-x.Y, x.X, 0);
+            if (item.Bool("mirror") == true) y = -y;
+            Dictionary<string, string>? texts = null;
+            if (item["texts"] is JsonObject given)
+            {
+                texts = new Dictionary<string, string>();
+                foreach (var (key, value) in given)
+                    texts[key] = value is JsonValue v && v.TryGetValue<string>(out var text) ? text : value?.ToString() ?? "";
+            }
+            else if (item["texts"] is not null) throw new ArgumentException("texts는 {칸 이름: 글자}입니다.");
+            Symbol(name, at, x, y, texts, item.Str("layer") is { Length: > 0 } layer ? layer : null);
         }
 
         private void Text(string value, Point3d at, double paperHeight, TextJustification justification, string layer, double angle = 0)
@@ -416,6 +592,7 @@ public static class Annotator
                 case "dimension": AddDimension(item); break;
                 case "grid": AddGrid(item); break;
                 case "level": AddLevel(item); break;
+                case "level_mark": AddLevelMark(item); break;
                 case "leader": AddLeader(item); break;
                 case "section_mark": AddSectionMark(item); break;
                 case "arrow": AddArrow(item); break;
@@ -423,8 +600,9 @@ public static class Annotator
                 case "north": AddNorth(item); break;
                 case "polyline": AddPolyline(item); break;
                 case "arc": AddArc(item); break;
+                case "symbol": AddSymbol(item); break;
                 default:
-                    throw new ArgumentException("type은 text, dimension, grid, level, leader, section_mark, arrow, break, north, polyline, arc 중 하나여야 합니다.");
+                    throw new ArgumentException("type은 text, dimension, grid, level, level_mark, leader, section_mark, arrow, break, north, symbol, polyline, arc 중 하나여야 합니다.");
             }
         }
 
@@ -471,6 +649,9 @@ public static class Annotator
             }
             var tier = item.Int("tier") ?? 1;
             if (tier < 1) throw new ArgumentException("tier는 1 이상입니다(1이 도면에 가장 가깝다).");
+            // 바깥 치수의 자리는 세 단이다. 넘으면 축선 기호·레벨의 자리와 겹친다(막지는 않는다).
+            if (side is not null && tier + (item.Bool("overall") == true ? 1 : 0) > d.Tiers)
+                Warnings.Add($"치수가 {d.Tiers}단을 넘었습니다({side} {tier}단{(item.Bool("overall") == true ? " + 전체" : "")}). 그 바깥은 축선 기호와 레벨의 자리입니다. 단을 줄이거나 도면 안에 through로 놓으세요.");
             var offset = Mm(d.FirstOffset + (tier - 1) * d.TierSpacing);
             var normal = new Vector3d(-direction.Y, direction.X, 0);
             var linePoint = side switch
@@ -719,7 +900,6 @@ public static class Annotator
             var bubble = item.Str("bubble") ?? (vertical ? "top" : "left");
             var allowed = vertical ? new[] { "top", "bottom", "both" } : new[] { "left", "right", "both" };
             if (!allowed.Contains(bubble)) throw new ArgumentException($"bubble '{bubble}': {(vertical ? "세로" : "가로")} 축선에는 {string.Join(", ", allowed)}.");
-            var radius = Mm(g.Bubble / 2);
             double min = vertical ? Content.Min.Y : Content.Min.X, max = vertical ? Content.Max.Y : Content.Max.X;
             // 선 위에서 주축(세로선이면 Y) 좌표가 t인 점.
             double origin = vertical ? at.Y : at.X, rate = vertical ? along.Y : along.X;
@@ -728,16 +908,14 @@ public static class Annotator
             var high = bubble is "top" or "right" or "both";
             var start = On(low ? min - Mm(g.Offset) : min - Mm(g.Overshoot));
             var end = On(high ? max + Mm(g.Offset) : max + Mm(g.Overshoot));
+            var texts = new Dictionary<string, string> { ["name"] = name };
             BeginGroup();
             try
             {
-                Line(low ? start + along * radius : start, high ? end - along * radius : end, LayerOf(item, g.LineLayer));
-                foreach (var center in new[] { low ? start : (Point3d?)null, high ? end : null })
-                {
-                    if (center is not { } c) continue;
-                    Circle(c, radius, g.BubbleLayer);
-                    Text(name, c, g.TextHeight, TextJustification.MiddleCenter, g.BubbleLayer);
-                }
+                Line(start, end, LayerOf(item, g.LineLayer));
+                // 기호는 축선의 끝에서 바깥으로 놓인다.
+                if (low) Symbol(g.Symbol, start, -along, new Vector3d(along.Y, -along.X, 0), texts);
+                if (high) Symbol(g.Symbol, end, along, new Vector3d(-along.Y, along.X, 0), texts);
             }
             finally { EndGroup(); }
         }
@@ -754,7 +932,6 @@ public static class Annotator
             var edge = side == "right" ? Content.Max.X : Content.Min.X;
             var inner = item["position"] is { } node ? Point(node, "position").X : edge + sign * Mm(l.Offset);
             var outer = inner + sign * Mm(l.Length);
-            var left = Math.Min(inner, outer);
             var y = at.Y;
             var layer = LayerOf(item, l.Layer);
             BeginGroup();
@@ -763,52 +940,54 @@ public static class Annotator
                 // 기준선: 바깥 끝에서 도면 내용 바로 앞까지. 어느 높이를 가리키는지 읽을 수 있게 한다.
                 var near = item["position"] is null ? edge + sign * Mm(a.Dimension.ExtensionOffset) : inner;
                 Line(new Point3d(outer, y, 0), new Point3d(near, y, 0), layer);
-                // 적는 방식. split: 이름은 선 위, 높이는 선 아래(기본). above / below: 기호와 글자를 한 줄로 선 위 / 아래에.
-                // 가까운 두 레벨(GL과 1층 바닥)은 split으로 적으면 겹친다. 정하지 않았으면 위의 것은 above, 아래 것은 below가 된다.
+                // 이름은 선 위, 높이는 선 아래(split, 기본). 가까운 두 레벨(GL과 1층 바닥)은 겹치므로 위의 것은 모두 선 위에(above), 아래 것은 모두 선 아래에(below) 적는다.
                 var layout = item.Str("layout") ?? CloseLayout(item, y, side) ?? "split";
                 if (layout is not ("split" or "above" or "below")) throw new ArgumentException("layout은 split, above, below 중 하나입니다.");
-                var up = layout == "below" ? -1.0 : 1.0;
-                var cx = left + Mm(1.0 + l.SymbolWidth / 2);
-                Fill(new[]
-                {
-                    new Point3d(cx, y, 0), new Point3d(cx - Mm(l.SymbolWidth / 2), y + up * Mm(l.SymbolHeight), 0), new Point3d(cx + Mm(l.SymbolWidth / 2), y + up * Mm(l.SymbolHeight), 0),
-                }, layer);
-                var tx = cx + Mm(l.SymbolWidth / 2 + 1.5);
-                // 이름이 기준 이름(GL)과 같으면 높이만 적는다("GL ± 0.00").
                 // 이름이 기준 이름과 같으면(G.L, gl 포함) 높이 글자에 이미 있으므로 적지 않는다.
                 var name = item.Str("name") is { Length: > 0 } given && !Plain(given).Equals(Plain(l.Datum), StringComparison.OrdinalIgnoreCase) ? given.Trim() : null;
                 var height = l.Format(value);
-                switch (layout)
-                {
-                    case "split":
-                        if (name is not null) Text(name, new Point3d(tx, y + Mm(0.9), 0), l.TextHeight, TextJustification.BottomLeft, layer);
-                        Text(height, new Point3d(tx, y - Mm(0.9), 0), l.TextHeight, TextJustification.TopLeft, layer);
-                        break;
-                    case "above":
-                        Text(name is null ? height : name + "  " + height, new Point3d(tx, y + Mm(0.9), 0), l.TextHeight, TextJustification.BottomLeft, layer);
-                        break;
-                    default:
-                        Text(name is null ? height : name + "  " + height, new Point3d(tx, y - Mm(0.9), 0), l.TextHeight, TextJustification.TopLeft, layer);
-                        break;
-                }
+                // 이름이 있으면 이름이 윗줄, 높이가 아랫줄. 없으면 높이만 윗줄에.
+                var texts = name is null
+                    ? new Dictionary<string, string> { ["upper"] = height }
+                    : new Dictionary<string, string> { ["upper"] = name, ["lower"] = height };
+                // 기호는 어느 쪽에 놓이든 왼쪽에서 오른쪽으로 읽는다: 원점은 기호 선의 왼쪽 끝.
+                Symbol(layout switch { "above" => l.SymbolAbove, "below" => l.SymbolBelow, _ => l.Symbol }, new Point3d(Math.Min(inner, outer), y, 0), Vector3d.XAxis, Vector3d.YAxis, texts, item.Str("layer") is { Length: > 0 } ? layer : null);
             }
             finally { EndGroup(); }
         }
 
-        /// <summary>같은 요청 안에서 같은 쪽의 다른 레벨이 글자 두 줄보다 가까이 있으면 above(위의 것) 또는 below(아래 것).</summary>
+        /// <summary>
+        /// 특정한 선이나 면의 높이를 그 자리에 적는다. 층 레벨(level)과 다른 기호다: 가리키는 점에 ▽, 그 위의 가로선에 글자.
+        /// 높이는 점의 모델 Z에서 JOHO가 적는다. 평면에서는 symbol을 level-spot으로 준다.
+        /// </summary>
+        private void AddLevelMark(JsonObject item)
+        {
+            var l = a.Level;
+            var at = Point(item["at"], "at");
+            var value = item.Num("value") ?? ModelZ(item["at"])
+                ?? throw new ArgumentException("'at'을 종이 좌표로 줄 때는 높이 'value'(모델 Z, mm)를 함께 주세요.");
+            var side = item.Str("side") ?? "right";
+            if (side is not ("left" or "right")) throw new ArgumentException("side는 left 또는 right입니다(글자가 뻗는 쪽).");
+            var height = l.Format(value);
+            var texts = item.Str("name") is { Length: > 0 } name
+                ? new Dictionary<string, string> { ["upper"] = name.Trim(), ["lower"] = height }
+                : new Dictionary<string, string> { ["upper"] = height };
+            Symbol(item.Str("symbol") ?? l.MarkSymbol, at, new Vector3d(side == "right" ? 1 : -1, 0, 0), Vector3d.YAxis, texts, item.Str("layer") is { Length: > 0 } ? LayerOf(item, l.Layer) : null);
+        }
+
+        /// <summary>같은 요청 안에서 같은 쪽의 다른 레벨이 기호의 높이보다 가까이 있으면: 바로 위에 있으면 below, 바로 아래에 있으면 above.</summary>
         private string? CloseLayout(JsonObject item, double y, string side)
         {
-            var room = Mm(2 * (a.Level.TextHeight + 0.9) + 0.6);
-            string? layout = null;
+            var room = Mm(a.Level.Clearance);
+            var above = false;
             foreach (var other in Levels)
             {
                 if (ReferenceEquals(other.Item, item) || other.Side != side) continue;
                 var gap = other.Y - y;
-                if (Math.Abs(gap) >= room || Math.Abs(gap) < 1e-6) continue;
-                // 위에 가까운 것이 있으면 아래로 비킨다. 위아래 모두 가까우면(셋이 몰린 경우) 가운데 것은 스스로 정해야 한다.
-                layout = gap > 0 ? "below" : layout ?? "above";
+                if (gap > 1e-6 && gap < room) return "below";
+                if (gap < -1e-6 && gap > -room) above = true;
             }
-            return layout;
+            return above ? "above" : null;
         }
 
         private void AddLeader(JsonObject item)
@@ -880,23 +1059,20 @@ public static class Annotator
                 t0 = Math.Min(a0, a1);
                 t1 = Math.Max(a0, a1);
             }
-            var name = item.NeedStr("name");
-            var radius = Mm(m.Bubble / 2);
+            var texts = new Dictionary<string, string> { ["name"] = item.NeedStr("name") };
+            if (item.Str("sheet") is { Length: > 0 } sheet) texts["sheet"] = sheet;
             var layer = LayerOf(item, m.Layer);
             BeginGroup();
             try
             {
-                foreach (var (t, outward) in new[] { (t0, -axis), (t1, axis) })
+                // 머리(원과 삼각형)는 from 쪽 끝에, 반대쪽 끝에는 보는 방향으로 굵은 막대.
+                foreach (var (t, outward, head) in new[] { (t0, -axis, true), (t1, axis, false) })
                 {
                     var end = anchor + axis * t;
                     var tail = end + outward * Mm(m.Tail);
                     Line(end, tail, layer);
-                    var center = tail + outward * radius;
-                    Circle(center, radius, layer);
-                    Text(name, center, m.TextHeight, TextJustification.MiddleCenter, layer);
-                    // 보는 방향을 가리키는 채운 삼각형(원 바깥).
-                    var foot = center + view * (radius + Mm(0.4));
-                    Fill(new[] { foot + axis * (radius * 0.8), foot - axis * (radius * 0.8), foot + view * Mm(1.8) }, layer);
+                    if (head) Symbol(m.Symbol, tail + outward * Mm(m.Bubble / 2), view, -outward, texts, layer);
+                    else Symbol(m.EndSymbol, tail, view, -outward, null, layer);
                 }
             }
             finally { EndGroup(); }
@@ -957,17 +1133,8 @@ public static class Annotator
             var north = new Vector3d(projected.X, projected.Y, 0);
             if (north.Length < 500) throw new ArgumentException("이 도면에서는 북쪽(모델 +Y)이 보이지 않습니다. 평면 도면에만 놓으세요.");
             north.Unitize();
-            var east = new Vector3d(north.Y, -north.X, 0);
-            var radius = Mm(n.Size / 2);
-            var layer = LayerOf(item, n.Layer);
-            BeginGroup();
-            try
-            {
-                Circle(center, radius, layer);
-                Fill(new[] { center + north * radius, center - north * (radius * 0.6) + east * (radius * 0.45), center - north * (radius * 0.25), center - north * (radius * 0.6) - east * (radius * 0.45) }, layer);
-                Text("N", center + north * (radius + Mm(1.2 + n.TextHeight / 2)), n.TextHeight, TextJustification.MiddleCenter, layer);
-            }
-            finally { EndGroup(); }
+            // 기호의 +Y가 북쪽.
+            Symbol(n.Symbol, center, new Vector3d(north.Y, -north.X, 0), north, null, LayerOf(item, n.Layer));
         }
 
         private static string Plain(string text) => new(text.Where(char.IsLetterOrDigit).ToArray());

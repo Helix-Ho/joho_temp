@@ -12,5 +12,6 @@
  "가구": "furniture",
  "대지": "ground",
  "주변": "context",
+ "대지::경계": "site-boundary",
  "참고선": "exclude"
 }

@@ -12,10 +12,10 @@ public sealed class AnnotationDef
     /// <summary>문자 스타일. 이름 → 글자 높이와 레이어.</summary>
     public Dictionary<string, TextStyleDef> Text { get; set; } = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["label"] = new() { Height = 1.6, Layer = "J-ANNO-TEXT1", Use = "일반 문자(부위 이름, 설명)" },
-        ["room"] = new() { Height = 2.2, Layer = "J-ANNO-TEXT1", Use = "실명" },
-        ["note"] = new() { Height = 1.6, Layer = "J-ANNO-NOTE", Use = "주기" },
-        ["title"] = new() { Height = 2.6, Layer = "J-ANNO-TITL", Use = "도면 안의 제목" },
+        ["label"] = new() { Height = 1.5, Layer = "J-ANNO-TEXT1", Use = "일반 문자(부위 이름, 설명)" },
+        ["room"] = new() { Height = 2.0, Layer = "J-ANNO-TEXT1", Use = "실명" },
+        ["note"] = new() { Height = 1.5, Layer = "J-ANNO-NOTE", Use = "주기" },
+        ["title"] = new() { Height = 3.0, Layer = "J-ANNO-TITL", Use = "도면 안의 제목" },
     };
     public DimensionDef Dimension { get; set; } = new();
     public GridDef Grid { get; set; } = new();
@@ -25,6 +25,49 @@ public sealed class AnnotationDef
     public ArrowDef Arrow { get; set; } = new();
     public BreakDef Break { get; set; } = new();
     public NorthDef North { get; set; } = new();
+    /// <summary>
+    /// 기호 모음. 이름 → 기호. 표준 사본에 없는 기호는 내장 표준의 것을 쓴다(<see cref="FindSymbol"/>).
+    /// </summary>
+    public Dictionary<string, SymbolDef> Symbols { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    private static readonly Lazy<Dictionary<string, SymbolDef>> BuiltInSymbols = new(() => Standard.LoadBuiltIn().Annotation.Symbols);
+
+    /// <summary>이 표준의 기호와 내장 표준의 기호를 합친 이름들(이 표준의 것이 먼저).</summary>
+    public IEnumerable<string> SymbolNames() =>
+        Symbols.Keys.Concat(BuiltInSymbols.Value.Keys).Distinct(StringComparer.OrdinalIgnoreCase);
+
+    public SymbolDef FindSymbol(string? name)
+    {
+        var wanted = (name ?? "").Trim();
+        foreach (var (key, symbol) in Symbols)
+            if (key.Equals(wanted, StringComparison.OrdinalIgnoreCase)) return symbol;
+        foreach (var (key, symbol) in BuiltInSymbols.Value)
+            if (key.Equals(wanted, StringComparison.OrdinalIgnoreCase)) return symbol;
+        throw new ArgumentException($"없는 기호 '{name}'. 쓸 수 있는 것: {string.Join(", ", SymbolNames())}");
+    }
+
+    /// <summary>기호 모음의 문제. 없으면 빈 목록.</summary>
+    public IEnumerable<string> SymbolProblems()
+    {
+        foreach (var (name, symbol) in Symbols)
+        {
+            if (symbol.Parts.Count == 0) yield return $"기호 '{name}': 부분이 없음";
+            for (var i = 0; i < symbol.Parts.Count; i++)
+            {
+                var part = symbol.Parts[i];
+                if (part.Problem() is { } problem) yield return $"기호 '{name}'의 부분 {i + 1}: {problem}";
+                var slots = symbol.Slots().ToHashSet();
+                foreach (var slot in (part.Frame is null ? Array.Empty<string>() : new[] { part.Frame }).Concat(part.Under ?? Array.Empty<string>()))
+                    if (!slots.Contains(slot)) yield return $"기호 '{name}'의 부분 {i + 1}: 없는 글자 칸 '{slot}'";
+            }
+        }
+        foreach (var (where, name) in new[] { ("축선", Grid.Symbol), ("레벨", Level.Symbol), ("레벨(위)", Level.SymbolAbove), ("레벨(아래)", Level.SymbolBelow), ("레벨 표시", Level.MarkSymbol), ("단면 표시", SectionMark.Symbol), ("단면 표시의 끝", SectionMark.EndSymbol), ("방위", North.Symbol) })
+        {
+            string? missing = null;
+            try { FindSymbol(name); } catch (ArgumentException) { missing = name; }
+            if (missing is not null) yield return $"주기 {where}: 없는 기호 '{missing}'";
+        }
+    }
 
     public TextStyleDef FindText(string? name)
     {
@@ -40,7 +83,6 @@ public sealed class AnnotationDef
     {
         foreach (var (name, style) in Text) yield return ($"주기 문자 '{name}'", style.Layer);
         yield return ("주기 치수", Dimension.Layer);
-        yield return ("주기 축선 기호", Grid.BubbleLayer);
         yield return ("주기 축선", Grid.LineLayer);
         yield return ("주기 레벨", Level.Layer);
         yield return ("주기 지시선", Leader.Layer);
@@ -48,13 +90,19 @@ public sealed class AnnotationDef
         yield return ("주기 방향 화살표", Arrow.Layer);
         yield return ("주기 파단선", Break.Layer);
         yield return ("주기 방위", North.Layer);
+        foreach (var (name, symbol) in Symbols)
+        {
+            yield return ($"기호 '{name}'", symbol.Layer);
+            foreach (var part in symbol.Parts)
+                if (part.Layer is not null) yield return ($"기호 '{name}'의 부분", part.Layer);
+        }
     }
 }
 
 public sealed class TextStyleDef
 {
     /// <summary>글자 높이(대문자 높이).</summary>
-    public double Height { get; set; } = 1.6;
+    public double Height { get; set; } = 1.5;
     public string Layer { get; set; } = "J-ANNO-TEXT1";
     public string Use { get; set; } = "";
 }
@@ -62,7 +110,7 @@ public sealed class TextStyleDef
 public sealed class DimensionDef
 {
     public string Layer { get; set; } = "J-ANNO-DIM";
-    public double TextHeight { get; set; } = 1.6;
+    public double TextHeight { get; set; } = 1.5;
     /// <summary>치수선 끝의 점 지름.</summary>
     public double Dot { get; set; } = 0.8;
     /// <summary>치수 보조선이 잰 점에서 떨어지는 거리.</summary>
@@ -72,13 +120,15 @@ public sealed class DimensionDef
     /// <summary>치수 보조선의 기본 방식. short: 치수선 곁에 ExtensionLength만큼만 긋는다. long: 잰 점에서 치수선까지 긋는다.</summary>
     public string Extension { get; set; } = "short";
     /// <summary>short일 때 보조선의 길이(치수선에서 잰 점 쪽으로).</summary>
-    public double ExtensionLength { get; set; } = 3.0;
+    public double ExtensionLength { get; set; } = 4.0;
     /// <summary>글자와 치수선 사이.</summary>
     public double TextGap { get; set; } = 0.6;
     /// <summary>도면 내용의 끝에서 첫째 단까지.</summary>
     public double FirstOffset { get; set; } = 8;
     /// <summary>단과 단 사이.</summary>
-    public double TierSpacing { get; set; } = 8;
+    public double TierSpacing { get; set; } = 4;
+    /// <summary>바깥 치수의 단 수. 이 바깥은 축선 기호와 레벨의 자리다.</summary>
+    public int Tiers { get; set; } = 3;
     /// <summary>1,000 단위에 쉼표를 넣는다(6,630).</summary>
     public bool Thousands { get; set; } = true;
 
@@ -92,13 +142,11 @@ public sealed class DimensionDef
 
 public sealed class GridDef
 {
-    public string BubbleLayer { get; set; } = "J-ST-AXIS-BUB";
+    /// <summary>축선 끝의 기호(기호 모음의 이름). 원점이 축선의 끝, +X가 바깥쪽이다.</summary>
+    public string Symbol { get; set; } = "grid";
     public string LineLayer { get; set; } = "J-ST-AXIS-CEN";
-    /// <summary>기호(원)의 지름.</summary>
-    public double Bubble { get; set; } = 6;
-    public double TextHeight { get; set; } = 1.4;
-    /// <summary>도면 내용의 끝에서 기호의 가운데까지. 치수 세 단의 바깥이다.</summary>
-    public double Offset { get; set; } = 32;
+    /// <summary>도면 내용의 끝에서 축선의 끝(기호가 시작하는 곳)까지. 치수 세 단의 바깥이다.</summary>
+    public double Offset { get; set; } = 20;
     /// <summary>기호가 없는 쪽에서 축선이 도면 내용을 넘어가는 길이.</summary>
     public double Overshoot { get; set; } = 4;
 }
@@ -106,14 +154,20 @@ public sealed class GridDef
 public sealed class LevelDef
 {
     public string Layer { get; set; } = "J-ANNO-LEVEL";
-    public double TextHeight { get; set; } = 1.6;
-    /// <summary>삼각형의 폭과 높이.</summary>
-    public double SymbolWidth { get; set; } = 2.9;
-    public double SymbolHeight { get; set; } = 1.4;
-    /// <summary>기준선의 길이.</summary>
-    public double Length { get; set; } = 20;
-    /// <summary>도면 내용의 끝에서 기준선의 안쪽 끝까지. 치수 두 단의 바깥이다.</summary>
-    public double Offset { get; set; } = 16;
+    /// <summary>층 레벨의 기호(기호 모음의 이름). 원점이 기호 선의 왼쪽 끝이고 글자는 언제나 오른쪽으로 읽는다. 이름이 선 위, 높이가 선 아래.</summary>
+    public string Symbol { get; set; } = "level";
+    /// <summary>바로 아래에 다른 레벨이 가까이 있을 때: 이름과 높이를 모두 선 위에.</summary>
+    public string SymbolAbove { get; set; } = "level-above";
+    /// <summary>바로 위에 다른 레벨이 가까이 있을 때: 기호와 글자를 모두 선 아래에.</summary>
+    public string SymbolBelow { get; set; } = "level-below";
+    /// <summary>특정한 선이나 면의 높이를 덧붙여 적는 기호(level_mark). 원점이 가리키는 점, +X가 글자가 뻗는 쪽.</summary>
+    public string MarkSymbol { get; set; } = "level-mark";
+    /// <summary>기호 선의 길이.</summary>
+    public double Length { get; set; } = 23;
+    /// <summary>도면 내용의 끝에서 기준선의 안쪽 끝까지. 치수 세 단의 바깥이다.</summary>
+    public double Offset { get; set; } = 20;
+    /// <summary>같은 쪽의 두 레벨이 이보다 가까우면 위의 것은 모두 선 위에, 아래 것은 모두 선 아래에 적는다(기호와 글자 두 줄이 차지하는 높이).</summary>
+    public double Clearance { get; set; } = 6.5;
     /// <summary>높이의 기준 이름과 기준 높이(모델 Z, mm).</summary>
     public string Datum { get; set; } = "GL";
     public double DatumZ { get; set; }
@@ -136,36 +190,39 @@ public sealed class LevelDef
 public sealed class LeaderDef
 {
     public string Layer { get; set; } = "J-ANNO-LEAD";
-    public double TextHeight { get; set; } = 1.6;
+    public double TextHeight { get; set; } = 1.5;
     /// <summary>화살촉의 길이.</summary>
-    public double Arrow { get; set; } = 1.8;
+    public double Arrow { get; set; } = 1.5;
     /// <summary>끝을 점으로 할 때의 지름.</summary>
-    public double Dot { get; set; } = 0.8;
+    public double Dot { get; set; } = 0.4;
     /// <summary>글자 쪽 끝의 수평 꼬리 길이.</summary>
-    public double Landing { get; set; } = 2.0;
+    public double Landing { get; set; } = 2.5;
 }
 
 public sealed class SectionMarkDef
 {
-    public string Layer { get; set; } = "J-ANNO-MARK";
-    /// <summary>기호(원)의 지름.</summary>
+    public string Layer { get; set; } = "J-ANNO-ETC";
+    /// <summary>머리 쪽 끝의 기호(기호 모음의 이름). 원점이 원의 가운데, +X가 보는 방향이다.</summary>
+    public string Symbol { get; set; } = "section-head";
+    /// <summary>반대쪽 끝의 기호. 원점이 선의 바깥 끝, +X가 보는 방향, +Y가 도면 쪽이다.</summary>
+    public string EndSymbol { get; set; } = "section-end";
+    /// <summary>기호의 원 지름(꼬리 선의 끝에서 원의 가운데까지를 정한다).</summary>
     public double Bubble { get; set; } = 6;
-    public double TextHeight { get; set; } = 2.2;
-    /// <summary>자르는 자리를 나타내는 굵은 선의 길이.</summary>
-    public double Tail { get; set; } = 6;
-    /// <summary>도면 내용의 끝에서 굵은 선의 안쪽 끝까지.</summary>
-    public double Offset { get; set; } = 28;
+    /// <summary>자르는 자리를 나타내는 꼬리 선의 길이.</summary>
+    public double Tail { get; set; } = 4.25;
+    /// <summary>도면 내용의 끝에서 꼬리 선의 안쪽 끝까지.</summary>
+    public double Offset { get; set; } = 20;
 }
 
 public sealed class ArrowDef
 {
     public string Layer { get; set; } = "J-STAIR-ETC";
-    public double TextHeight { get; set; } = 1.6;
+    public double TextHeight { get; set; } = 1.5;
     /// <summary>화살촉의 길이와 폭.</summary>
-    public double Head { get; set; } = 2.0;
-    public double HeadWidth { get; set; } = 1.2;
+    public double Head { get; set; } = 1.5;
+    public double HeadWidth { get; set; } = 0.5;
     /// <summary>시작점의 원 지름.</summary>
-    public double Dot { get; set; } = 0.8;
+    public double Dot { get; set; } = 0.4;
 }
 
 public sealed class BreakDef
@@ -180,7 +237,83 @@ public sealed class BreakDef
 public sealed class NorthDef
 {
     public string Layer { get; set; } = "J-ANNO-ETC";
-    /// <summary>원의 지름.</summary>
-    public double Size { get; set; } = 10;
-    public double TextHeight { get; set; } = 2.2;
+    /// <summary>방위 기호(기호 모음의 이름). 원점이 가운데, +Y가 북쪽이다.</summary>
+    public string Symbol { get; set; } = "north";
+    /// <summary>기호의 지름(자리를 정하지 않았을 때 도면 칸의 모서리에서 띄우는 데 쓴다).</summary>
+    public double Size { get; set; } = 5.4;
+}
+
+/// <summary>
+/// 기호 하나. 길이는 A3 종이 위 mm이고, 놓일 때 도면의 축척을 곱한다.
+/// 원점은 놓는 점, +X는 기호가 향하는 쪽이다. 글자는 기호를 돌려도 돌지 않는다(자리만 따라간다).
+/// </summary>
+public sealed class SymbolDef
+{
+    public string Use { get; set; } = "";
+    public string Layer { get; set; } = "J-ANNO-ETC";
+    public List<SymbolPart> Parts { get; set; } = new();
+
+    /// <summary>글자 칸의 이름들.</summary>
+    public IEnumerable<string> Slots() => Parts.Where(p => p.Text is not null).Select(p => p.Text!).Distinct();
+}
+
+/// <summary>기호의 한 부분. line, circle, arc, fill, pie, text, frame, under 가운데 하나를 적는다.</summary>
+public sealed class SymbolPart
+{
+    /// <summary>꺾은선 [[x, y], …].</summary>
+    public double[][]? Line { get; set; }
+    /// <summary>원 [cx, cy, r].</summary>
+    public double[]? Circle { get; set; }
+    /// <summary>호 [cx, cy, r, 시작 각, 끝 각] (도, 반시계).</summary>
+    public double[]? Arc { get; set; }
+    /// <summary>채운 다각형 [[x, y], …].</summary>
+    public double[][]? Fill { get; set; }
+    /// <summary>fill에서 빼는 원 [cx, cy, r].</summary>
+    public double[]? Minus { get; set; }
+    /// <summary>채운 부채꼴 [cx, cy, r, 시작 각, 끝 각].</summary>
+    public double[]? Pie { get; set; }
+    /// <summary>글자 칸의 이름. 놓을 때 이 이름으로 글자를 준다.</summary>
+    public string? Text { get; set; }
+    /// <summary>글자를 주지 않았을 때 적는 글자. {scale}은 축척의 분모, {paper}는 종이 이름으로 바뀐다. 없으면 그 칸은 비운다.</summary>
+    public string? Value { get; set; }
+    /// <summary>이 칸의 글자를 두르는 상자. at이 상자의 가운데, height가 높이, pad가 글자 양옆의 여백이다.</summary>
+    public string? Frame { get; set; }
+    /// <summary>at에서 이 칸들(왼쪽 맞춤)의 글자 끝 + pad까지 긋는 가로선.</summary>
+    public string[]? Under { get; set; }
+    public double[]? At { get; set; }
+    public double? Height { get; set; }
+    public double? Pad { get; set; }
+    /// <summary>left, center(기본), right.</summary>
+    public string? Align { get; set; }
+    /// <summary>bottom, middle(기본), top.</summary>
+    public string? Anchor { get; set; }
+    /// <summary>true면 기호를 돌려도 이 부분은 돌지 않는다(원점에서의 자리가 종이 기준).</summary>
+    public bool? Fixed { get; set; }
+    /// <summary>이 부분만 다른 레이어에 둘 때.</summary>
+    public string? Layer { get; set; }
+
+    public string Kind =>
+        Line is not null ? "line" : Circle is not null ? "circle" : Arc is not null ? "arc" : Fill is not null ? "fill" : Pie is not null ? "pie"
+        : Text is not null ? "text" : Frame is not null ? "frame" : Under is not null ? "under" : "";
+
+    /// <summary>모양이 맞는지. 문제가 없으면 null.</summary>
+    public string? Problem()
+    {
+        var kinds = new object?[] { Line, Circle, Arc, Fill, Pie, Text, Frame, Under }.Count(v => v is not null);
+        if (kinds != 1) return "line, circle, arc, fill, pie, text, frame, under 가운데 하나만 적는다";
+        static bool Pairs(double[][] points, int min) => points.Length >= min && points.All(p => p.Length == 2);
+        return Kind switch
+        {
+            "line" when !Pairs(Line!, 2) => "line은 [[x, y], …] 점 둘 이상",
+            "fill" when !Pairs(Fill!, 3) => "fill은 [[x, y], …] 점 셋 이상",
+            "fill" when Minus is not null && Minus.Length != 3 => "minus는 [cx, cy, r]",
+            "circle" when Circle!.Length != 3 || Circle[2] <= 0 => "circle은 [cx, cy, r]",
+            "arc" when Arc!.Length != 5 || Arc[2] <= 0 => "arc는 [cx, cy, r, 시작 각, 끝 각]",
+            "pie" when Pie!.Length != 5 || Pie[2] <= 0 => "pie는 [cx, cy, r, 시작 각, 끝 각]",
+            "text" when At is not { Length: 2 } || Height is not > 0 => "text에는 at [x, y]와 height가 필요하다",
+            "frame" when At is not { Length: 2 } || Height is not > 0 => "frame에는 at [x, y]와 height가 필요하다",
+            "under" when At is not { Length: 2 } || Under!.Length == 0 => "under에는 at [x, y]와 칸 이름이 필요하다",
+            _ => null,
+        };
+    }
 }

@@ -26,7 +26,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
    옆 칸에서 이름을 고른다. 맨 위 '공통 선'은 모든 분류가 함께 쓰는 윤곽 규칙이다.
    **CTB** 탭: 색 번호별 선두께 · 인쇄 색 · 농도를 고친다(이 파일에만 저장). `.ctb`로 내보내 AutoCAD에서 쓰고, `.ctb`를 불러와 쓸 수 있다.
 3. **도면** 탭: '새 단면…'(`JohoSection` 명령)으로 도면이 될 사각형을 만든다. 방식은 셋이고 명령 옵션으로 바꾼다.
-   - `Point`(기본): 점 하나. 그 점이 중심이고 크기는 그 축척의 종이에 맞는 크기(종이 위 280×210mm).
+   - `Point`(기본): 점 하나. 그 점이 중심이고 크기는 그 축척의 종이에 맞는 크기(종이 위 264×210mm).
    - `TwoPoint`: 사각형의 대각 두 모서리. `ThreePoint`: 왼쪽 아래 → 오른쪽 아래 → 높이(어떤 기울기든, 찍은 그대로).
    - `Plane`(점·2점): 작업 평면의 XY·YZ·ZX 가운데 어느 면에 놓을지.
    - 옵션은 단면의 방향과 상관없이 똑같이 적용된다: `Scale`(기본 200), `Flip`(반대쪽에서 보기),
@@ -109,6 +109,9 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | DXF의 선종류 축척 | 개체마다 도면 축척(100 등)이 들어가고 `$LTSCALE`은 1이다 |
 | 명령 기록 창 | 스크립트가 수백 줄을 출력하면 Rhino가 10분 넘게 멈춘 일이 있다(NSTextView 배치). 긴 결과는 파일로 받는다 |
 | 축선과 레벨 | `RefStore`. 3D의 개체에서 읽어 도면마다 `joho_annotate`의 grid·level 항목으로 바꿔 '축선·레벨' 묶음으로 놓는다(모양은 주기와 같은 코드). 기준 개체의 변화는 `AutoUpdater`가 따로 표시해 두었다가 묶음만 다시 놓는다. 명령 `JohoGrid`, `JohoLevel` |
+| 기호 모음 | 기호의 모양은 표준의 데이터(`annotation.symbols`)이고 `Annotator.Context.Symbol`이 그린다. 축선·레벨·단면 표시·방위와 `symbol`·`level_mark` 항목이 모두 이것을 쓴다 |
+| 사람용 주기 명령 | `JohoDim`, `JohoSymbol`(`Commands/JohoAnnotateCommands.cs`). 찍은 점을 모델 좌표로 바꿔 `joho_annotate`와 같은 JSON 항목을 만들고 `Annotator.Apply`에 넘긴다. 바깥에 찍은 치수는 `Annotator.BandAt`으로 가까운 단(side·tier)에 붙는다 |
+| 대지경계선 | `ClassDef.Vertical`. 곡선을 수직면으로 보고 `DrawingEngine.CutVertical`이 단면 평면과 만나는 선만 그린다. 보이는 선·반대편 선 계산에는 넣지 않는다 |
 | 치수 숫자의 자리 | `Dimension.TextPosition`은 치수 평면의 좌표다. 세로 치수는 평면의 X축이 아래를 향하므로 잰 방향과 부호를 맞춘다. `GetTextRectangle`은 종이 크기의 사각형을 돌려주고(× `DimensionScale`), 문서에 넣기 전에는 쓸 수 없다 |
 | 글자 가림(`DrawTextMask`) | 화면과 그림(PNG)에서는 뒤의 선을 가리지만 벡터 PDF에서는 가리지 않는다. 쓰지 않는다 |
 | 용지 테두리 | 도곽 블록의 바깥 사각형(420×297)이 인쇄되면 PDF의 가장자리에 가는 선이 걸려 찍힌다(도면 자리에 따라 나왔다 안 나왔다 한다). 그 개체만 인쇄 안 함(`PlotWeight = -1`)으로 둔다 |

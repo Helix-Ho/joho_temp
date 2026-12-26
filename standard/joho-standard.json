@@ -153,7 +153,7 @@
   {"id": "door", "name": "문", "ifc": "IfcDoor",
    "note": "문짝과 문틀.", "cut": "J-DOOR", "seen": "J-DOOR"},
   {"id": "stair", "name": "계단", "ifc": "IfcStair",
-   "note": "계단 디딤판·챌판. 구조체인 계단은 '구조체'에 연결한다.", "cut": "J-STAIR-MAIN", "seen": "J-STAIR-MAIN"},
+   "note": "계단. 계단은 자기 레이어에 따로 두고 여기에 연결한다: 평면에 디딤판이 계단 선으로 나오고, 잘린 면은 선만 그린다(채움은 필요할 때 주기로).", "cut": "J-STAIR-MAIN", "seen": "J-STAIR-MAIN"},
   {"id": "railing", "name": "난간", "ifc": "IfcRailing",
    "note": "난간, 핸드레일.", "cut": "J-STAIR-SUB", "seen": "J-STAIR-SUB"},
   {"id": "furniture", "name": "가구·설비", "ifc": "IfcFurnishingElement, IfcSanitaryTerminal",
@@ -162,6 +162,9 @@
    "note": "지형, 대지, 지면.", "cut": "J-SECT-GL", "seen": "J-ELEV-OUT5", "backdrop": true},
   {"id": "context", "name": "주변 건물", "ifc": "IfcBuilding",
    "note": "주변 건물과 배경 매스.", "cut": "J-ELEV-BHND", "seen": "J-ELEV-BHND", "backdrop": true},
+  {"id": "site-boundary", "name": "대지경계선", "ifc": "IfcSite",
+   "note": "대지경계선·도로경계선. 곡선으로 그려 둔다. 곡선을 수직으로 끝없이 선 면으로 본다: 평면에는 곡선 그대로(높이와 상관없이), 단면·입면에는 절단면이 경계를 지나는 자리에 수직선이 나온다.",
+   "cut": "J-SITE-SITELINE", "backdrop": true, "vertical": true},
   {"id": "exclude", "name": "제외", "ifc": "",
    "note": "도면에 그리지 않는다(참고선, 작업용 개체 등).", "exclude": true}
  ],
@@ -180,7 +183,7 @@
    "titleBlock": "joho_title_2206",
    "font": "NanumSquare",
    "drawingArea": [16, 9, 368, 288],
-   "fitArea": [280, 210],
+   "fitArea": [264, 210],
    "fields": {
     "project1": {"label": "공사 위치", "x": 409.0, "y": 275.41, "height": 1.0, "justify": "BottomRight"},
     "project2": {"label": "시설 이름", "x": 409.0, "y": 270.41, "height": 1.0, "justify": "BottomRight"},
@@ -199,20 +202,111 @@
  },
  "annotation": {
   "text": {
-   "label": {"height": 1.6, "layer": "J-ANNO-TEXT1", "use": "일반 문자(부위 이름, 설명)"},
-   "room": {"height": 2.2, "layer": "J-ANNO-TEXT1", "use": "실명"},
-   "note": {"height": 1.6, "layer": "J-ANNO-NOTE", "use": "주기"},
-   "title": {"height": 2.6, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
+   "label": {"height": 1.5, "layer": "J-ANNO-TEXT1", "use": "일반 문자(부위 이름, 설명)"},
+   "room": {"height": 2.0, "layer": "J-ANNO-TEXT1", "use": "실명"},
+   "note": {"height": 1.5, "layer": "J-ANNO-NOTE", "use": "주기"},
+   "title": {"height": 3.0, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
   },
-  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.6, "dot": 0.8, "extension": "short", "extensionLength": 3.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
-                "firstOffset": 8, "tierSpacing": 8, "thousands": true},
-  "grid": {"bubbleLayer": "J-ST-AXIS-BUB", "lineLayer": "J-ST-AXIS-CEN", "bubble": 6, "textHeight": 1.4, "offset": 32, "overshoot": 4},
-  "level": {"layer": "J-ANNO-LEVEL", "textHeight": 1.6, "symbolWidth": 2.9, "symbolHeight": 1.4, "length": 20, "offset": 16,
+  "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.5, "dot": 0.8, "extension": "short", "extensionLength": 4.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
+                "firstOffset": 8, "tierSpacing": 4, "tiers": 3, "thousands": true},
+  "grid": {"symbol": "grid", "lineLayer": "J-ST-AXIS-CEN", "offset": 20, "overshoot": 4},
+  "level": {"layer": "J-ANNO-LEVEL", "symbol": "level", "symbolAbove": "level-above", "symbolBelow": "level-below", "markSymbol": "level-mark", "length": 23, "offset": 20, "clearance": 6.5,
             "datum": "GL", "datumZ": 0, "unit": "m"},
-  "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.6, "arrow": 1.8, "dot": 0.8, "landing": 2.0},
-  "sectionMark": {"layer": "J-ANNO-MARK", "bubble": 6, "textHeight": 2.2, "tail": 6, "offset": 28},
-  "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.6, "head": 2.0, "headWidth": 1.2, "dot": 0.8},
+  "leader": {"layer": "J-ANNO-LEAD", "textHeight": 1.5, "arrow": 1.5, "dot": 0.4, "landing": 2.5},
+  "sectionMark": {"layer": "J-ANNO-ETC", "symbol": "section-head", "endSymbol": "section-end", "bubble": 6, "tail": 4.25, "offset": 20},
+  "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.5, "head": 1.5, "headWidth": 0.5, "dot": 0.4},
   "break": {"layer": "J-STAIR-ETC", "size": 2.4, "overshoot": 1.5},
-  "north": {"layer": "J-ANNO-ETC", "size": 10, "textHeight": 2.2}
+  "north": {"layer": "J-ANNO-ETC", "symbol": "north", "size": 5.4},
+  "symbols": {
+   "grid": {"use": "축선 기호. 원점은 축선의 끝, +X가 바깥쪽", "layer": "J-ST-AXIS-BUB", "parts": [
+     {"line": [[0, 0], [2, 0]]},
+     {"circle": [5, 0, 3]},
+     {"text": "name", "at": [5, 0], "height": 2.0}
+   ]},
+   "level": {"use": "층 레벨(입면·단면의 좌우, 축선처럼 층마다). 원점은 기호 선의 왼쪽 끝. 이름(upper)이 선 위, 높이(lower)가 선 아래", "layer": "J-ANNO-LEVEL", "parts": [
+     {"fill": [[2.5, 0], [1.04, 1.44], [3.96, 1.44]]},
+     {"text": "upper", "at": [5.8, 0.9], "height": 1.7, "align": "left", "anchor": "bottom"},
+     {"text": "lower", "at": [5.8, -0.9], "height": 1.7, "align": "left", "anchor": "top"}
+   ]},
+   "level-above": {"use": "층 레벨, 바로 아래에 다른 레벨이 가까울 때. 이름과 높이를 모두 선 위에", "layer": "J-ANNO-LEVEL", "parts": [
+     {"fill": [[2.5, 0], [1.04, 1.44], [3.96, 1.44]]},
+     {"text": "upper", "at": [5.8, 3.6], "height": 1.7, "align": "left", "anchor": "bottom"},
+     {"text": "lower", "at": [5.8, 0.9], "height": 1.7, "align": "left", "anchor": "bottom"}
+   ]},
+   "level-below": {"use": "층 레벨, 바로 위에 다른 레벨이 가까울 때. 기호와 글자를 모두 선 아래에", "layer": "J-ANNO-LEVEL", "parts": [
+     {"fill": [[2.5, 0], [1.04, -1.44], [3.96, -1.44]]},
+     {"text": "upper", "at": [5.8, -0.9], "height": 1.7, "align": "left", "anchor": "top"},
+     {"text": "lower", "at": [5.8, -3.6], "height": 1.7, "align": "left", "anchor": "top"}
+   ]},
+   "level-mark": {"use": "특정한 선이나 면의 높이(단면·입면에 덧붙여 적을 때). 원점은 가리키는 점, +X가 글자가 뻗는 쪽, +Y가 위", "layer": "J-ANNO-LEVEL", "parts": [
+     {"line": [[0, 0], [0.64, 2.25], [-0.64, 2.25], [0, 0]]},
+     {"line": [[0, 2.25], [0, 4.25], [12, 4.25]]},
+     {"text": "upper", "at": [1.6, 4.7], "height": 1.5, "align": "left", "anchor": "bottom"},
+     {"text": "lower", "at": [1.6, 3.8], "height": 1.5, "align": "left", "anchor": "top"}
+   ]},
+   "level-spot": {"use": "평면의 바닥 레벨. 원점은 표적의 가운데, +X가 글자가 뻗는 쪽", "layer": "J-ANNO-LEVEL", "parts": [
+     {"circle": [0, 0, 1.125]},
+     {"pie": [0, 0, 1.125, 90, 180]},
+     {"pie": [0, 0, 1.125, 270, 360]},
+     {"line": [[0, -1.875], [0, 1.875]]},
+     {"line": [[-1.875, 0], [12, 0]]},
+     {"text": "upper", "at": [1.6, 0.45], "height": 1.5, "align": "left", "anchor": "bottom"},
+     {"text": "lower", "at": [1.6, -0.45], "height": 1.5, "align": "left", "anchor": "top"}
+   ]},
+   "section-head": {"use": "평면의 단면 표시. 원점은 원의 가운데, +X가 보는 방향. name은 단면 이름, sheet는 그 단면이 실린 도면 번호", "layer": "J-ANNO-ETC", "parts": [
+     {"fill": [[0, 4.243], [4.243, 0], [0, -4.243]], "minus": [0, 0, 3]},
+     {"circle": [0, 0, 3]},
+     {"line": [[-3, 0], [3, 0]], "fixed": true},
+     {"text": "name", "at": [0, 1.4], "height": 1.0, "fixed": true},
+     {"text": "sheet", "at": [0, -1.0], "height": 1.0, "fixed": true}
+   ]},
+   "section-end": {"use": "단면 표시의 머리 반대쪽 끝. 원점은 선의 바깥 끝, +X가 보는 방향, +Y가 도면 쪽", "layer": "J-ANNO-ETC", "parts": [
+     {"fill": [[0, 0], [3.1, 0], [3.1, 0.67], [0, 0.67]]}
+   ]},
+   "north": {"use": "방위. 원점은 가운데, +Y가 북쪽", "layer": "J-ANNO-ETC", "parts": [
+     {"circle": [0, 0, 2.7]},
+     {"fill": [[-0.14, 0], [0.14, 0], [0.14, 2.7], [-0.14, 2.7]]},
+     {"text": "label", "value": "N", "at": [0, 3.5], "height": 1.0, "anchor": "bottom"}
+   ]},
+   "entrance": {"use": "주출입구·부출입구. 원점은 뾰족한 끝, +X가 들어가는 방향", "layer": "J-ANNO-ETC", "parts": [
+     {"line": [[-3.05, -2.25], [-3.05, 2.25], [-0.8, 0], [-3.05, -2.25]]},
+     {"fill": [[-2.25, 2.25], [0, 0], [-2.25, -2.25], [-2.25, -1.45], [-0.8, 0], [-2.25, 1.45]]}
+   ]},
+   "entrance-parking": {"use": "주차장 출입구. 원점은 뾰족한 끝, +X가 들어가는 방향", "layer": "J-ANNO-ETC", "parts": [
+     {"fill": [[-3.05, -2.25], [-3.05, 2.25], [-0.8, 0]]},
+     {"line": [[-2.25, 1.45], [-2.25, 2.25], [0, 0], [-2.25, -2.25], [-2.25, -1.45]]}
+   ]},
+   "slope": {"use": "경사 방향. 원점은 화살 끝, +X가 가리키는 방향", "layer": "J-ANNO-ETC", "parts": [
+     {"line": [[0, 0], [-11.25, 0]]},
+     {"fill": [[0, 0], [-2.5, 0], [-2.5, 0.6]]},
+     {"text": "text", "value": "SLOPE", "at": [-7.0, 1.6], "height": 1.5}
+   ]},
+   "window": {"use": "창호 기호. 원점은 가운데. number는 창 번호, type은 창 종류", "layer": "J-ANNO-ETC", "parts": [
+     {"circle": [0, 0, 4]},
+     {"line": [[-4, 0], [4, 0]]},
+     {"text": "number", "at": [0, 1.7], "height": 1.5},
+     {"text": "type", "at": [0, -1.6], "height": 1.5}
+   ]},
+   "room": {"use": "실명. 원점은 상자의 가운데", "layer": "J-ANNO-TEXT1", "parts": [
+     {"text": "name", "at": [0, 0], "height": 2.0},
+     {"frame": "name", "at": [0, 0], "height": 4.0, "pad": 2.0}
+   ]},
+   "room-number": {"use": "실명과 실 번호. 원점은 두 칸 사이의 가운데", "layer": "J-ANNO-TEXT1", "parts": [
+     {"text": "name", "at": [0, 2], "height": 2.0},
+     {"frame": "name", "at": [0, 2], "height": 4.0, "pad": 2.0},
+     {"text": "number", "at": [0, -2], "height": 2.0},
+     {"frame": "name", "at": [0, -2], "height": 4.0, "pad": 2.0}
+   ]},
+   "title": {"use": "도면 안의 도면명. 원점은 원의 가운데. number는 도면 안의 순번, series와 sheet는 도면 번호의 앞뒤(A2 | 02), title은 도면명", "layer": "J-ANNO-TITL", "parts": [
+     {"circle": [0, 0, 4]},
+     {"under": ["title", "scale"], "at": [-5.75, 0], "pad": 0.9},
+     {"line": [[0, 0], [0, -5.8]]},
+     {"text": "number", "at": [0, 1.9], "height": 1.5},
+     {"text": "series", "at": [-1.85, -1.55], "height": 1.5},
+     {"text": "sheet", "at": [1.9, -1.55], "height": 1.5},
+     {"text": "title", "at": [11, 1.5], "height": 3.0, "align": "left", "anchor": "bottom"},
+     {"text": "scale", "value": "SCALE : 1/{scale} ({paper})", "at": [11, -1.0], "height": 1.5, "align": "left", "anchor": "top"}
+   ]}
+  }
  }
 }

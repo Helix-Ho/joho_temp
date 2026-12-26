@@ -201,7 +201,7 @@ public class M5RuleTests
 
     [Fact]
     public void BackdropClassesAreGroundAndContext() =>
-        Assert.Equal(new[] { "context", "ground" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
+        Assert.Equal(new[] { "context", "ground", "site-boundary" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
 
     [Fact]
     public void HighlightModeRecolorsOnlyTheUnclassifiedLayer()
@@ -252,11 +252,11 @@ public class Revision1Tests
 {
     private static readonly Standard Std = Standard.LoadBuiltIn();
 
-    // 점 하나로 만드는 단면의 크기: 종이 위 280×210mm.
+    // 점 하나로 만드는 단면의 크기: 종이 위 264×210mm(도면 칸에서 바깥 자리의 띠를 뺀 크기).
     [Theory]
-    [InlineData(200, 56_000, 42_000)]
-    [InlineData(100, 28_000, 21_000)]
-    [InlineData(50, 14_000, 10_500)]
+    [InlineData(200, 52_800, 42_000)]
+    [InlineData(100, 26_400, 21_000)]
+    [InlineData(50, 13_200, 10_500)]
     public void FitSizeLeavesRoomForGridAndDimensions(int scale, double width, double height)
     {
         var paper = Std.DefaultPaper;

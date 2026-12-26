@@ -11,17 +11,17 @@ public class AnnotationTests
     {
         var a = Std.Annotation;
         Assert.Equal(new[] { "label", "room", "note", "title" }, a.Text.Keys);
-        Assert.Equal(1.6, a.Dimension.TextHeight);
+        Assert.Equal(1.5, a.Dimension.TextHeight);
         Assert.Equal("J-ANNO-DIM", a.Dimension.Layer);
-        Assert.Equal(6, a.Grid.Bubble);
-        Assert.Equal("J-ST-AXIS-BUB", a.Grid.BubbleLayer);
+        Assert.Equal("grid", a.Grid.Symbol);
+        Assert.Equal("J-ST-AXIS-BUB", a.FindSymbol("grid").Layer);
         Assert.Equal("J-ANNO-LEVEL", a.Level.Layer);
     }
 
     [Fact]
     public void TextStyleIsFoundWithoutCaseAndDefaultsToLabel()
     {
-        Assert.Equal(2.2, Std.Annotation.FindText("ROOM").Height);
+        Assert.Equal(2.0, Std.Annotation.FindText("ROOM").Height);
         Assert.Same(Std.Annotation.FindText("label"), Std.Annotation.FindText(null));
         Assert.Throws<ArgumentException>(() => Std.Annotation.FindText("없는 것"));
     }
@@ -63,6 +63,35 @@ public class AnnotationTests
         var std = Std.Clone();
         std.Annotation.Dimension.TextHeight = 2.0;
         Assert.Equal(2.0, std.Clone().Annotation.Dimension.TextHeight);
-        Assert.Equal(1.6, Std.Annotation.Dimension.TextHeight);
+        Assert.Equal(1.5, Std.Annotation.Dimension.TextHeight);
+    }
+
+    [Fact]
+    public void BuiltInSymbolsAreWellFormed()
+    {
+        Assert.Empty(Std.Annotation.SymbolProblems());
+        Assert.Equal(new[] { "name" }, Std.Annotation.FindSymbol("GRID").Slots());
+        Assert.Equal(new[] { "number", "series", "sheet", "title", "scale" }, Std.Annotation.FindSymbol("title").Slots());
+        Assert.Throws<ArgumentException>(() => Std.Annotation.FindSymbol("없는 기호"));
+    }
+
+    [Fact]
+    public void OldCopyWithoutSymbolsUsesBuiltInOnes()
+    {
+        var std = Std.Clone();
+        std.Annotation.Symbols.Clear();
+        Assert.Equal("J-ANNO-LEVEL", std.Annotation.FindSymbol("level").Layer);
+        Assert.Empty(std.Validate());
+    }
+
+    [Fact]
+    public void SymbolPartMustBeOneKind()
+    {
+        var std = Std.Clone();
+        std.Annotation.Symbols["grid"].Parts.Add(new SymbolPart { Circle = new[] { 0.0, 0, 1 }, Line = new[] { new[] { 0.0, 0 }, new[] { 1.0, 0 } } });
+        std.Annotation.Symbols["room"].Parts.Add(new SymbolPart { Frame = "없는 칸", At = new[] { 0.0, 0 }, Height = 4 });
+        var problems = std.Validate();
+        Assert.Contains(problems, e => e.Contains("기호 'grid'"));
+        Assert.Contains(problems, e => e.Contains("없는 글자 칸"));
     }
 }

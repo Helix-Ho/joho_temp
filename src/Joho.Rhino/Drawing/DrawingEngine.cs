@@ -34,6 +34,8 @@ public sealed class EngineInput
     /// <summary>true면 절단면만 계산한다(미리보기용).</summary>
     public bool CutOnly { get; init; }
     public int SkippedObjects { get; set; }
+    /// <summary>수직면 분류(대지경계선)에 있지만 곡선이 아니어서 그리지 않은 개체.</summary>
+    public int NotCurveObjects { get; set; }
     public int UnclassifiedObjects { get; set; }
     /// <summary>범위 안의 개체들이 같으면 같은 값. 도면을 다시 만들 필요가 있는지 가리는 데 쓴다.</summary>
     public ulong Signature { get; private set; } = 14695981039346656037UL;
@@ -104,6 +106,9 @@ public sealed class EngineOutput
 /// </summary>
 public static class DrawingEngine
 {
+    /// <summary>수직면 분류의 곡선이 위아래로 뻗는 것으로 보는 거리(모델 단위).</summary>
+    private const double VerticalReach = 1e7;
+
     // ---- 문서에서 개체 모으기 (UI 스레드)
 
     /// <param name="materialize">false면 형상을 복사하지 않는다(Signature만 볼 때). 계산 전에 Materialize를 부른다.</param>
@@ -129,6 +134,18 @@ public static class DrawingEngine
             // 느슨한 상자(모델 좌표 상자의 여덟 모서리)로 먼저 거른다. 빠르고, 걸러지지 않아야 할 것은 걸러지지 않는다.
             var world = geometry.GetBoundingBox(false);
             if (!world.IsValid) return;
+            if (cls is { Vertical: true })
+            {
+                // 수직면 분류: 곡선만 쓴다. 위아래로 끝없는 면이므로 높이로는 거르지 않는다.
+                if (geometry is not Curve) { input.NotCurveObjects++; return; }
+                var tall = new BoundingBox(world.GetCorners(), isIdentity ? Transform.Identity : xform);
+                tall = new BoundingBox(new Point3d(tall.Min.X, tall.Min.Y, -VerticalReach), new Point3d(tall.Max.X, tall.Max.Y, VerticalReach));
+                if (!frame.Touches(new BoundingBox(tall.GetCorners(), toFrame), tol)) return;
+                input.Mix(key);
+                input.Mix((ulong)cls.Id.GetHashCode());
+                input.Items.Add(new EngineItem { Source = geometry, Xform = xform, Transformed = !isIdentity, Class = cls });
+                return;
+            }
             var box = new BoundingBox(world.GetCorners(), isIdentity ? toFrame : toFrame * xform);
             if (!frame.Touches(box, tol)) return;
             if (geometry is not (Extrusion or SubD or Surface or Brep or Mesh or Curve)) { input.SkippedObjects++; return; }
@@ -206,6 +223,8 @@ public static class DrawingEngine
         for (var i = 0; i < output.Lines.Count; i++)
             output.Lines[i] = output.Lines[i] with { Curve = Simplify(output.Lines[i].Curve, input.Tolerance) };
         if (input.SkippedObjects > 0) output.Warnings.Add($"도면화할 수 없는 종류의 개체 {input.SkippedObjects}개를 건너뛰었습니다.");
+        if (input.NotCurveObjects > 0)
+            output.Warnings.Add($"수직면으로 보는 분류(대지경계선)에 곡선이 아닌 개체 {input.NotCurveObjects}개가 있어 그리지 않았습니다. 경계는 곡선으로 그려 주세요.");
         output.Seconds = watch.Elapsed.TotalSeconds;
         return output;
     }
@@ -256,6 +275,11 @@ public static class DrawingEngine
 
         foreach (var item in input.Items)
         {
+            if (item.Class is { Vertical: true })
+            {
+                CutVertical(input, output, rect, item);
+                continue;
+            }
             var box = item.Box;
             if (box.Min.Z > tol || box.Max.Z < -tol) continue;
             Curve[]? cuts = null;
@@ -338,6 +362,35 @@ public static class DrawingEngine
         }
     }
 
+    /// <summary>
+    /// 수직면 분류(대지경계선)의 곡선: 곡선을 위아래로 세운 면이 절단면에 잘린 선을 그린다.
+    /// 평면에서는 곡선 그대로, 단면·입면에서는 절단면이 곡선을 지나는 자리의 수직선이 된다.
+    /// </summary>
+    private static void CutVertical(EngineInput input, EngineOutput output, Curve rect, EngineItem item)
+    {
+        if (item.Geometry is not Curve curve) return;
+        var frame = input.Frame;
+        var tol = input.Tolerance;
+        var layer = DrawingRules.LayerFor(input.Standard, item.Class, LineKind.Cut, input.Mode);
+        if (layer is null) return;
+        // 단면 사각형이 걸친 높이를 넉넉히 덮는 만큼만 세운다.
+        var heights = new[] { frame.Plane.PointAt(0, 0).Z, frame.Plane.PointAt(frame.Width, 0).Z, frame.Plane.PointAt(0, frame.Height).Z, frame.Plane.PointAt(frame.Width, frame.Height).Z };
+        double low = heights.Min() - 1000, high = heights.Max() + 1000;
+        var foot = curve.DuplicateCurve();
+        foot.Transform(Transform.PlanarProjection(new Plane(new Point3d(0, 0, low), Vector3d.ZAxis)));
+        var wall = Surface.CreateExtrusion(foot, new Vector3d(0, 0, high - low))?.ToBrep();
+        if (wall is null) return;
+        if (!Intersection.BrepPlane(wall, frame.Plane, tol, out var cuts, out _) || cuts is null) return;
+        var toDrawing = frame.ToDrawing;
+        var flatten = Transform.PlanarProjection(Plane.WorldXY);
+        foreach (var cut in Curve.JoinCurves(cuts, tol * 2))
+        {
+            cut.Transform(toDrawing);
+            cut.Transform(flatten);
+            AddClipped(output, cut, rect, frame, tol, layer, LineKind.Cut);
+        }
+    }
+
     private static IEnumerable<Brep> ClipRegion(Brep region, Brep? rectBrep, SectionFrame frame, double tol)
     {
         var box = region.GetBoundingBox(true);
@@ -386,6 +439,7 @@ public static class DrawingEngine
         var count = 0;
         for (var i = 0; i < input.Items.Count; i++)
         {
+            if (input.Items[i].Class is { Vertical: true }) continue;
             var box = input.Items[i].Box;
             if (box.Min.Z > tol || box.Max.Z < -frame.Depth - tol) continue;
             if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;
@@ -423,6 +477,7 @@ public static class DrawingEngine
         var count = 0;
         for (var i = 0; i < input.Items.Count; i++)
         {
+            if (input.Items[i].Class is { Vertical: true }) continue;
             var box = input.Items[i].Box;
             if (box.Max.Z < -tol || box.Min.Z > depth + tol) continue;
             if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;

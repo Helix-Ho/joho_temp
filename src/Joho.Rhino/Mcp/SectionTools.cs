@@ -33,7 +33,7 @@ internal static class SectionTools
         McpHost.Add("joho_section_create",
             "Create a JohoSection the same three ways the JohoSection command does. " +
             "kind=point: a rectangle centred on 'center', sized so that it fits the A3 drawing area at 'scale' with room left for grid lines " +
-            "and dimensions (280×210 mm on paper; scale defaults to 200). " +
+            "and dimensions (264×210 mm on paper; scale defaults to 200). " +
             "kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. " +
             "kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular " +
             "to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). " +

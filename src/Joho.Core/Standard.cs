@@ -107,6 +107,7 @@ public sealed class Standard
         NeedLayer(Rules.Unclassified, "규칙 unclassified");
         NeedLayer(Rules.Frame, "규칙 frame");
         foreach (var (where, layer) in Annotation.Layers()) NeedLayer(layer, where);
+        problems.AddRange(Annotation.SymbolProblems());
         if (!Aci.IsValid(Rules.HighlightAci)) problems.Add($"규칙 highlightAci {Rules.HighlightAci}");
         if (Presets.Count == 0) problems.Add("선두께 프리셋이 없음");
         foreach (var g in Presets.GroupBy(p => p.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
@@ -178,6 +179,11 @@ public sealed class ClassDef
     /// 배경이 아닌 것이 잘린 도면에서는 전체 윤곽을 개체 윤곽으로 낮춘다.
     /// </summary>
     public bool Backdrop { get; set; }
+    /// <summary>
+    /// true면 이 분류의 곡선을 수직으로 끝없이 선 면으로 본다(대지경계선). 도면에는 그 면이 잘린 선만 나온다:
+    /// 평면에는 곡선 그대로(높이와 상관없이), 단면·입면에는 절단면이 곡선을 지나는 자리의 수직선. 곡선이 아닌 개체는 그리지 않는다.
+    /// </summary>
+    public bool Vertical { get; set; }
 }
 
 public sealed class FillDef

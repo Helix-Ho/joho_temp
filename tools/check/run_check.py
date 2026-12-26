@@ -127,12 +127,12 @@ def main():
 
     print("점으로 만들기")
     p = must("joho_section_create", {"kind": "point", "name": "점 평면", "center": [6000, 4000, 1200]})
-    check("기본 축척 1/200, 크기는 종이 위 280×210mm", p["scale"] == 200 and p["width"] == 56000 and p["height"] == 42000 and p["rect_fits_a3"], p)
-    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 28000, 4000 - 21000, 1200] and p["view_direction"] == [0, 0, -1], p)
+    check("기본 축척 1/200, 크기는 종이 위 264×210mm", p["scale"] == 200 and p["width"] == 52800 and p["height"] == 42000 and p["rect_fits_a3"], p)
+    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 26400, 4000 - 21000, 1200] and p["view_direction"] == [0, 0, -1], p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] == to_end(1200 - bounds["min"][2]) and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 정면", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100})
-    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 28000, p)
+    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 26400, p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] >= 10000 and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 우측", "center": [20000, 4000, 3000], "plane": "yz", "scale": 100, "flip": True})
@@ -157,8 +157,8 @@ def main():
     check("예전 방식(horizontal)은 거절", failed)
 
     print("종이에 맞는지는 그려진 내용으로 본다")
-    # 주변 건물(6×9m)의 꼭대기만 자르는, 넉넉한 사각형(22×30m).
-    big = must("joho_section_create", {"kind": "two_point", "name": "큰 사각형", "corner_a": [10000, -10000, 9000], "corner_b": [32000, 20000, 9000],
+    # 주변 건물(6×9m)의 꼭대기만 자르는, 넉넉한 사각형(16×30m). 대지경계선의 바깥이다.
+    big = must("joho_section_create", {"kind": "two_point", "name": "큰 사각형", "corner_a": [16000, -10000, 9000], "corner_b": [32000, 20000, 9000],
                                        "depth": 300, "scale": 50})
     check("사각형은 1/50 도면 칸보다 큼", not big["rect_fits_a3"], big)
     drawn = must("joho_drawing_update", {"section": big["id"]})["drawings"][0]
@@ -342,6 +342,8 @@ def main():
     elevation = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "items": [
         {"type": "level", "at": [0, 0, 0], "name": "GL"}, {"type": "level", "at": [0, 0, 150], "name": "1층 F.L"}, {"type": "level", "at": [0, 0, 3300], "name": "2층 F.L"}]})
     check("레벨 표시", elevation["placed"] == {"level": 3}, elevation)
+    spot = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "replace": False, "items": [{"type": "level_mark", "at": [6000, 0, 6600], "side": "left"}]})
+    check("특정한 선의 높이를 덧붙여 적음", spot["placed"] == {"level_mark": 1}, spot)
     _, failed = call("joho_annotate", {"section": "남측 입면도", "items": [{"type": "north"}]})
     check("입면에는 방위를 놓지 않는다", failed)
     mark = must("joho_annotate", {"section": plan, "set": "단면 표시", "items": [{"type": "section_mark", "name": "A", "section": "A-A 단면도"}]})
@@ -453,6 +455,56 @@ def main():
     left = must("joho_refs_read")
     cleared = must("joho_refs_set", {"remove": [x["name"] for x in left["grids"] + left["levels"]]})
     check("모두 지우면 도면의 묶음도 사라짐", cleared["grids"] == [] and cleared["levels"] == [] and ref_items(plan) == [] and ref_items("A-A 단면도") == [])
+
+    print("기호 모음")
+    symbols = must("joho_standard_read", {"part": "annotation"})["annotation"]["symbols"]
+    check("표준에 기호 모음이 있음", {"grid", "level", "level-above", "level-below", "level-mark", "level-spot", "section-head", "section-end", "north", "entrance", "entrance-parking", "slope", "window", "room", "room-number", "title"} <= set(symbols), list(symbols))
+    placed = must("joho_annotate", {"section": plan, "set": "기호", "items": [
+        {"type": "symbol", "name": "entrance", "at": [3000, -600, 0], "toward": [3000, 0, 0]},
+        {"type": "symbol", "name": "room-number", "at": [3000, 3000, 0], "texts": {"name": "근린생활시설", "number": "101"}},
+        {"type": "symbol", "name": "window", "at": [6000, 1000, 0], "texts": {"number": "1", "type": "AW"}},
+        {"type": "symbol", "name": "slope", "at": [9000, 2000, 0], "angle": 180, "mirror": True, "texts": {"text": "1/50"}},
+        {"type": "symbol", "name": "title", "at": [40, 30], "texts": {"number": "1", "series": "A", "sheet": "101", "title": "1층 평면도"}},
+        {"type": "level_mark", "at": [9000, 5000, 0], "value": 300, "name": "1층 F.L", "symbol": "level-spot"},
+        {"type": "section_mark", "name": "A", "sheet": "A-301", "from": [6000, -500, 0], "to": [6000, 8500, 0], "look": [0, 4000, 0]}]})
+    check("기호를 놓음", placed["placed"] == {"symbol": 5, "level_mark": 1, "section_mark": 1}, placed)
+    back = must("joho_annotate_read", {"section": plan, "set": "기호"})["sets"][0]["items"]
+    check("놓은 기호를 그대로 다시 읽는다", [i.get("name") for i in back] == ["entrance", "room-number", "window", "slope", "title", "1층 F.L", "A"], back)
+    short = must("joho_annotate", {"section": plan, "set": "기호2", "items": [{"type": "symbol", "name": "room", "at": [3000, 3000, 0], "texts": {"name": "실"}}]})
+    long = must("joho_annotate", {"section": plan, "set": "기호2", "items": [{"type": "symbol", "name": "room", "at": [3000, 3000, 0], "texts": {"name": "근린생활시설(일반음식점)"}}]})
+    check("실명 상자는 글자가 있을 때만", short["objects"] == 2 and long["objects"] == 2, (short, long))
+    for bad, why in [({"type": "symbol", "name": "없는 기호", "at": [0, 0, 0]}, "없는 기호"),
+                     ({"type": "symbol", "name": "window", "at": [0, 0, 0], "texts": {"없는 칸": "1"}}, "없는 글자 칸"),
+                     ({"type": "symbol", "name": "entrance", "at": [0, 0, 0], "angle": 90, "toward": [0, 1000, 0]}, "angle과 toward를 함께"),
+                     ({"type": "level", "at": [0, 0, 0], "name": "GL", "layout": "옆"}, "없는 layout 값"),
+                     ({"type": "level_mark", "at": [40, 30]}, "높이를 알 수 없는 레벨 표시")]:
+        _, failed = call("joho_annotate", {"section": plan, "set": "기호2", "items": [bad]})
+        check(f"{why}은(는) 거절", failed)
+    over = must("joho_annotate", {"section": plan, "set": "기호2", "items": [{"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0], [12000, 0, 0]], "side": "top", "tier": 3, "overall": True}]})
+    check("세 단을 넘는 치수는 놓되 알린다", over["placed"] == {"dimension": 1} and any("3단을 넘" in w for w in over.get("warnings", [])), over.get("warnings"))
+    must("joho_annotate", {"section": plan, "set": "기호", "items": []})
+    must("joho_annotate", {"section": plan, "set": "기호2", "items": []})
+
+    print("대지경계선과 연결이 모자란 경우")
+    site_plan = must("joho_drawing_update", {"section": plan})["drawings"][0]
+    check("평면에 대지경계선(곡선이 놓인 높이와 상관없이)", site_plan["lines_by_layer"].get("J-SITE-SITELINE", 0) >= 1 and not site_plan.get("warnings"), site_plan["lines_by_layer"])
+    cross = must("joho_section_create", {"kind": "two_point", "name": "대지 단면", "plane": "zx", "corner_a": [-5000, 4000, -1000], "corner_b": [17000, 4000, 8000], "scale": 200})
+    cut = must("joho_drawing_update", {"section": cross["id"]})["drawings"][0]
+    check("단면에는 경계를 지나는 자리에 수직선 둘", cut["lines_by_layer"].get("J-SITE-SITELINE") == 2, cut["lines_by_layer"])
+    links_now = [(l["layer"], l["class"]) for l in must("joho_layers_read")["layers"] if l.get("class") and not l.get("inherited")]
+    must("joho_layers_update", {"links": [{"layer": "계단", "class": None}]})
+    loose = must("joho_drawing_update", {"section": plan})["drawings"][0]
+    check("계단 레이어를 연결하지 않아도 그려진다(가는 선으로)", loose["lines"] == site_plan["lines"] and "J-STAIR-MAIN" not in loose["lines_by_layer"] and loose["unclassified_objects"] > 0, loose["lines_by_layer"])
+    must("joho_layers_update", {"links": [{"layer": l, "class": None} for l, _ in links_now]})
+    bare = [must("joho_drawing_update", {"section": s})["drawings"][0] for s in (plan, "A-A 단면도", "남측 입면도", cross["id"])]
+    check("연결이 하나도 없어도 모든 도면이 만들어진다", all(d["lines"] > 0 and set(d["lines_by_layer"]) == {"J-NONE"} for d in bare), [d["lines_by_layer"] for d in bare])
+    noted = must("joho_annotate", {"section": plan, "set": "기호", "items": [{"type": "dimension", "points": [[0, 0, 0], [6000, 0, 0]], "side": "bottom"}]})
+    check("그 상태에서도 주기가 놓인다", noted["placed"] == {"dimension": 1}, noted)
+    must("joho_annotate", {"section": plan, "set": "기호", "items": []})
+    must("joho_layers_update", {"links": [{"layer": l, "class": c} for l, c in links_now]})
+    restored = must("joho_drawing_update", {"section": plan})["drawings"][0]
+    check("다시 연결하면 처음과 같다", restored["lines_by_layer"] == site_plan["lines_by_layer"], restored["lines_by_layer"])
+    must("joho_section_delete", {"section": cross["id"]})
 
     print("단면 삭제")
     must("joho_refs_set", {"grids": [{"name": "X9", "from": [3000, -1000], "to": [3000, 9000]}]})

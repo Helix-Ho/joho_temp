@@ -36,6 +36,7 @@ LINKS = {
     "가구": "furniture",
     "대지": "ground",
     "주변": "context",
+    "대지::경계": "site-boundary",
     "참고선": "exclude",
 }
 
@@ -110,6 +111,8 @@ EAST_DOOR = (3000.0, 1000.0, 2100.0)
 
 # ---- 대지와 주변
 add("대지", box(-9000, -8000, -1500, 27000, 16000, -SLAB))
+# 대지경계선: 곡선. '대지'의 아래 레이어지만 따로 연결한다(물려받은 '지형·대지'보다 자기 연결이 먼저다).
+doc.Objects.AddCurve(rg.PolylineCurve([rg.Point3d(-2500, -2600, 0), rg.Point3d(14500, -2600, 0), rg.Point3d(14800, 10600, 0), rg.Point3d(-2500, 10800, 0), rg.Point3d(-2500, -2600, 0)]), attrs("대지::경계"))
 add("주변", box(18000, 0, -SLAB, 24000, 9000, 9500))
 add("주변::나무", rg.Sphere(rg.Point3d(-4000, 2000, 2800), 1800).ToBrep())
 add("주변::나무", rg.Cylinder(rg.Circle(rg.Plane(rg.Point3d(-4000, 2000, -SLAB), rg.Vector3d.ZAxis), 150), 1600).ToBrep(True, True))
