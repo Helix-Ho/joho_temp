@@ -121,6 +121,7 @@ public sealed class Standard
             if (band.Sides.Any(side => side is not ("top" or "bottom" or "left" or "right"))) problems.Add($"종이 {id}: band.sides는 top, bottom, left, right");
             if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0 || band.Level < 0 || band.Level >= band.Grid)
                 problems.Add($"종이 {id}: band는 0 ≤ level < grid < dims의 값들 < inner 여야 한다");
+            if (band.Mark <= 0 || band.Mark >= band.Inner) problems.Add($"종이 {id}: band.mark는 0보다 크고 inner보다 작아야 한다");
             NeedLayer(p.FieldLayer, $"종이 {id} 글자 레이어");
         }
         return problems;
@@ -367,6 +368,11 @@ public sealed class BandDef
     /// 표준도의 레이아웃에는 레벨의 자리가 없어 정한 값이다.
     /// </summary>
     public double Level { get; set; } = 2;
+    /// <summary>
+    /// 평면의 단면 표시가 시작하는 곳(꼬리 선의 안쪽 끝). 기호는 여기서 바깥으로 놓인다: 축선 기호의 바깥이고, 띠가 없는 쪽에서도 같다.
+    /// 표준도의 레이아웃에는 단면 표시의 자리가 없어 정한 값이다.
+    /// </summary>
+    public double Mark { get; set; } = 12;
     /// <summary>치수선의 자리. 안쪽 단(1단)부터.</summary>
     public double[] Dims { get; set; } = { 32, 28, 24 };
     /// <summary>띠의 안쪽 끝. 내용은 이 안에 담는다.</summary>

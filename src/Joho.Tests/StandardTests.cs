@@ -274,6 +274,8 @@ public class Revision1Tests
         Assert.Equal((20, 36, 10), (band.Grid, band.Inner, band.Margin));
         // 층 레벨 기호는 축선 기호가 서는 칸에(2 ~ 20).
         Assert.Equal(2, band.Level);
+        // 평면의 단면 표시는 축선 기호의 원(12 ~ 18)의 바깥에서 시작한다.
+        Assert.Equal(12, band.Mark);
         Assert.Equal(new[] { 32.0, 28, 24 }, band.Dims);
         Assert.Equal((36, 10), (band.Depth("top"), band.Depth("bottom")));
     }

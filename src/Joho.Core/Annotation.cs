@@ -249,7 +249,7 @@ public sealed class SectionMarkDef
     public double Bubble { get; set; } = 6;
     /// <summary>자르는 자리를 나타내는 꼬리 선의 길이.</summary>
     public double Tail { get; set; } = 4.25;
-    /// <summary>도면 내용의 끝에서 꼬리 선의 안쪽 끝까지.</summary>
+    /// <summary>around를 준 묶음에서, 도면 내용의 끝에서 꼬리 선의 안쪽 끝까지(그 밖에는 종이의 띠 band.mark에 놓인다).</summary>
     public double Offset { get; set; } = 20;
 }
 
