@@ -217,7 +217,7 @@
   "arrow": {"layer": "J-STAIR-ETC", "textHeight": 1.5, "head": 1.5, "headWidth": 0.5, "dot": 0.4},
   "break": {"layer": "J-STAIR-ETC", "size": 2.4, "overshoot": 1.5},
   "north": {"layer": "J-ANNO-ETC", "symbol": "north", "size": 5.4},
-  "detailMark": {"layer": "J-ANNO-MARK", "linetype": "STD_PROPERTY", "radius": 5, "symbol": "detail-head", "bubble": 6},
+  "detailMark": {"layer": "J-ANNO-MARK", "gap": 1.5, "dot": 1.0, "radius": 5, "symbol": "detail-head", "bubble": 6},
   "revision": {"layer": "J-REV1", "chord": 2.0, "rise": 0.25},
   "symbols": {
    "grid": {"use": "축선 기호. 원점은 축선의 끝, +X가 바깥쪽", "layer": "J-ST-AXIS-BUB", "parts": [

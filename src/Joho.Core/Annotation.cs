@@ -213,8 +213,9 @@ public sealed class LeaderDef
 public sealed class DetailMarkDef
 {
     public string Layer { get; set; } = "J-ANNO-MARK";
-    /// <summary>상자의 선종류(표준의 선종류 이름).</summary>
-    public string Linetype { get; set; } = "STD_PROPERTY";
+    /// <summary>상자의 변마다 가운데에 두는 이점쇄선 무늬: 틈, 점(짧은 선), 틈, 점, 틈. 선종류가 아니라 도형으로 그린다(CAD 파일에서 모든 개체가 ByLayer이도록).</summary>
+    public double Gap { get; set; } = 1.5;
+    public double Dot { get; set; } = 1.0;
     /// <summary>상자의 모서리 반지름.</summary>
     public double Radius { get; set; } = 5;
     /// <summary>원의 기호(기호 모음의 이름). 원점이 원의 가운데.</summary>

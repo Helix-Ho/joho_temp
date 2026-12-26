@@ -1175,18 +1175,34 @@ public static class Annotator
             if (x1 - x0 < 1e-6 || y1 - y0 < 1e-6) throw new ArgumentException("'from'과 'to'는 상자의 마주 보는 두 모서리입니다(가로와 세로가 모두 있어야 한다).");
             var layer = LayerOf(item, m.Layer);
             var radius = Math.Min(Mm(m.Radius), Math.Min(x1 - x0, y1 - y0) / 2 * 0.999);
-            var box = Curve.CreateFilletCornersCurve(new PolylineCurve(new[] { new Point3d(x0, y0, 0), new Point3d(x1, y0, 0), new Point3d(x1, y1, 0), new Point3d(x0, y1, 0), new Point3d(x0, y0, 0) }),
-                radius, doc.ModelAbsoluteTolerance, doc.ModelAngleToleranceRadians) ?? throw new InvalidOperationException("상세 표시의 상자를 만들지 못했습니다.");
+            var corners = new[] { new Point3d(x0, y0, 0), new Point3d(x1, y0, 0), new Point3d(x1, y1, 0), new Point3d(x0, y1, 0) };
+            var box = Curve.CreateFilletCornersCurve(new PolylineCurve(corners.Append(corners[0])), radius, doc.ModelAbsoluteTolerance, doc.ModelAngleToleranceRadians)
+                ?? throw new InvalidOperationException("상세 표시의 상자를 만들지 못했습니다.");
             var bubble = Mm(m.Bubble) / 2;
             var center = item["bubble"] is { } node ? Point(node, "bubble") : new Point3d(x0 - bubble * 1.5, y1 + bubble * 1.5, 0);
             BeginGroup();
             try
             {
-                var attributes = Attributes(layer);
-                attributes.LinetypeSource = ObjectLinetypeSource.LinetypeFromObject;
-                attributes.LinetypeIndex = DrawingLayers.EnsureLinetype(doc, std, m.Linetype);
-                attributes.LinetypePatternScale = S;
-                Keep(doc.Objects.AddCurve(box, attributes));
+                // 이점쇄선: 변마다 가운데에 틈·점·틈·점·틈. 변이 짧아 무늬가 들어가지 않으면 그 변은 이어 긋는다.
+                double gap = Mm(m.Gap), dot = Mm(m.Dot), pattern = 3 * gap + 2 * dot;
+                Vector3d Along(int i) { var d = corners[(i + 1) % 4] - corners[i]; d.Unitize(); return d; }
+                Point3d Middle(int i) => corners[i] + (corners[(i + 1) % 4] - corners[i]) / 2;
+                double Half(int i) => corners[i].DistanceTo(corners[(i + 1) % 4]) - 2 * radius >= pattern + 2 * dot ? pattern / 2 : 0;
+                for (var i = 0; i < 4; i++)
+                {
+                    var next = (i + 1) % 4;
+                    Vector3d d = Along(i), e = Along(next);
+                    var corner = corners[next];
+                    // 이 변의 가운데(무늬의 끝)에서 모서리를 돌아 다음 변의 가운데(무늬의 시작)까지.
+                    var piece = new PolyCurve();
+                    piece.Append(new LineCurve(Middle(i) + d * Half(i), corner - d * radius));
+                    piece.Append(new ArcCurve(new Arc(corner - d * radius, corner + (e - d) * (radius * (1 - Math.Sqrt(0.5))), corner + e * radius)));
+                    piece.Append(new LineCurve(corner + e * radius, Middle(next) - e * Half(next)));
+                    Keep(doc.Objects.AddCurve(piece, Attributes(layer)));
+                    if (Half(i) > 0)
+                        foreach (var way in new[] { -1.0, 1.0 })
+                            Line(Middle(i) + d * (way * gap / 2), Middle(i) + d * (way * (gap / 2 + dot)), layer);
+                }
                 // 원의 가장자리에서 상자의 가장 가까운 곳까지.
                 if (box.ClosestPoint(center, out var t))
                 {
