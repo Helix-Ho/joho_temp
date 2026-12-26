@@ -4,6 +4,7 @@ JOHO 플러그인과 Rhino MCP만 가진 별도 세션에 설계·도면화를 �
 기록은 `docs/E2E.md`, 결과물은 `e2e/<루프>/<세션>/`(git에 넣지 않음).
 
 - 작업 폴더: `~/Desktop/AX_e2e/run` — `.mcp.json`(JOHO 주소)과 `.claude/settings.json`(JOHO·Rhino 도구 허용)만 있다.
+- `finish.py <루프> - --snapshot A_v1 --label L05-A2` — 수정 요청 앞: 작업 폴더를 비우지 않고 첫 결과를 `e2e/<루프>/A_v1`로 복사하고 기록 이름만 바꾼다.
 - `finish.py <루프> <세션> --task <에이전트 id> [--seed] [--label 다음 이름]` — 세션 하나를 마무리한다: 대화 기록·결과물·호출 기록을 `e2e/<루프>/`로 모으고
   (`trace.py`, `archive.py`를 부른다) 다음 세션용 모델과 기록 이름을 놓는다. 명령이 하나라 허락 규칙 하나로 덮인다: `Bash(python3 tools/e2e/finish.py:*)`
 - `archive.py <루프> <세션> [--seed 모델.3dm] [--keep]` — 작업 폴더의 결과를 보관하고 비운다. 그 폴더의 Claude 기억도 옮긴다.

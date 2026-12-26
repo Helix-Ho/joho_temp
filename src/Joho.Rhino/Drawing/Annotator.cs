@@ -182,7 +182,8 @@ public static class Annotator
     }
 
     /// <param name="around">옆에 놓는 요소(치수의 단, 축선 기호, 레벨)가 비켜 설 상자의 두 모서리. 없으면 그려진 내용의 범위.</param>
-    public static AnnotateResult Apply(RhinoDoc doc, SectionFrame frame, string? set, bool replace, IReadOnlyList<JsonObject> items, JsonNode? around = null)
+    /// <param name="check">놓은 것을 바로 검사해 경고에 담는가. 여러 묶음을 이어 놓고 끝에 한 번 Check를 부르는 쪽은 끈다.</param>
+    public static AnnotateResult Apply(RhinoDoc doc, SectionFrame frame, string? set, bool replace, IReadOnlyList<JsonObject> items, JsonNode? around = null, bool check = true)
     {
         if (!DrawingService.HasDrawing(frame)) throw new InvalidOperationException("이 단면의 도면을 먼저 만드세요(joho_drawing_update).");
         set = string.IsNullOrWhiteSpace(set) ? DefaultSet : set.Trim();
@@ -213,9 +214,7 @@ public static class Annotator
                 added[type] = added.GetValueOrDefault(type) + 1;
             }
             foreach (var id in old) doc.Objects.Delete(id, true);
-            context.CheckInsideArea();
-            context.CheckDimensionText(frame.Data.Id);
-            context.CheckTextOverlap(frame.Data.Id);
+            if (check) context.Check();
         }
         finally
         {
@@ -229,6 +228,19 @@ public static class Annotator
         double R(double v) => Math.Round(v, 1);
         return new AnnotateResult(set, old.Count, added, context.Created.Count,
             new[] { R((b.Min.X - o.X) / s), R((b.Min.Y - o.Y) / s), R((b.Max.X - o.X) / s), R((b.Max.Y - o.Y) / s) }, context.Warnings);
+    }
+
+    /// <summary>
+    /// 이 도면의 주기 전부를 지금 놓인 대로 검사한다(도면 칸 밖, 치수 숫자, 글자 겹침). 아무것도 바꾸지 않는다.
+    /// 주기를 놓을 때의 경고는 그때 놓은 것만 본다. 도면을 다시 만든 뒤와 내보낼 때는 이것으로 지금의 상태를 알린다.
+    /// </summary>
+    public static List<string> Check(RhinoDoc doc, SectionFrame frame)
+    {
+        if (!DrawingService.HasDrawing(frame)) return new List<string>();
+        var context = new Context(doc, frame, Tag(frame.Data.Id, DefaultSet), null);
+        context.Created.AddRange(Objects(doc, frame.Data.Id).Select(o => o.Id));
+        if (context.Created.Count > 0) context.Check();
+        return context.Warnings;
     }
 
     /// <summary>묶음 하나(또는 이 도면의 주기 전부)를 지운다.</summary>
@@ -363,6 +375,14 @@ public static class Annotator
         }
 
         /// <summary>놓은 것이 종이의 도면 칸을 벗어났으면 알린다(도곽 밖의 것은 이 도면의 것으로 치지 않는다).</summary>
+        /// <summary>Created에 든 것을 검사해 Warnings에 담는다.</summary>
+        public void Check()
+        {
+            CheckInsideArea();
+            CheckDimensionText(frame.Data.Id);
+            CheckTextOverlap(frame.Data.Id);
+        }
+
         public void CheckInsideArea()
         {
             var box = BoundingBox.Empty;
@@ -803,7 +823,8 @@ public static class Annotator
         private double TextWidth(LinearDimension dimension)
         {
             if (!dimension.GetTextRectangle(out var corners) || corners is not { Length: >= 2 }) return 0;
-            return corners[0].DistanceTo(corners[1]) * DimStyle.DimensionScale;
+            // 그 치수 자신의 스타일로 잰다(검사만 할 때 스타일을 만들거나 고치지 않는다).
+            return corners[0].DistanceTo(corners[1]) * (doc.DimStyles.FindId(dimension.DimensionStyleId) ?? DimStyle).DimensionScale;
         }
 
         /// <summary>

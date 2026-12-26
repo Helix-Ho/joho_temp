@@ -372,7 +372,7 @@ internal sealed class DrawingTab : Panel
             {
                 var text = $"선 {last.Lines}개, 채움 {last.Fills}개 · {last.Seconds:0.0}초";
                 if (last.Unclassified > 0) text += $"\n미분류 레이어의 개체 {last.Unclassified}개";
-                foreach (var warning in last.Warnings) text += "\n" + warning;
+                foreach (var warning in DrawingService.Warnings(doc, frame)) text += "\n" + warning;
                 result.Text = text;
             }
         }

@@ -365,6 +365,22 @@ def main():
         check("DXF에 치수와 JOHO 치수 스타일", "DIMENSION" in dxf and "JOHO 1_100" in dxf and "6,000" in dxf and files[0]["check"]["ok"], files[0]["check"])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+    # 내보낼 때의 경고는 지금 놓인 주기를 다시 본 것이다: 겹친 글자를 옮기면 경고도 없어진다(도면을 다시 만들지 않아도).
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        def overlap_warned():
+            files = must("joho_export", {"folder": folder, "formats": ["pdf"], "sections": [plan]})["files"]
+            return any("겹칩니다" in w for w in files[0].get("warnings", []))
+        must("joho_annotate", {"section": plan, "set": "겹침 가", "items": [{"type": "text", "at": [3000, 4000, 0], "text": "겹침 검사 가"}]})
+        over = must("joho_annotate", {"section": plan, "set": "겹침 나", "items": [{"type": "text", "at": [3000, 4000, 0], "text": "겹침 검사 나"}]})
+        check("겹친 글자는 놓을 때 알린다", any("겹칩니다" in w for w in over.get("warnings", [])), over.get("warnings"))
+        check("겹친 글자는 내보낼 때도 알린다", overlap_warned())
+        moved = must("joho_annotate", {"section": plan, "set": "겹침 나", "items": [{"type": "text", "at": [3000, 2500, 0], "text": "겹침 검사 나"}]})
+        check("옮긴 뒤에는 내보낼 때 알리지 않는다", not any("겹칩니다" in w for w in moved.get("warnings", [])) and not overlap_warned(), moved.get("warnings"))
+        must("joho_annotate", {"section": plan, "set": "겹침 가", "items": []})
+        must("joho_annotate", {"section": plan, "set": "겹침 나", "items": []})
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
     gone = must("joho_annotate", {"section": plan, "set": "검사", "items": []})
     check("빈 목록은 묶음을 지운다", "검사" not in gone["sets"], gone["sets"])
     renamed = must("joho_sheet_update", {"section": plan, "title": "1층 평면도 (검사)"})

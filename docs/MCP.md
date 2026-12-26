@@ -150,7 +150,7 @@ Fill in the title block. project1..3 are the three project-name lines shared by 
 
 ## `joho_export`
 
-Export drawings to files, one file per drawing and format, named '<DWG NO.> <title>.<ext>'; existing files with the same name are overwritten. combined_pdf adds one PDF with all the sheets (a drawing set). pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared (check.ok). Drawings that are missing or out of date are regenerated first.
+Export drawings to files, one file per drawing and format, named '<DWG NO.> <title>.<ext>'; existing files with the same name are overwritten. combined_pdf adds one PDF with all the sheets (a drawing set). pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared (check.ok; objects_read may be larger than objects_written, only fewer is reported as a problem). Drawings that are missing or out of date are regenerated first. Each file's warnings are checked at the time of the export: the drawing's own, plus the annotations as they are placed now (outside the drawing area, dimension numbers, overlapping text).
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|

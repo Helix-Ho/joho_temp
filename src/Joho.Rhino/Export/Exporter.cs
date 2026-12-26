@@ -137,7 +137,7 @@ public static class Exporter
             warnings.AddRange(result.Warnings);
             frame = SectionStore.Find(doc, frame.Data.Id);
         }
-        else if (DrawingService.LastResult(doc, frame.Data.Id) is { } last) warnings.AddRange(last.Warnings);
+        else warnings.AddRange(DrawingService.Warnings(doc, frame));
         return frame;
     }
 

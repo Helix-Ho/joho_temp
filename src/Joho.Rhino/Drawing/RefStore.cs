@@ -309,13 +309,14 @@ public static class RefStore
     }
 
     /// <summary>이 도면의 축선·레벨 묶음을 지금의 기준대로 다시 놓는다. 기준 이름을 점으로 쓴 다른 묶음도 다시 놓는다. 경고를 돌려준다.</summary>
-    public static List<string> Apply(RhinoDoc doc, SectionFrame frame)
+    /// <param name="check">다시 놓은 묶음을 바로 검사하는가(Annotator.Apply의 check).</param>
+    public static List<string> Apply(RhinoDoc doc, SectionFrame frame, bool check = true)
     {
         var warnings = new List<string>();
         if (!DrawingService.HasDrawing(frame)) return warnings;
         var items = Items(doc, frame);
         if (items.Count > 0)
-            warnings.AddRange(Annotator.Apply(doc, frame, Annotator.RefSet, true, items).Warnings);
+            warnings.AddRange(Annotator.Apply(doc, frame, Annotator.RefSet, true, items, check: check).Warnings);
         else if (Annotator.Objects(doc, frame.Data.Id, Annotator.RefSet).Any())
             Annotator.Remove(doc, frame, Annotator.RefSet);
         foreach (var set in Annotator.Sets(doc, frame.Data.Id).Keys.ToList())
@@ -323,7 +324,7 @@ public static class RefStore
             if (set == Annotator.RefSet) continue;
             var (sent, around, _) = Annotator.Items(doc, frame.Data.Id, set);
             if (!sent.Any(UsesNames)) continue;
-            try { warnings.AddRange(Annotator.Apply(doc, frame, set, true, sent, around).Warnings); }
+            try { warnings.AddRange(Annotator.Apply(doc, frame, set, true, sent, around, check).Warnings); }
             catch (ArgumentException error) { warnings.Add($"'{set}' 묶음을 기준에 맞춰 다시 놓지 못했습니다: {error.Message}"); }
         }
         return warnings;

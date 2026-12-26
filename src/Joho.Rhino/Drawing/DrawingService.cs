@@ -10,8 +10,20 @@ public static class DrawingService
     private static readonly Dictionary<(uint Doc, string Section), WriteResult> Results = new();
     private static readonly Dictionary<(uint Doc, string Section), string> Signatures = new();
 
+    /// <summary>마지막으로 도면을 만든 결과. 경고는 도면 자체의 것만 들어 있다(주기의 경고는 Warnings가 그때그때 다시 본다).</summary>
     public static WriteResult? LastResult(RhinoDoc doc, string sectionId) =>
         Results.TryGetValue((doc.RuntimeSerialNumber, sectionId), out var result) ? result : null;
+
+    /// <summary>
+    /// 이 도면에 지금 해당하는 경고: 마지막으로 만들 때의 도면 자체의 경고와, 지금 놓인 주기의 검사.
+    /// 주기는 도면을 만든 뒤에도 바뀌므로 만들 때의 주기 경고를 기억해 두지 않는다.
+    /// </summary>
+    public static List<string> Warnings(RhinoDoc doc, SectionFrame frame)
+    {
+        var warnings = new List<string>(LastResult(doc, frame.Data.Id)?.Warnings ?? new List<string>());
+        warnings.AddRange(Annotator.Check(doc, frame));
+        return warnings;
+    }
 
     public static bool HasDrawing(SectionFrame frame) => frame.Data.Origin is { Length: 2 };
 
@@ -44,12 +56,14 @@ public static class DrawingService
     {
         var result = DrawingWriter.Write(doc, frame, output);
         var key = (doc.RuntimeSerialNumber, frame.Data.Id);
-        Results[key] = result;
+        Results[key] = result with { Warnings = new List<string>(result.Warnings) };
         // 쓰면서 배치 원점이 처음 정해질 수 있다. 지문은 쓴 뒤의 상태로 남긴다.
         var written = SectionStore.TryFind(doc, frame.Data.Id) ?? frame;
         // 3D의 축선·레벨을 이 도면에 놓는다(도면을 만들 때마다 지금의 기준대로).
-        try { result.Warnings.AddRange(RefStore.Apply(doc, written)); }
+        // 다시 놓으면서 생긴 일(놓지 못한 묶음 등)은 이 결과에만 담고, 주기의 검사는 다 놓은 뒤 도면 전체를 한 번 본다.
+        try { result.Warnings.AddRange(RefStore.Apply(doc, written, check: false)); }
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { result.Warnings.Add("축선·레벨을 놓지 못했습니다: " + error.Message); }
+        result.Warnings.AddRange(Annotator.Check(doc, written));
         Signatures[key] = Signature(doc, written, input);
         return result;
     }

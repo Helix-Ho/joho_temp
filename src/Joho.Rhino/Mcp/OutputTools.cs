@@ -99,7 +99,9 @@ internal static class OutputTools
             "combined_pdf adds one PDF with all the sheets (a drawing set). " +
             "pdf/png/jpg/svg = the A3 sheet with title block, printed with the preset's lineweights. dxf/dwg = the 1:1 drawing plus the title block scaled " +
             "by the drawing scale in model space, flat layer names J-…, ACI colours, everything ByLayer (for the company CTB); each is read back and compared " +
-            "(check.ok). Drawings that are missing or out of date are regenerated first.",
+            "(check.ok; objects_read may be larger than objects_written, only fewer is reported as a problem). " +
+            "Drawings that are missing or out of date are regenerated first. Each file's warnings are checked at the time of the export: " +
+            "the drawing's own, plus the annotations as they are placed now (outside the drawing area, dimension numbers, overlapping text).",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),

@@ -4,6 +4,7 @@
     python3 tools/e2e/finish.py L04 A --task <에이전트 id>            # 세션 A를 보관
     python3 tools/e2e/finish.py L04 B --task <id> --seed --label L04-C  # 보관한 뒤 다음 세션용 모델과 기록 이름을 놓는다
     python3 tools/e2e/finish.py L04 - --seed --label L04-B            # 보관 없이 다음 세션 준비만
+    python3 tools/e2e/finish.py L04 - --snapshot A_v1 --label L04-A2  # 수정 요청 앞: 지금의 작업 폴더를 e2e/L04/A_v1 로 복사만 하고(비우지 않는다) 기록 이름을 바꾼다
 
 세션이 끝날 때마다 하던 명령(기록 복사, trace.py, archive.py, 호출 기록 복사, *.rhl 지우기)을 하나로 묶은 것이다.
 명령이 하나로 고정되어 있어 허락 규칙 하나로 덮을 수 있다: Bash(python3 tools/e2e/finish.py:*)
@@ -38,6 +39,7 @@ def main():
     ap.add_argument("--task", help="에이전트 id(이 세션의 tasks/<id>.output) 또는 기록 파일의 경로")
     ap.add_argument("--seed", action="store_true", help="e2e/<루프>/model.3dm을 작업 폴더에 놓는다")
     ap.add_argument("--label", help="다음 세션의 호출 기록 이름(bin/.label)")
+    ap.add_argument("--snapshot", help="작업 폴더를 비우지 않고 e2e/<루프>/<이름>으로 복사한다(수정 요청 앞의 첫 결과)")
     a = ap.parse_args()
     base = os.path.join(ROOT, "e2e", a.loop)
     os.makedirs(base, exist_ok=True)
@@ -56,6 +58,14 @@ def main():
             if os.path.isfile(log):
                 shutil.copy2(log, os.path.join(dst, name)); calls(log)
         for junk in glob.glob(os.path.join(dst, "**", "*.rhl"), recursive=True): os.remove(junk)
+    if a.snapshot:
+        dst = os.path.join(base, a.snapshot)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(os.path.join(E2E, "run"), dst, ignore=shutil.ignore_patterns("*.rhl", "*.3dmbak", "_*"))
+        log = os.path.join(E2E, "log", open(os.path.join(E2E, "bin", ".label")).read().strip() + ".jsonl")
+        if os.path.isfile(log):
+            shutil.copy2(log, os.path.join(dst, "joho_calls.jsonl")); calls(log)
+        print("복사:", dst, sorted(os.listdir(dst))[:8])
     if a.seed:
         shutil.copy2(os.path.join(base, "model.3dm"), os.path.join(E2E, "run", "model.3dm"))
     if a.label:
