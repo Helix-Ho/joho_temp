@@ -780,9 +780,11 @@ public static class Annotator
             if (chain.Count < 2) throw new ArgumentException("잰 방향으로 떨어진 점이 둘 이상 있어야 합니다.");
             var angle = Math.Atan2(direction.Y, direction.X);
             // shift: 구간마다(전체 치수는 그 뒤에 하나 더) 숫자를 치수선을 따라 옮기는 거리, 종이 mm. 구간의 순서와 +는 종이에서 본 방향(오른쪽, 세로 치수는 위쪽)이다.
-            var shifts = new List<double>();
+            // 값을 준 구간의 숫자는 구간의 가운데에서 그만큼 옮긴 자리에 고정된다(0이면 가운데). null이거나 주지 않은 구간은 Rhino가 놓는 대로다(좁으면 옆으로 밀린다).
+            var shifts = new List<double?>();
             if (item["shift"] is JsonArray array)
-                foreach (var value in array) shifts.Add(value is JsonValue v && v.TryGetValue<double>(out var mm) ? mm : throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm)."));
+                foreach (var value in array)
+                    shifts.Add(value is null ? null : value is JsonValue v && v.TryGetValue<double>(out var mm) ? mm : throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm, 그대로 둘 구간은 null)."));
             else if (item["shift"] is not null) throw new ArgumentException("shift는 숫자 목록입니다(구간마다 종이 mm).");
             var overall = item.Bool("overall") == true && chain.Count > 2;
             var segments = chain.Count - 1 + (overall ? 1 : 0);
@@ -798,8 +800,7 @@ public static class Annotator
                 var length = Along(to) - Along(from);
                 // 1,000 단위 쉼표는 Rhino 치수 스타일에 없다. 글자를 직접 적는다(잰 값 그대로).
                 if (d.Thousands && length >= 999.5) dimension.PlainText = d.Format(length);
-                var shift = index < shifts.Count ? shifts[index] : 0;
-                if (Math.Abs(shift) > 1e-9)
+                if (index < shifts.Count && shifts[index] is { } shift)
                 {
                     var position = dimension.TextPosition;
                     dimension.UseDefaultTextPoint = false;

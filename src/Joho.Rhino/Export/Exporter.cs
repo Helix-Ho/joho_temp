@@ -317,6 +317,7 @@ public static class Exporter
                     var marked = (AnnotationBase)annotation.Duplicate();
                     if (marked.HasPropertyOverrides) marked.ClearPropertyOverrides();
                     marked.DimensionStyleId = styleId;
+                    if (annotation is LinearDimension { UseDefaultTextPoint: false } source && marked is LinearDimension placed) CadTextPoint(source, placed, generated);
                     return marked;
                 case Hatch hatch:
                     var duplicate = (Hatch)hatch.Duplicate();
@@ -325,6 +326,24 @@ public static class Exporter
                 default:
                     return geometry.Duplicate();
             }
+        }
+
+        // 자리를 정한 치수 숫자(shift). Rhino의 DWG 쓰기는 그 자리를 숫자의 가운데가 아니라 글자가 시작하는 끝으로,
+        // 치수선에서 글자 간격만큼 더 먼 곳으로 적는다(Rhino 8에서 잰 값. 기본 자리의 숫자는 가운데로 맞게 적는다).
+        // CAD 파일용 사본에서 그만큼 미리 옮겨 두어 파일의 숫자가 도면과 같은 자리에 오게 한다.
+        void CadTextPoint(LinearDimension source, LinearDimension placed, bool generated)
+        {
+            if (!source.GetTextRectangle(out var corners) || corners is not { Length: >= 2 }) return;
+            var effective = source.GetDimensionStyle(doc.DimStyles.FindId(source.DimensionStyleId) ?? doc.DimStyles.Current);
+            var factor = generated || doc.ModelSpaceAnnotationScalingEnabled ? effective.DimensionScale : 1.0;
+            var half = corners[0].DistanceTo(corners[1]) / 2 * factor;
+            var gap = effective.TextGap * factor;
+            // 글자가 읽히는 방향(왼쪽에서 오른쪽, 세로면 아래에서 위)과 글자가 놓이는 쪽(그 방향에서 선의 위).
+            var x = placed.Plane.XAxis;
+            var reading = x.X < -1e-6 || (Math.Abs(x.X) <= 1e-6 && x.Y < 0) ? -1.0 : 1.0;
+            var side = new Vector3d(-x.Y, x.X, 0) * reading * placed.Plane.YAxis >= 0 ? 1.0 : -1.0;
+            var at = placed.TextPosition;
+            placed.TextPosition = new Point2d(at.X + reading * half, at.Y - side * gap);
         }
 
         // 도곽은 표준 블록 하나로 넣는다(정의는 종이 크기, 삽입은 축척배).

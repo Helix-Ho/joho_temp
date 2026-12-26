@@ -272,6 +272,12 @@ public static class DrawingEngine
         var regions = new Dictionary<string, List<Brep>>();
         var classes = new Dictionary<string, ClassDef?>();
         var failed = 0;
+        // 자르는 면에 개체의 면이 놓여 있으면(창의 옆면이나 창대, 슬래브의 윗면에 꼭 맞춘 자리) 그 자리의 단면은 정해지지 않는다.
+        // 단면은 자르는 면의 바로 뒤(보는 쪽)에 있는 것을 그린다: 그 개체는 허용오차의 열 배만큼 들어간 자리에서 자른다.
+        var behind = frame.Plane;
+        behind.Origin += frame.ViewDir * tol * 10;
+        var onPlane = new SortedSet<string>();
+        var onPlaneCount = 0;
 
         foreach (var item in input.Items)
         {
@@ -286,7 +292,14 @@ public static class DrawingEngine
             switch (item.Geometry)
             {
                 case Brep brep:
-                    if (!Intersection.BrepPlane(brep, frame.Plane, tol, out cuts, out _)) cuts = null;
+                    var plane = frame.Plane;
+                    if (HasFaceOn(brep, plane, tol))
+                    {
+                        plane = behind;
+                        onPlaneCount++;
+                        onPlane.Add(item.Class?.Name ?? "미분류");
+                    }
+                    if (!Intersection.BrepPlane(brep, plane, tol, out cuts, out _)) cuts = null;
                     break;
                 case Mesh mesh:
                     cuts = Intersection.MeshPlane(mesh, frame.Plane)?.Select(p => (Curve)p.ToPolylineCurve()).ToArray();
@@ -318,6 +331,9 @@ public static class DrawingEngine
             list.AddRange(planar);
         }
         if (failed > 0) output.Warnings.Add($"절단면 영역을 만들지 못한 개체 {failed}개는 선만 그렸습니다.");
+        if (onPlaneCount > 0)
+            output.Warnings.Add($"자르는 면이 개체 {onPlaneCount}개의 면과 겹칩니다({string.Join(", ", onPlane)}). 그 개체는 자르는 면의 바로 뒤(보는 쪽)에서 잘랐습니다. " +
+                "다른 쪽이 그려져야 하면 자르는 자리를 조금 옮기세요(joho_section_update).");
 
         var rectBrep = Brep.CreatePlanarBreps(rect, tol)?.FirstOrDefault();
         foreach (var (key, list) in regions)
@@ -366,6 +382,18 @@ public static class DrawingEngine
     /// 수직면 분류(대지경계선)의 곡선: 곡선을 위아래로 세운 면이 절단면에 잘린 선을 그린다.
     /// 평면에서는 곡선 그대로, 단면·입면에서는 절단면이 곡선을 지나는 자리의 수직선이 된다.
     /// </summary>
+    /// <summary>개체의 평평한 면 가운데 자르는 면 위에 놓인 것이 있는가.</summary>
+    private static bool HasFaceOn(Brep brep, Plane cut, double tol)
+    {
+        foreach (var face in brep.Faces)
+        {
+            if (!face.TryGetPlane(out var plane, tol)) continue;
+            if (Math.Abs(Math.Abs(plane.Normal * cut.Normal) - 1) > 1e-9) continue;
+            if (Math.Abs(cut.DistanceTo(plane.Origin)) <= tol) return true;
+        }
+        return false;
+    }
+
     private static void CutVertical(EngineInput input, EngineOutput output, Curve rect, EngineItem item)
     {
         if (item.Geometry is not Curve curve) return;

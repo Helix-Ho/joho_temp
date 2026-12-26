@@ -338,6 +338,37 @@ def main():
     check("shift로 옮기면 경고가 없다", not shifted.get("warnings"), shifted.get("warnings"))
     _, failed = call("joho_annotate", {"section": plan, "set": "겹침", "items": [{"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "shift": [1, 2]}]})
     check("shift가 치수보다 많으면 거절", failed)
+    # shift에 값을 준 구간의 숫자는 구간의 가운데에서 그만큼 옮긴 자리에 고정된다(0이면 좁아도 가운데). 주지 않으면 Rhino에 맡긴다.
+    # CAD 파일에도 같은 자리에 적힌다(Rhino의 DWG 쓰기는 자리를 정한 숫자를 글자의 왼쪽 끝으로 적으므로 내보낼 때 맞춰 준다).
+    must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [5000, 0, 0]], "side": "top", "tier": 1, "shift": [0, 3]},
+        {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0]], "side": "top", "tier": 2},
+        {"type": "dimension", "points": [[0, 0, 0], [0, 5000, 0]], "side": "left", "tier": 1, "shift": [3]}]})
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    scale = next(x["scale"] for x in must("joho_section_list", {})["sections"] if x["name"] == plan)
+    placed, entity = {}, None
+    for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("0") == "DIMENSION" and entity.get("8") == "J-ST-AXIS-DIM":
+                # 11·21 = 숫자의 자리, 13·23과 14·24 = 잰 두 점, 20 = 치수선의 높이, 70의 128 = 자리를 정한 숫자.
+                v = {k: float(entity[k]) for k in ("11", "21", "13", "23", "14", "24", "20")}
+                across = abs(v["13"] - v["14"]) > abs(v["23"] - v["24"])
+                length = abs(v["13"] - v["14"]) if across else abs(v["23"] - v["24"])
+                off = ((v["11"] - (v["13"] + v["14"]) / 2) if across else (v["21"] - (v["23"] + v["24"]) / 2)) / scale
+                tier = round(288 - v["20"] / scale) if across else 0
+                placed[(round(length), "가로" if across else "세로", tier)] = (bool(int(entity["70"]) & 128), round(off, 2))
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "11", "21", "13", "23", "14", "24", "20", "70"):
+            entity.setdefault(code, value)
+    near = lambda key, want: key in placed and placed[key][0] and abs(placed[key][1] - want) < 0.15
+    check("shift 0은 좁은 구간의 숫자를 가운데에 고정한다(주지 않으면 Rhino에 맡긴다)", near((100, "가로", 32), 0) and (100, "가로", 28) in placed and not placed[(100, "가로", 28)][0], placed)
+    check("shift를 준 숫자는 CAD 파일에서도 그 자리다(가로 +3mm, 세로 +3mm)", near((4900, "가로", 32), 3) and near((5000, "세로", 0), 3), placed)
     must("joho_annotate", {"section": plan, "set": "겹침", "items": []})
     elevation = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "items": [
         {"type": "level", "at": [0, 0, 0], "name": "GL"}, {"type": "level", "at": [0, 0, 150], "name": "1층 F.L"}, {"type": "level", "at": [0, 0, 3300], "name": "2층 F.L"}]})
@@ -608,6 +639,18 @@ def main():
     check("다시 연결하면 처음과 같다", restored["lines_by_layer"] == site_plan["lines_by_layer"], restored["lines_by_layer"])
     must("joho_section_delete", {"section": cross["id"]})
 
+    print("자르는 면이 개체의 면과 겹칠 때")
+    # 벽의 면(y=200)에 꼭 맞춘 단면: 그 개체는 자르는 면의 바로 뒤(보는 쪽)에서 자르고, 겹친다고 알린다. 결과는 1mm 앞이나 뒤에서 자른 것과 같다.
+    cuts = {}
+    for y in (200, 199, 201):
+        name = "면 위 단면 %d" % y
+        must("joho_section_create", {"kind": "two_point", "name": name, "scale": 100, "plane": "zx", "corner_a": [-3000, y, -2000], "corner_b": [15000, y, 8500]})
+        cuts[y] = must("joho_drawing_update", {"section": name})["drawings"][0]
+    on = cuts[200]
+    check("겹친다고 알린다", any("자르는 면이" in w for w in on.get("warnings", [])) and not any("자르는 면이" in w for w in cuts[199].get("warnings", []) + cuts[201].get("warnings", [])), on.get("warnings"))
+    check("채움은 1mm 옆에서 자른 것과 같다", on["fills"] in (cuts[199]["fills"], cuts[201]["fills"]) and on["fills"] > 0, [cuts[y]["fills"] for y in (200, 199, 201)])
+    for y in (200, 199, 201):
+        must("joho_section_delete", {"section": "면 위 단면 %d" % y})
     print("단면 삭제")
     must("joho_refs_set", {"grids": [{"name": "X9", "from": [3000, -1000], "to": [3000, 9000]}]})
     extra = must("joho_section_create", {"kind": "two_point", "name": "지울 평면", "corner_a": [0, 0, 1000], "corner_b": [6000, 4000, 1000]})
