@@ -75,6 +75,9 @@ public sealed class McpProtocol(McpRegistry registry, string instructions)
                 {
                     var text = error is ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException
                         ? error.Message
+                        // 도구가 도는 사이에 Rhino가 그 문서를 닫거나 다시 읽은 경우(Rhino.Runtime.DocumentCollectedException). 무엇을 하면 되는지 알린다.
+                        : error.GetType().Name == "DocumentCollectedException"
+                            ? "작업 도중 Rhino 문서가 닫히거나 다시 열려 이 호출은 끝나지 않았습니다. joho_context로 문서 목록을 다시 읽고, 바뀐 것이 남아 있는지 확인한 뒤 다시 부르세요."
                         : "JOHO tool failed: " + error.GetType().Name + ": " + error.Message;
                     result = new JsonObject { ["isError"] = true, ["content"] = new JsonArray(new JsonObject { ["type"] = "text", ["text"] = text }) };
                 }

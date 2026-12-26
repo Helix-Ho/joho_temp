@@ -919,7 +919,6 @@ public static class Annotator
                     "그 치수의 shift로 자리를 정하거나(구간마다 종이 mm), 좁은 구간을 옆 구간과 합치세요.");
             if (grids.Count == 0) return;
             var crossed = new List<string>();
-            var band = Mm(d.TextGap + Math.Max(d.TextHeight, d.BandTextHeight));
             foreach (var (id, dim) in dims)
             {
                 if (moved.Contains(id)) continue;
@@ -927,10 +926,19 @@ public static class Annotator
                 if (half <= 0) continue;
                 var plane = dim.Plane;
                 var at = dim.TextPosition;
+                // 숫자는 치수선의 한쪽에만 있다(가로 치수는 위, 세로 치수는 왼쪽: 글자가 바로 읽히는 방향에서 선의 위). 그 자리만 본다:
+                // 치수선 바로 옆을 반대쪽으로 지나는 축선은 숫자를 지나가지 않는다.
+                var onBand = doc.Objects.FindId(id) is { } obj && doc.Layers[obj.Attributes.LayerIndex].Name.Equals(d.BandLayer, StringComparison.OrdinalIgnoreCase);
+                var along = plane.XAxis;
+                // 글자가 읽히는 방향: 왼쪽에서 오른쪽, 세로면 아래에서 위.
+                if (along.X < -1e-6 || (Math.Abs(along.X) <= 1e-6 && along.Y < 0)) along = -along;
+                var up = new Vector3d(-along.Y, along.X, 0);
+                var center = plane.PointAt(at.X, at.Y);
+                double low = Mm(0.2), high = Mm(d.TextGap + (onBand ? d.BandTextHeight : d.TextHeight));
                 var box = new Polyline
                 {
-                    plane.PointAt(at.X - half, at.Y - band), plane.PointAt(at.X + half, at.Y - band),
-                    plane.PointAt(at.X + half, at.Y + band), plane.PointAt(at.X - half, at.Y + band), plane.PointAt(at.X - half, at.Y - band),
+                    center - along * half + up * low, center + along * half + up * low,
+                    center + along * half + up * high, center - along * half + up * high, center - along * half + up * low,
                 }.ToNurbsCurve();
                 foreach (var (gridId, curve) in grids)
                 {
