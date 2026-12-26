@@ -722,12 +722,17 @@ public static class Annotator
                     break;
                 default: throw new ArgumentException($"side '{side}' (top, bottom, left, right)");
             }
-            var tier = item.Int("tier") ?? 1;
-            if (tier < 1) throw new ArgumentException("tier는 1 이상입니다(1이 도면에 가장 가깝다).");
             var banded = side is not null && Banded(side);
+            // 띠의 단에는 놓는 것이 정해져 있다: 기준(축선, 레벨) 사이의 치수는 RefTier단(2), 전체 치수는 마지막 단(3), 그 안쪽은 세부.
+            // 점을 모두 기준의 이름으로 주고 단을 주지 않으면 기준 사이의 단에 놓는다. 단을 주면 그대로 따른다.
+            var named = item["points"] is JsonArray all && all.Count > 0 && all.All(p => p is JsonValue v && v.TryGetValue<string>(out _));
+            var tier = item.Int("tier") ?? (banded && named ? Place.Paper.Band.RefTier : 1);
+            if (tier < 1) throw new ArgumentException("tier는 1 이상입니다(1이 도면에 가장 가깝다).");
             // 바깥 치수의 자리는 정해진 단까지다. 넘으면 축선 기호의 자리와 겹친다(막지는 않는다).
             var tiers = banded ? Place.Paper.Band.Dims.Length : d.Tiers;
-            if (side is not null && tier + (item.Bool("overall") == true ? 1 : 0) > tiers)
+            // 전체 치수: 띠에서는 언제나 마지막 단(구간 치수가 이미 거기 있으면 그 바깥), 띠가 없는 쪽에서는 한 단 바깥.
+            var overallTier = banded ? Math.Max(tiers, tier + 1) : tier + 1;
+            if (side is not null && (item.Bool("overall") == true ? overallTier : tier) > tiers)
                 Warnings.Add($"치수가 {tiers}단을 넘었습니다({side} {tier}단{(item.Bool("overall") == true ? " + 전체" : "")}). 그 바깥은 축선 기호와 레벨의 자리입니다. 단을 줄이거나 도면 안에 through로 놓으세요.");
             double LineAt(int t) => DimLine(Place, d, Content, side!, t, banded);
             var normal = new Vector3d(-direction.Y, direction.X, 0);
@@ -807,12 +812,12 @@ public static class Annotator
             for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1);
             if (overall)
             {
-                // 전체 치수는 한 단 바깥에 둔다. 바깥 = 잰 점들에서 치수선 쪽.
+                // 전체 치수의 단(overallTier). through로 준 치수는 한 단만큼 바깥 = 잰 점들에서 치수선 쪽.
                 var outward = (linePoint - chain[0]) * normal >= 0 ? normal : -normal;
                 var next = side switch
                 {
-                    "top" or "bottom" => new Point3d(linePoint.X, LineAt(tier + 1), 0),
-                    "left" or "right" => new Point3d(LineAt(tier + 1), linePoint.Y, 0),
+                    "top" or "bottom" => new Point3d(linePoint.X, LineAt(overallTier), 0),
+                    "left" or "right" => new Point3d(LineAt(overallTier), linePoint.Y, 0),
                     _ => linePoint + outward * Mm(d.TierSpacing),
                 };
                 One(chain[0], chain[^1], next, chain.Count - 1);

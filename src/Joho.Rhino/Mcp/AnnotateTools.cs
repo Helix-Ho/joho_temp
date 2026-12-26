@@ -32,8 +32,11 @@ internal static class AnnotateTools
             "Item types — " +
             "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
             "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points. side top and left put it in the sheet's band — " +
-            "fixed places measured from the top / left edge of the drawing area, wherever the building is: dimension lines at 32, 28, 24 mm (tier 1, 2, 3; 'overall' adds the total one tier further out), " +
-            "extension lines starting at 36 mm, grid bubbles beyond at 12–20 mm; meant for grid dimensions. side right and bottom have no band: the line goes 8, 12, 16 mm outside the drawn content. Or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +
+            "fixed places measured from the top / left edge of the drawing area, wherever the building is: dimension lines at 32, 28, 24 mm (tier 1, 2, 3), " +
+            "extension lines starting at 36 mm, grid bubbles beyond at 12–20 mm. Each tier of the band holds one kind of dimension, so that every sheet reads the same: " +
+            "tier 2 = between grids (plans) or between levels (elevations, sections), tier 3 = the overall, tier 1 = details (openings, parts) or left empty. " +
+            "Without 'tier' a dimension whose points are all grid / level names goes on tier 2, any other on tier 1; 'overall' adds the total on tier 3. " +
+            "side right and bottom have no band: the line goes 8, 12, 16 mm outside the drawn content ('overall' one tier further out). Or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +
             "extension: short|long — short (the standard's default) draws only a stub of the extension lines at the dimension line; long draws them from the measured points, for when it must be plain what is measured. " +
             "shift: [mm, …] moves the numbers along the dimension line, one value per segment in paper mm, segments counted as they lie on the sheet (left to right, or bottom to top — not the order the points were sent in); + moves right on the sheet (up for a vertical dimension); the overall dimension is one more value at the end — " +
             "use it when a warning says a number is crossed by a grid line or is wider than its segment. " +

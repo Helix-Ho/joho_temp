@@ -367,8 +367,13 @@ public sealed class BandDef
     /// 표준도의 레이아웃에는 레벨의 자리가 없어 정한 값이다.
     /// </summary>
     public double Level { get; set; } = 2;
-    /// <summary>치수선의 자리. 안쪽 단(1단)부터.</summary>
+    /// <summary>
+    /// 치수선의 자리. 안쪽 단(1단)부터. 단마다 놓는 것이 정해져 있다(어느 도면이나 같은 단에 같은 치수가 오도록):
+    /// 마지막 단은 전체 치수, <see cref="RefTier"/>단은 기준(축선, 레벨) 사이의 치수, 그 안쪽은 세부(개구부 등).
+    /// </summary>
     public double[] Dims { get; set; } = { 32, 28, 24 };
+    /// <summary>기준(축선, 레벨) 사이의 치수가 놓이는 단. 점을 모두 기준의 이름으로 준 치수는 단을 주지 않으면 여기에 놓인다.</summary>
+    public int RefTier { get; set; } = 2;
     /// <summary>띠의 안쪽 끝. 내용은 이 안에 담는다.</summary>
     public double Inner { get; set; } = 36;
     /// <summary>띠가 없는 쪽에 비우는 여백. 그 쪽에 축선 기호를 두면 여기에 놓인다.</summary>

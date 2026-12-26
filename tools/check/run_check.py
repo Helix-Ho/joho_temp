@@ -418,6 +418,28 @@ def main():
         "levels": [{"name": "GL", "z": 0}, {"name": "지상 1층 F.L", "z": 300}, {"name": "지상 2층 F.L", "z": 3600}, {"name": "지붕 S.L", "z": 6900}]})
     check("축선 5, 레벨 4가 정해지고 도면들에 놓임", len(refs["grids"]) == 5 and len(refs["levels"]) == 4 and refs["drawings_updated"] >= 4, refs)
     check("joho_context가 수를 알려 줌", must("joho_context")["documents"][0]["refs"] == {"grids": 5, "levels": 4})
+    # 띠의 단에는 놓는 것이 정해져 있다: 이름만으로 준 치수는 단을 주지 않으면 2단(도면 칸의 위 끝에서 28mm), 전체는 3단(24), 다른 치수는 1단(32).
+    must("joho_annotate", {"section": plan, "set": "띠의 단", "items": [
+        {"type": "dimension", "points": ["X1", "X2", "X3"], "side": "top", "overall": True},
+        {"type": "dimension", "points": [[0, 0, 0], [3000, 0, 0]], "side": "top"}]})
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    scale = next(x["scale"] for x in must("joho_section_list", {})["sections"] if x["name"] == plan)
+    tiers, entity = [], None
+    for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("0") == "DIMENSION" and entity.get("8") == "J-ST-AXIS-DIM":
+                tiers.append(round(288 - float(entity["20"]) / scale, 1))
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "20"):
+            entity.setdefault(code, value)
+    check("띠의 단: 축선 사이는 2단(28), 전체는 3단(24), 그 밖은 1단(32)", sorted(tiers) == [24.0, 28.0, 28.0, 32.0], tiers)
+    must("joho_annotate", {"section": plan, "set": "띠의 단", "items": []})
     this = must("joho_context")["documents"][0]["document_id"]
     check("joho_context에 document_id를 주면 그 문서만", [d["document_id"] for d in must("joho_context", {"document_id": this})["documents"]] == [this])
 
