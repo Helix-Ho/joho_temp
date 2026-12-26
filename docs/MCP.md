@@ -63,7 +63,7 @@ Link Rhino layers to drawing classes and/or set a short note per layer. Stored o
 
 ## `joho_standard_read`
 
-Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use; seen_by_rule=true means the seen line follows the outline rules (scene outline / object outline / inner edge), and 'seen' is then the object outline.
+Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), rules (outline layer, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use. Every class has one seen layer. The outline (rules.outline) is one global rule: the outer edge of everything that is not a backdrop class, merged into one mass; it is drawn only on drawings whose section has outline=true, and replaces the seen line where they coincide.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -81,7 +81,7 @@ Edit this file's copy of the standard (saved only in this 3dm). Upsert classes o
 | `classes` | array of object |  | Classes to add or change, matched by id. |
 | `remove_classes` | array of string |  | Classes to delete. |
 | `layers` | array of object |  | J layers to add or change, matched by name. |
-| `rules` | object |  | Partial rules object to merge: sceneOutline, objectOutline, innerEdge, opposite, unclassified, highlightAci, frame. |
+| `rules` | object |  | Partial rules object to merge: outline, opposite, unclassified, highlightAci, frame. |
 | `annotation` | object |  | Partial annotation object to merge (same shape as joho_standard_read part=annotation), e.g. {"dimension": {"textHeight": 1.8}} or {"text": {"room": {"height": 2.5, "layer": "J-ANNO-TEXT1"}}}. Lengths are paper mm. |
 | `reset` | boolean |  | true discards this file's copy and returns to the built-in standard (other arguments are ignored). |
 
@@ -181,7 +181,7 @@ List the JohoSections of a document. A JohoSection is a rectangle that is both t
 
 ## `joho_section_create`
 
-Create a JohoSection the same three ways the JohoSection command does. kind=point: a rectangle centred on 'center', sized to the part of the A3 drawing area that is left inside the band for grid bubbles and grid dimensions (306×233 mm on paper; scale defaults to 200). kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). For point and two_point, 'plane' picks the face in world axes: xy is seen from +Z (a plan: X right, Y up), zx from −Y (like the Front view: X right, Z up), yz from +X (like the Right view: Y right, Z up). flip, offset, depth and opposite apply the same way to every section, whatever its orientation. Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. Does not create the drawing; call joho_drawing_update.
+Create a JohoSection the same three ways the JohoSection command does. kind=point: a rectangle centred on 'center', sized to the part of the A3 drawing area that is left inside the band for grid bubbles and grid dimensions (306×233 mm on paper; scale defaults to 200). kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). For point and two_point, 'plane' picks the face in world axes: xy is seen from +Z (a plan: X right, Y up), zx from −Y (like the Front view: X right, Z up), yz from +X (like the Right view: Y right, Z up). flip, offset, depth, opposite and outline apply the same way to every section, whatever its orientation. Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. Does not create the drawing; call joho_drawing_update.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -201,10 +201,11 @@ Create a JohoSection the same three ways the JohoSection command does. kind=poin
 | `depth` | number |  | How far behind the cut plane to draw, mm. Default (or 0): to the far end of the model. |
 | `opposite` | boolean |  | Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default false. |
 | `opposite_depth` | number |  | Depth of the opposite side, mm, used when 'opposite' is true. Default 1800. |
+| `outline` | boolean |  | Draw the outline: the outer edge of everything that is not a backdrop class (ground, surroundings), taken as one mass, goes to the heavy outline layer (J-ELEV-OUT1) instead of the seen-line layer. Turn it on for elevations (the building's silhouette) and site/roof plans; sections and floor plans usually leave it off, since their heavy line is the cut. It works the same whether or not anything is cut. Default false. |
 
 ## `joho_section_update`
 
-Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, title-block fields, move, or flip the view direction. If the drawing already exists and auto-update is on, it is regenerated shortly after.
+Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, title-block fields, move, or flip the view direction. If the drawing already exists and auto-update is on, it is regenerated shortly after.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -217,6 +218,7 @@ Change a JohoSection: title, scale, size (lower-left corner stays), depth, oppos
 | `depth` | number |  | Depth behind the cut plane, mm. |
 | `opposite` | boolean |  | Draw the opposite side. |
 | `opposite_depth` | number |  | Opposite depth, mm. |
+| `outline` | boolean |  | Draw the outline: the outer edge of everything that is not a backdrop class (ground, surroundings), taken as one mass, goes to the heavy outline layer (J-ELEV-OUT1) instead of the seen-line layer. Turn it on for elevations (the building's silhouette) and site/roof plans; sections and floor plans usually leave it off, since their heavy line is the cut. It works the same whether or not anything is cut. |
 | `number` | string |  | Title block DWG NO. |
 | `file_number` | string |  | Title block DWG FILE NO. |
 | `date` | string |  | Title block date. Empty string = automatic (yyyy.MM at generation time). |

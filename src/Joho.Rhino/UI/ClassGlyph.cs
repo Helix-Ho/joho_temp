@@ -70,7 +70,7 @@ internal static class ClassGlyph
         var circle = new RectangleF(x + Gap / 2, top, h - Gap / 2, h);
         var hollow = look.Hidden || look.Class is null;
         DrawSquare(g, square, hollow ? null : look.Cut);
-        DrawCircle(g, circle, hollow ? null : look.Seen, look.SeenByRule, halfOnly: true);
+        DrawCircle(g, circle, hollow ? null : look.Seen, halfOnly: true);
         if (look.Hidden)
             g.DrawLine(new Pen(Outline, 1.2f), x - 1, top + h + 1, x + h + 1, top - 1);
     }
@@ -90,36 +90,20 @@ internal static class ClassGlyph
     }
 
     /// <summary>
-    /// 보이는 선의 원. byRule이면(윤곽 규칙) 안쪽에 테두리를 한 번 더 그린다.
-    /// halfOnly면 box의 오른쪽 절반만(반원).
+    /// 보이는 선의 원. line이 null이면 빈 테두리. halfOnly면 box의 오른쪽 절반만(반원).
     /// </summary>
-    public static void DrawCircle(Graphics g, RectangleF box, LineLook? line, bool byRule, bool halfOnly = false)
+    public static void DrawCircle(Graphics g, RectangleF box, LineLook? line, bool halfOnly = false)
     {
         Align(g);
-        IGraphicsPath Shape(RectangleF r, bool closed = true)
+        var outer = GraphicsPath.Create();
+        if (halfOnly)
         {
-            var path = GraphicsPath.Create();
-            if (halfOnly)
-            {
-                path.AddArc(r, -90, 180);
-                if (closed) path.CloseFigure();
-            }
-            else path.AddEllipse(r);
-            return path;
+            outer.AddArc(box, -90, 180);
+            outer.CloseFigure();
         }
-        var outer = Shape(box);
+        else outer.AddEllipse(box);
         if (line is not null) g.FillPath(Screen(line.Aci), outer);
         g.DrawPath(new Pen(Outline, 1f), outer);
-        if (byRule && line is not null)
-        {
-            // 같은 중심의 작은 원(반원이면 같은 중심의 호)
-            const float inset = 2.8f;
-            var inner = new RectangleF(box.X + inset, box.Y + inset, box.Width - inset * 2, box.Height - inset * 2);
-            // 채운 색과 구분되는 쪽으로
-            var c = Screen(line.Aci);
-            var bright = 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 0.55;
-            g.DrawPath(new Pen(bright ? Color.FromArgb(0, 0, 0, 200) : Color.FromArgb(255, 255, 255, 220), 1f), Shape(inner, closed: false));
-        }
     }
 
     private static readonly Dictionary<string, Image> Icons = new();
@@ -128,7 +112,7 @@ internal static class ClassGlyph
     public static Image Icon(ClassLook look, bool inherited = false)
     {
         var hollow = look.Hidden || look.Class is null;
-        var key = string.Join("|", hollow ? 0 : look.Cut?.Aci ?? 0, hollow ? 0 : look.Seen?.Aci ?? 0, look.SeenByRule, look.Hidden, inherited, DarkUi);
+        var key = string.Join("|", hollow ? 0 : look.Cut?.Aci ?? 0, hollow ? 0 : look.Seen?.Aci ?? 0, look.Hidden, inherited, DarkUi);
         lock (Icons)
         {
             if (Icons.TryGetValue(key, out var cached)) return cached;
@@ -154,7 +138,6 @@ internal sealed class Swatch : Drawable
 {
     private ClassLook? look;
     private LineLook? line;
-    private bool byRule;
     private bool inherited;
     private bool blank = true;
 
@@ -177,7 +160,7 @@ internal sealed class Swatch : Drawable
                     ClassGlyph.DrawSquare(g, new RectangleF(2.5f, (float)Math.Floor((Height - 11) / 2f) + 0.5f, 11, 11), line);
                     break;
                 case SwatchShape.Circle:
-                    ClassGlyph.DrawCircle(g, new RectangleF(2.5f, (float)Math.Floor((Height - 12) / 2f) + 0.5f, 11, 11), line, byRule);
+                    ClassGlyph.DrawCircle(g, new RectangleF(2.5f, (float)Math.Floor((Height - 12) / 2f) + 0.5f, 11, 11), line);
                     break;
             }
         };
@@ -200,10 +183,9 @@ internal sealed class Swatch : Drawable
         Invalidate();
     }
 
-    public void Set(LineLook? value, bool rule = false)
+    public void Set(LineLook? value)
     {
         line = value;
-        byRule = rule;
         blank = false;
         Invalidate();
     }

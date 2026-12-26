@@ -35,14 +35,10 @@ public sealed record ClassLook
     /// <summary>절단면 채움이 놓이는 레이어.</summary>
     public LineLook? FillLayer { get; init; }
     public FillDef? Fill { get; init; }
-    /// <summary>보이는 선을 분류가 정하지 않고 선의 종류(윤곽 규칙)로 나눈다.</summary>
-    public bool SeenByRule { get; init; }
-    /// <summary>보이는 선. 규칙이면 개체 윤곽(가장 많이 쓰이는 선).</summary>
+    /// <summary>보이는 선.</summary>
     public LineLook? Seen { get; init; }
-    /// <summary>규칙일 때: 도면 전체의 바깥 윤곽. 지정이면 Seen과 같다.</summary>
-    public LineLook? SceneOutline { get; init; }
-    /// <summary>규칙일 때: 개체 안쪽 모서리. 지정이면 Seen과 같다.</summary>
-    public LineLook? InnerEdge { get; init; }
+    /// <summary>외곽선(모든 분류 공통. 도면에서 켰을 때, 배경이 아닌 것의 바깥선). 배경 분류와 미분류에는 없다.</summary>
+    public LineLook? Outline { get; init; }
     /// <summary>절단면 반대편의 선(모든 분류 공통).</summary>
     public LineLook? Opposite { get; init; }
 
@@ -58,10 +54,8 @@ public sealed record ClassLook
             Cut = cut,
             Fill = fill,
             FillLayer = fill is null ? null : LineLook.Of(std, preset, fill.Layer, mode),
-            SeenByRule = cls is { Exclude: false, Seen: null },
-            Seen = Line(LineKind.ObjectOutline),
-            SceneOutline = Line(LineKind.SceneOutline),
-            InnerEdge = Line(LineKind.InnerEdge),
+            Seen = Line(LineKind.Seen),
+            Outline = cls is { Exclude: false, Backdrop: false } ? Line(LineKind.Outline) : null,
             Opposite = Line(LineKind.Opposite),
         };
     }

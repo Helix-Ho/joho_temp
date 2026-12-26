@@ -337,7 +337,7 @@ internal sealed class LayerTab : Panel
         else
         {
             cutSwatch.Set(look.Hidden ? null : look.Cut);
-            seenSwatch.Set(look.Hidden ? null : look.Seen, !look.Hidden && look.SeenByRule);
+            seenSwatch.Set(look.Hidden ? null : look.Seen);
         }
         cutLabel.Text = look is null ? "" : InfoText.Cut(look);
         seenLabel.Text = look is null ? "" : InfoText.Seen(look);
@@ -444,8 +444,6 @@ internal static class InfoText
     public static string Seen(ClassLook look)
     {
         if (look.Hidden || look.Seen is null) return "";
-        return look.SeenByRule
-            ? $"보이는 선  윤곽 규칙 · 색 {look.SceneOutline?.Aci}/{look.Seen.Aci}/{look.InnerEdge?.Aci}"
-            : $"보이는 선  {look.Seen.ShortName} · {look.Seen.PenText}";
+        return $"보이는 선  {look.Seen.ShortName} · {look.Seen.PenText}";
     }
 }

@@ -12,10 +12,8 @@ namespace Joho.UI;
 /// </summary>
 internal sealed class LinePicker
 {
-    private const string AutoText = "윤곽 규칙 (자동)";
     private const string MoreText = "그 밖의 레이어…";
 
-    private readonly bool allowAuto;
     private readonly Func<LayerDef, bool> basic;
     private Standard? standard;
     private PenPreset? preset;
@@ -25,11 +23,9 @@ internal sealed class LinePicker
     private bool filling;
 
     /// <param name="shape">네모(절단선·채움) 또는 원(보이는 선).</param>
-    /// <param name="allowAuto">첫 항목으로 "윤곽 규칙"을 둔다(값은 null).</param>
     /// <param name="basic">처음에 보여 줄 레이어. 나머지는 "그 밖의 레이어…"를 골라야 나온다.</param>
-    public LinePicker(SwatchShape shape, bool allowAuto = false, Func<LayerDef, bool>? basic = null)
+    public LinePicker(SwatchShape shape, Func<LayerDef, bool>? basic = null)
     {
-        this.allowAuto = allowAuto;
         this.basic = basic ?? LayerLooks.IsModel;
         Swatch = new Swatch(shape);
         Look.SelectedIndexChanged += (_, _) => OnLook();
@@ -40,7 +36,7 @@ internal sealed class LinePicker
     public DropDown Look { get; } = new();
     public DropDown Name { get; } = new() { Width = 104 };
 
-    /// <summary>고른 J 레이어의 이름. "윤곽 규칙"이면 null.</summary>
+    /// <summary>고른 J 레이어의 이름. 아직 고르지 않았으면 null.</summary>
     public string? Layer => layer;
 
     /// <summary>사용자가 값을 바꿨다.</summary>
@@ -77,11 +73,10 @@ internal sealed class LinePicker
             groups = LayerLooks.Group(preset, standard.Layers.Where(l => showAll || basic(l)));
 
             Look.Items.Clear();
-            if (allowAuto) Look.Items.Add(AutoText);
             foreach (var group in groups) Look.Items.Add(LayerLooks.Text(group, LayerLooks.LinetypeName));
             if (!showAll) Look.Items.Add(MoreText);
             var index = groups.FindIndex(g => Has(g, layer));
-            Look.SelectedIndex = layer is null ? (allowAuto ? 0 : -1) : index + (allowAuto ? 1 : 0);
+            Look.SelectedIndex = layer is null ? -1 : index;
 
             Name.Items.Clear();
             var mine = index >= 0 ? groups[index] : null;
@@ -92,9 +87,7 @@ internal sealed class LinePicker
             }
             Name.Enabled = Look.Enabled && mine is { Layers.Count: > 1 };
 
-            // 규칙이면 가장 많이 쓰이는 개체 윤곽의 색으로, 겹테두리와 함께
-            var shown = layer ?? (allowAuto ? standard.Rules.ObjectOutline : null);
-            Swatch.Set(LineLook.Of(standard, preset, shown), allowAuto && layer is null);
+            Swatch.Set(LineLook.Of(standard, preset, layer));
         }
         finally { filling = false; }
     }
@@ -104,22 +97,14 @@ internal sealed class LinePicker
         if (filling || standard is null) return;
         var index = Look.SelectedIndex;
         if (index < 0) return;
-        if (allowAuto && index == 0)
+        if (index >= groups.Count)
         {
-            layer = null;
+            // "그 밖의 레이어…": 값은 그대로 두고 목록만 넓힌다.
+            showAll = true;
+            Refill();
+            return;
         }
-        else
-        {
-            var g = index - (allowAuto ? 1 : 0);
-            if (g >= groups.Count)
-            {
-                // "그 밖의 레이어…": 값은 그대로 두고 목록만 넓힌다.
-                showAll = true;
-                Refill();
-                return;
-            }
-            if (!Has(groups[g], layer)) layer = groups[g].Layers[0].Name;
-        }
+        if (!Has(groups[index], layer)) layer = groups[index].Layers[0].Name;
         Refill();
         Changed?.Invoke();
     }
@@ -160,11 +145,11 @@ internal sealed class ClassTab : Panel
     private readonly TextBox ifcBox = new();
     private readonly TextBox noteBox = new();
     private readonly LinePicker cutPicker = new(SwatchShape.Square);
-    private readonly LinePicker seenPicker = new(SwatchShape.Circle, allowAuto: true);
+    private readonly LinePicker seenPicker = new(SwatchShape.Circle);
     private readonly DropDown fillPattern = new();
     private readonly LinePicker fillPicker = new(SwatchShape.Square, basic: IsFillLayer);
     private readonly CheckBox excludeBox = new() { Text = "도면에 그리지 않음" };
-    private readonly CheckBox backdropBox = new() { Text = "배경(지형·주변 건물)" };
+    private readonly CheckBox backdropBox = new() { Text = "배경(지형·주변 건물)", ToolTip = "외곽선을 이루는 덩어리에서 빠집니다. 외곽선은 배경이 아닌 것을 모두 합친 덩어리의 바깥선입니다." };
     private readonly ClassPreview preview = new();
     private readonly Label status = new() { Wrap = WrapMode.Word, TextColor = SystemColors.DisabledText };
     private readonly Button removeButton = new() { Text = "삭제" };
@@ -194,9 +179,7 @@ internal sealed class ClassTab : Panel
         docSerial = documentSerialNumber;
         rules = new (string, LinePicker, Func<RuleSet, string>, Action<RuleSet, string>)[]
         {
-            ("전체 윤곽", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.SceneOutline, (r, v) => r.SceneOutline = v),
-            ("개체 윤곽", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.ObjectOutline, (r, v) => r.ObjectOutline = v),
-            ("안쪽 모서리", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.InnerEdge, (r, v) => r.InnerEdge = v),
+            ("외곽선", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.Outline, (r, v) => r.Outline = v),
             ("반대편 선", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.Opposite, (r, v) => r.Opposite = v),
             ("미분류", new LinePicker(SwatchShape.Circle, basic: IsRuleLayer), r => r.Unclassified, (r, v) => r.Unclassified = v),
         };
@@ -338,7 +321,7 @@ internal sealed class ClassTab : Panel
             {
                 var look = ClassLook.Resolve(std, cls, preset, mode);
                 var cut = look.Hidden ? "—" : look.Cut?.ShortName ?? "";
-                var seen = look.Hidden ? "—" : look.SeenByRule ? "윤곽 규칙" : look.Seen?.ShortName ?? "";
+                var seen = look.Hidden ? "—" : look.Seen?.ShortName ?? "";
                 items.Add(new GridItem(ClassGlyph.Icon(look), cls.Name, cut, seen, linked.TryGetValue(cls.Id, out var n) ? n.ToString() : "") { Tag = cls.Id });
             }
             list.DataStore = items;
@@ -458,7 +441,8 @@ internal sealed class ClassTab : Panel
         cls.Backdrop = backdropBox.Checked == true;
         // 그리지 않는 분류였다가 다시 그리게 되면 절단선이 있어야 한다.
         cls.Cut = cutPicker.Layer ?? cls.Cut ?? std.Rules.Unclassified;
-        cls.Seen = seenPicker.Layer;
+        // 보이는 선은 분류마다 하나다(수직면 분류는 잘린 선만 나오므로 없어도 된다).
+        cls.Seen = seenPicker.Layer ?? cls.Seen ?? (cls.Vertical ? null : std.Rules.Unclassified);
         var pattern = fillPattern.SelectedIndex;
         if (pattern <= 0) cls.Fill = null;
         else
@@ -498,7 +482,7 @@ internal sealed class ClassTab : Panel
         var std = JohoDoc.GetStandard(doc).Clone();
         var number = 1;
         while (std.FindClass("custom-" + number) is not null) number++;
-        var cls = new ClassDef { Id = "custom-" + number, Name = "새 분류 " + number, Cut = std.Rules.Unclassified };
+        var cls = new ClassDef { Id = "custom-" + number, Name = "새 분류 " + number, Cut = std.Rules.Unclassified, Seen = std.Rules.Unclassified };
         std.Classes.Add(cls);
         if (!Save(doc, std)) return null;
         selectedId = cls.Id;

@@ -18,7 +18,7 @@ public class LookTests
     }
 
     [Fact]
-    public void 구조체는_절단_2번_채움_252번_보이는_선은_규칙()
+    public void 구조체는_절단_2번_채움_252번_보이는_선_7번_외곽선_2번()
     {
         var look = ClassLook.Resolve(Std, Std.FindClass("structure"), Preset);
         Assert.False(look.Hidden);
@@ -26,10 +26,8 @@ public class LookTests
         Assert.Equal(0x000000, look.Cut.PrintRgb);
         Assert.Equal(("J-ST-CONC-PAT1", 252), (look.FillLayer!.Layer, look.FillLayer.Aci));
         Assert.True(look.Fill!.IsSolid);
-        Assert.True(look.SeenByRule);
-        Assert.Equal(("J-ELEV-OUT1", 2), (look.SceneOutline!.Layer, look.SceneOutline.Aci));
         Assert.Equal(("J-ELEV-OUT3", 7), (look.Seen!.Layer, look.Seen.Aci));
-        Assert.Equal(("J-ELEV-OUT4", 5), (look.InnerEdge!.Layer, look.InnerEdge.Aci));
+        Assert.Equal(("J-ELEV-OUT1", 2), (look.Outline!.Layer, look.Outline.Aci));
         Assert.Equal("J-HIDDEN-ABOV", look.Opposite!.Layer);
         Assert.False(look.Opposite.IsContinuous);
         Assert.Equal("색 2 · 0.30", look.Cut.PenText);
@@ -39,11 +37,9 @@ public class LookTests
     public void 창호_프레임은_보이는_선이_한_레이어()
     {
         var look = ClassLook.Resolve(Std, Std.FindClass("window-frame"), Preset);
-        Assert.False(look.SeenByRule);
         Assert.Equal("J-WIN-FRAME", look.Cut!.Layer);
         Assert.Equal("J-WIN", look.Seen!.Layer);
-        Assert.Equal("J-WIN", look.SceneOutline!.Layer);
-        Assert.Equal("J-WIN", look.InnerEdge!.Layer);
+        Assert.Equal("J-ELEV-OUT1", look.Outline!.Layer);
         Assert.Null(look.Fill);
     }
 
@@ -55,8 +51,9 @@ public class LookTests
             var look = ClassLook.Resolve(Std, cls, Preset);
             Assert.Equal(cls.Exclude, look.Hidden);
             Assert.Equal(DrawingRules.LayerFor(Std, cls, LineKind.Cut, UnclassifiedMode.Thin), look.Cut?.Layer);
-            Assert.Equal(DrawingRules.LayerFor(Std, cls, LineKind.ObjectOutline, UnclassifiedMode.Thin), look.Seen?.Layer);
-            Assert.Equal(cls is { Exclude: false, Seen: null }, look.SeenByRule);
+            Assert.Equal(DrawingRules.LayerFor(Std, cls, LineKind.Seen, UnclassifiedMode.Thin), look.Seen?.Layer);
+            // 외곽선은 배경이 아닌 분류에만 있다.
+            Assert.Equal(cls is { Exclude: false, Backdrop: false } ? Std.Rules.Outline : null, look.Outline?.Layer);
         }
     }
 
@@ -66,7 +63,7 @@ public class LookTests
         var thin = ClassLook.Resolve(Std, null, Preset, UnclassifiedMode.Thin);
         Assert.Equal(("J-NONE", 9), (thin.Cut!.Layer, thin.Cut.Aci));
         Assert.Equal("J-NONE", thin.Seen!.Layer);
-        Assert.False(thin.SeenByRule);
+        Assert.Null(thin.Outline);
         Assert.True(ClassLook.Resolve(Std, null, Preset, UnclassifiedMode.Exclude).Hidden);
         Assert.Equal(30, ClassLook.Resolve(Std, null, Preset, UnclassifiedMode.Highlight).Cut!.Aci);
     }

@@ -77,9 +77,10 @@ internal static class CoreTools
 
         McpHost.Add("joho_standard_read",
             "Read the drawing standard in effect for the document: classes (class → cut layer, fill, seen layer), J layers (ACI colour, linetype, use), " +
-            "rules (outline hierarchy, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. " +
-            "Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use; " +
-            "seen_by_rule=true means the seen line follows the outline rules (scene outline / object outline / inner edge), and 'seen' is then the object outline.",
+            "rules (outline layer, opposite side, unclassified), lineweight presets, paper. custom=true means this file carries its own edited copy. " +
+            "Each class also carries 'lines': its cut / seen / fill lines resolved to J layer, ACI colour number, linetype and pen width (mm) under the preset in use. " +
+            "Every class has one seen layer. The outline (rules.outline) is one global rule: the outer edge of everything that is not a backdrop class, merged into one mass; " +
+            "it is drawn only on drawings whose section has outline=true, and replaces the seen line where they coincide.",
             new()
             {
                 ["document_id"] = DocProp(),
@@ -93,10 +94,10 @@ internal static class CoreTools
             new()
             {
                 ["document_id"] = DocProp(),
-                ["classes"] = ArrayOf(Prop("object", "Class: {id, name, ifc, note, cut, seen|null, fill:{layer, pattern, scale, rotation}|null, exclude}. Missing fields keep their current value."), "Classes to add or change, matched by id."),
+                ["classes"] = ArrayOf(Prop("object", "Class: {id, name, ifc, note, cut, seen, fill:{layer, pattern, scale, rotation}|null, exclude, backdrop}. Missing fields keep their current value. backdrop=true keeps the class out of the outline mass."), "Classes to add or change, matched by id."),
                 ["remove_classes"] = ArrayOf(Prop("string", "Class id."), "Classes to delete."),
                 ["layers"] = ArrayOf(Prop("object", "J layer: {name, aci, linetype, use, plot}."), "J layers to add or change, matched by name."),
-                ["rules"] = Prop("object", "Partial rules object to merge: sceneOutline, objectOutline, innerEdge, opposite, unclassified, highlightAci, frame."),
+                ["rules"] = Prop("object", "Partial rules object to merge: outline, opposite, unclassified, highlightAci, frame."),
                 ["annotation"] = Prop("object", "Partial annotation object to merge (same shape as joho_standard_read part=annotation), e.g. {\"dimension\": {\"textHeight\": 1.8}} or {\"text\": {\"room\": {\"height\": 2.5, \"layer\": \"J-ANNO-TEXT1\"}}}. Lengths are paper mm."),
                 ["reset"] = Prop("boolean", "true discards this file's copy and returns to the built-in standard (other arguments are ignored)."),
             }, [], readOnly: false, StandardUpdate, destructive: true);
@@ -207,7 +208,6 @@ internal static class CoreTools
                         {
                             ["cut"] = LineNode(look.Cut),
                             ["seen"] = LineNode(look.Seen),
-                            ["seen_by_rule"] = look.SeenByRule,
                             ["fill"] = LineNode(look.FillLayer),
                         };
                     }
@@ -303,6 +303,9 @@ internal static class CoreTools
         }
         if (args["rules"] is JsonObject rules)
         {
+            var old = new[] { "sceneOutline", "objectOutline", "innerEdge" }.Where(rules.ContainsKey).ToArray();
+            if (old.Length > 0)
+                throw new ArgumentException($"rules.{string.Join(", ", old)}: 보이는 선을 윤곽 종류로 나누는 규칙은 없어졌습니다. 외곽선의 레이어는 rules.outline, 보이는 선은 분류마다 seen으로 정합니다.");
             var merged = (JsonObject)ToNode(std.Rules);
             foreach (var (key, value) in rules) merged[key] = value?.DeepClone();
             std.Rules = merged.Deserialize<RuleSet>(Standard.Json) ?? throw new ArgumentException("Invalid rules.");

@@ -47,8 +47,12 @@ public sealed class Standard
         AllowTrailingCommas = true,
     };
 
-    public static Standard Parse(string json) =>
-        JsonSerializer.Deserialize<Standard>(json, Json) ?? throw new JsonException("표준이 비어 있음");
+    public static Standard Parse(string json)
+    {
+        var std = JsonSerializer.Deserialize<Standard>(json, Json) ?? throw new JsonException("표준이 비어 있음");
+        std.Rules.Upgrade(std.Classes);
+        return std;
+    }
 
     public string ToJson(bool indented = false) =>
         JsonSerializer.Serialize(this, indented ? new JsonSerializerOptions(Json) { WriteIndented = true } : Json);
@@ -97,12 +101,11 @@ public sealed class Standard
             if (string.IsNullOrWhiteSpace(c.Id) || string.IsNullOrWhiteSpace(c.Name)) problems.Add("분류의 id·이름이 비어 있음");
             if (c.Exclude) continue;
             NeedLayer(c.Cut, $"분류 '{c.Id}' 절단선");
-            if (c.Seen is not null) NeedLayer(c.Seen, $"분류 '{c.Id}' 보이는 선");
+            // 수직면 분류(대지경계선)는 잘린 선만 나온다.
+            if (!c.Vertical || c.Seen is not null) NeedLayer(c.Seen, $"분류 '{c.Id}' 보이는 선");
             if (c.Fill is not null) NeedLayer(c.Fill.Layer, $"분류 '{c.Id}' 채움");
         }
-        NeedLayer(Rules.SceneOutline, "규칙 sceneOutline");
-        NeedLayer(Rules.ObjectOutline, "규칙 objectOutline");
-        NeedLayer(Rules.InnerEdge, "규칙 innerEdge");
+        NeedLayer(Rules.Outline, "규칙 outline");
         NeedLayer(Rules.Opposite, "규칙 opposite");
         NeedLayer(Rules.Unclassified, "규칙 unclassified");
         NeedLayer(Rules.Frame, "규칙 frame");
@@ -174,13 +177,12 @@ public sealed class ClassDef
     public string? Cut { get; set; }
     /// <summary>절단면 채움. 없으면 채우지 않는다.</summary>
     public FillDef? Fill { get; set; }
-    /// <summary>보이는 선이 가는 J 레이어. null이면 윤곽 종류 규칙을 따른다.</summary>
+    /// <summary>보이는 선이 가는 J 레이어. 분류마다 하나다.</summary>
     public string? Seen { get; set; }
     /// <summary>true면 이 분류의 개체는 도면에 그리지 않는다.</summary>
     public bool Exclude { get; set; }
     /// <summary>
-    /// true면 배경(지형, 주변 건물)이다. 배경만 잘린 도면은 입면으로 보아 전체 윤곽을 가장 굵게 그리고,
-    /// 배경이 아닌 것이 잘린 도면에서는 전체 윤곽을 개체 윤곽으로 낮춘다.
+    /// true면 배경(지형, 주변 건물, 대지경계선)이다. 외곽선을 이루는 덩어리(배경이 아닌 것 전부)에서 빠진다.
     /// </summary>
     public bool Backdrop { get; set; }
     /// <summary>
@@ -205,12 +207,28 @@ public sealed class FillDef
 /// <summary>분류와 무관한 공통 규칙.</summary>
 public sealed class RuleSet
 {
-    /// <summary>보이는 선: 도면 전체의 바깥 윤곽.</summary>
-    public string SceneOutline { get; set; } = "";
-    /// <summary>보이는 선: 개체 하나의 윤곽.</summary>
-    public string ObjectOutline { get; set; } = "";
-    /// <summary>보이는 선: 개체 안쪽 모서리.</summary>
-    public string InnerEdge { get; set; } = "";
+    /// <summary>외곽선: 배경이 아닌 것을 모두 합친 덩어리의 바깥선. 도면마다 켜고 끈다.</summary>
+    public string Outline { get; set; } = "";
+    /// <summary>옛 표준(보이는 선을 전체 윤곽·개체 윤곽·안쪽 모서리로 나누던 것)의 값. 읽을 때만 받고 쓰지 않는다.</summary>
+    [JsonPropertyName("sceneOutline"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldSceneOutline { get; set; }
+    [JsonPropertyName("objectOutline"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldObjectOutline { get; set; }
+    [JsonPropertyName("innerEdge"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OldInnerEdge { get; set; }
+
+    /// <summary>
+    /// 옛 표준 사본을 지금의 꼴로 옮긴다: 외곽선 = 옛 전체 윤곽, 보이는 선을 정하지 않았던 분류 = 옛 개체 윤곽.
+    /// 지금의 꼴이면 아무것도 바꾸지 않는다.
+    /// </summary>
+    public void Upgrade(List<ClassDef> classes)
+    {
+        if (string.IsNullOrEmpty(Outline) && !string.IsNullOrEmpty(OldSceneOutline)) Outline = OldSceneOutline;
+        if (!string.IsNullOrEmpty(OldObjectOutline))
+            foreach (var c in classes)
+                if (c is { Exclude: false, Vertical: false, Seen: null }) c.Seen = OldObjectOutline;
+        OldSceneOutline = OldObjectOutline = OldInnerEdge = null;
+    }
     /// <summary>절단면 반대편(예: 평면에서 위쪽)의 선.</summary>
     public string Opposite { get; set; } = "";
     /// <summary>분류가 연결되지 않은 레이어의 선.</summary>

@@ -103,13 +103,12 @@ public class RulesTests
 
     [Theory]
     [InlineData("structure", LineKind.Cut, "J-WALL-1")]
-    [InlineData("structure", LineKind.SceneOutline, "J-ELEV-OUT1")]
-    [InlineData("structure", LineKind.ObjectOutline, "J-ELEV-OUT3")]
-    [InlineData("structure", LineKind.InnerEdge, "J-ELEV-OUT4")]
+    [InlineData("structure", LineKind.Seen, "J-ELEV-OUT3")]
+    [InlineData("structure", LineKind.Outline, "J-ELEV-OUT1")]
     [InlineData("structure", LineKind.Opposite, "J-HIDDEN-ABOV")]
     [InlineData("glass", LineKind.Cut, "J-WIN-GLAS")]
-    [InlineData("window-frame", LineKind.SceneOutline, "J-WIN")]
-    [InlineData("window-frame", LineKind.InnerEdge, "J-WIN")]
+    [InlineData("window-frame", LineKind.Seen, "J-WIN")]
+    [InlineData("window-frame", LineKind.Outline, "J-ELEV-OUT1")]
     [InlineData("exclude", LineKind.Cut, null)]
     [InlineData("exclude", LineKind.Opposite, null)]
     public void ClassAndKindPickLayer(string classId, LineKind kind, string? layer) =>
@@ -119,7 +118,9 @@ public class RulesTests
     public void UnclassifiedFollowsMode()
     {
         Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.Cut, UnclassifiedMode.Thin));
-        Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.InnerEdge, UnclassifiedMode.Highlight));
+        Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.Seen, UnclassifiedMode.Highlight));
+        // 미분류의 선은 외곽선 자리에서도 미분류 레이어다(분류되지 않았다는 것이 보여야 한다).
+        Assert.Equal("J-NONE", DrawingRules.LayerFor(Std, null, LineKind.Outline, UnclassifiedMode.Thin));
         Assert.Null(DrawingRules.LayerFor(Std, null, LineKind.Cut, UnclassifiedMode.Exclude));
         var none = Std.FindLayer("J-NONE")!;
         Assert.Equal(9, DrawingRules.DisplayAci(Std, none, UnclassifiedMode.Thin));
@@ -202,6 +203,41 @@ public class M5RuleTests
     [Fact]
     public void BackdropClassesAreGroundAndContext() =>
         Assert.Equal(new[] { "context", "ground", "site-boundary" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
+
+    [Fact]
+    public void 보이는_선은_분류마다_하나이고_외곽선은_규칙_하나다()
+    {
+        Assert.Equal("J-ELEV-OUT1", Std.Rules.Outline);
+        foreach (var cls in Std.Classes.Where(c => c is { Exclude: false, Vertical: false })) Assert.False(string.IsNullOrEmpty(cls.Seen));
+        Assert.DoesNotContain("sceneOutline", Std.ToJson());
+        Assert.False(new SectionData().Outline);
+    }
+
+    [Fact]
+    public void 옛_표준_사본은_전체_윤곽이_외곽선_개체_윤곽이_보이는_선이_된다()
+    {
+        // 보이는 선을 전체 윤곽·개체 윤곽·안쪽 모서리로 나누던 때에 3dm에 저장된 사본
+        var node = System.Text.Json.Nodes.JsonNode.Parse(Std.ToJson())!.AsObject();
+        var rules = node["rules"]!.AsObject();
+        rules.Remove("outline");
+        rules["sceneOutline"] = "J-ELEV-OUT2";
+        rules["objectOutline"] = "J-ELEV-OUT4";
+        rules["innerEdge"] = "J-ELEV-OUT5";
+        foreach (var cls in node["classes"]!.AsArray())
+            if (cls!["id"]!.GetValue<string>() is "structure" or "finish") cls.AsObject().Remove("seen");
+        var old = Standard.Parse(node.ToJsonString());
+        Assert.Empty(old.Validate());
+        Assert.Equal("J-ELEV-OUT2", old.Rules.Outline);
+        Assert.Equal("J-ELEV-OUT4", old.FindClass("structure")!.Seen);
+        Assert.Equal("J-ELEV-OUT4", old.FindClass("finish")!.Seen);
+        Assert.Equal("J-WIN", old.FindClass("window-frame")!.Seen);
+        Assert.Null(old.FindClass("site-boundary")!.Seen);
+        // 다시 저장하면 지금의 꼴이다.
+        var again = old.ToJson();
+        Assert.DoesNotContain("sceneOutline", again);
+        Assert.DoesNotContain("objectOutline", again);
+        Assert.Equal("J-ELEV-OUT2", Standard.Parse(again).Rules.Outline);
+    }
 
     [Fact]
     public void HighlightModeRecolorsOnlyTheUnclassifiedLayer()

@@ -5,12 +5,10 @@ public enum LineKind
 {
     /// <summary>절단면에서 잘린 윤곽.</summary>
     Cut,
-    /// <summary>보이는 선: 도면 전체의 바깥 윤곽.</summary>
-    SceneOutline,
-    /// <summary>보이는 선: 개체 하나의 윤곽.</summary>
-    ObjectOutline,
-    /// <summary>보이는 선: 개체 안쪽 모서리.</summary>
-    InnerEdge,
+    /// <summary>보이는 선. 분류마다 하나의 레이어로 간다.</summary>
+    Seen,
+    /// <summary>외곽선: 배경이 아닌 것을 모두 합친 덩어리의 바깥선. 도면에서 켰을 때만 그린다.</summary>
+    Outline,
     /// <summary>절단면 반대편의 선.</summary>
     Opposite,
 }
@@ -38,12 +36,8 @@ public static class DrawingRules
         {
             LineKind.Cut => cls.Cut,
             LineKind.Opposite => std.Rules.Opposite,
-            _ => cls.Seen ?? kind switch
-            {
-                LineKind.SceneOutline => std.Rules.SceneOutline,
-                LineKind.ObjectOutline => std.Rules.ObjectOutline,
-                _ => std.Rules.InnerEdge,
-            },
+            LineKind.Outline => std.Rules.Outline,
+            _ => cls.Seen,
         };
     }
 

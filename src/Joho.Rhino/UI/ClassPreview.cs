@@ -68,19 +68,14 @@ internal sealed class ClassPreview : Drawable
         if (look.Fill is not null && look.FillLayer is not null) DrawFill(g, cutBox, look.Fill, look.FillLayer);
         if (look.Cut is not null) Stroke(g, std, look.Cut, Corners(cutBox), closed: true);
 
-        // 보이는 선: 바깥 = 도면 전체의 윤곽, 안의 상자 = 개체의 윤곽, 가는 선 = 안쪽 모서리
-        if (look.SceneOutline is not null) Stroke(g, std, look.SceneOutline, Corners(seenBox), closed: true);
+        // 보이는 선: 상자 하나와 그 안의 모서리. 모두 같은 선이다.
         if (look.Seen is not null)
         {
-            var inner = new RectangleF(seenBox.X + seenBox.Width * 0.18f, seenBox.Y + seenBox.Height * 0.32f, seenBox.Width * 0.5f, seenBox.Height * 0.68f);
-            Stroke(g, std, look.Seen, new[] { new PointF(inner.Left, inner.Bottom), new PointF(inner.Left, inner.Top), new PointF(inner.Right, inner.Top), new PointF(inner.Right, inner.Bottom) }, closed: false);
-            if (look.InnerEdge is not null)
-            {
-                var x = inner.Left + inner.Width * 0.5f;
-                Stroke(g, std, look.InnerEdge, new[] { new PointF(x, inner.Top), new PointF(x, inner.Bottom) }, closed: false);
-                var y = seenBox.Y + seenBox.Height * 0.16f;
-                Stroke(g, std, look.InnerEdge, new[] { new PointF(seenBox.Left, y), new PointF(seenBox.Right, y) }, closed: false);
-            }
+            Stroke(g, std, look.Seen, Corners(seenBox), closed: true);
+            var x = seenBox.Left + seenBox.Width * 0.38f;
+            Stroke(g, std, look.Seen, new[] { new PointF(x, seenBox.Top), new PointF(x, seenBox.Bottom) }, closed: false);
+            var y = seenBox.Top + seenBox.Height * 0.3f;
+            Stroke(g, std, look.Seen, new[] { new PointF(x, y), new PointF(seenBox.Right, y) }, closed: false);
         }
 
         if (compact) return;
@@ -89,9 +84,7 @@ internal sealed class ClassPreview : Drawable
         if (look.Fill is not null)
             g.DrawText(font, Ink, cutBox.Left, top + 13, look.Fill.IsSolid ? "채움" : "무늬 " + look.Fill.Pattern);
         g.DrawText(font, Ink, seenBox.Left, top, "보이는 선");
-        g.DrawText(font, Ink, seenBox.Left, top + 13, look.SeenByRule
-            ? $"{Mm(look.SceneOutline)} / {Mm(look.Seen)} / {Mm(look.InnerEdge)}"
-            : Mm(look.Seen));
+        g.DrawText(font, Ink, seenBox.Left, top + 13, Mm(look.Seen));
     }
 
     private static string Mm(LineLook? line) => line is null ? "—" : line.Mm.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);

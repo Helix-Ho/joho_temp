@@ -113,6 +113,8 @@ public sealed class SectionData
     public bool Opposite { get; set; }
     /// <summary>반대편 깊이(mm).</summary>
     public double OppositeDepth { get; set; } = SectionDefaults.OppositeDepth;
+    /// <summary>외곽선을 그린다: 배경이 아닌 것을 모두 합친 덩어리의 바깥선(입면에서 건물의 윤곽).</summary>
+    public bool Outline { get; set; }
     /// <summary>도면 번호(DWG NO.).</summary>
     public string Number { get; set; } = "";
     /// <summary>파일 번호(DWG FILE NO.).</summary>

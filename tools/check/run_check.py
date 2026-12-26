@@ -40,7 +40,7 @@ SECTIONS = [
     {"kind": "two_point", "name": "2층 평면도", "corner_a": [-3000, -3000, 3300], "corner_b": [15000, 11000, 3300], "offset": 1200,
      "depth": 1300, "opposite": True, "opposite_depth": 2500},
     {"kind": "three_point", "name": "A-A 단면도", "origin": [-3000, 5800, -2000], "right": [15000, 5800, -2000], "up": [-3000, 5800, 8500], "depth": 3000},
-    {"kind": "three_point", "name": "남측 입면도", "origin": [-7000, -4000, -2000], "right": [26000, -4000, -2000], "up": [-7000, -4000, 11000]},
+    {"kind": "three_point", "name": "남측 입면도", "origin": [-7000, -4000, -2000], "right": [26000, -4000, -2000], "up": [-7000, -4000, 11000], "outline": True},
     {"kind": "three_point", "name": "대각 단면도", "origin": [-2000, 500, -2000], "right": [13200, 8100, -2000], "up": [-2000, 500, 8500],
      "depth": 4000, "opposite": True, "opposite_depth": 2000},
 ]
@@ -80,7 +80,8 @@ def main():
             existing[spec["name"]] = must("joho_section_create", spec)
     plan = existing["1층 평면도"]
     check("평면: 아래를 봄, 띄운 만큼 올라감", plan["view_direction"] == [0, 0, -1] and plan["origin"] == [-3000, -3000, 1200], plan)
-    check("깊이를 주지 않으면 모델 끝까지, 반대편은 끔", plan["depth"] == to_end(1200 - bounds["min"][2]) and plan["opposite"] is False, plan)
+    check("깊이를 주지 않으면 모델 끝까지, 반대편과 외곽선은 끔", plan["depth"] == to_end(1200 - bounds["min"][2]) and plan["opposite"] is False
+          and plan["outline"] is False, plan)
     check("평면: 크기", plan["width"] == 18000 and plan["height"] == 14000, plan)
     check("평면: A3에 들어가는 가장 큰 축척(1/60)을 제안", plan["scale"] == 60 and plan["rect_fits_a3"], plan)
     sect = existing["A-A 단면도"]
@@ -107,14 +108,48 @@ def main():
     s = results["A-A 단면도"]["lines_by_layer"]
     check("단면: 구조체 절단선", s.get("J-WALL-1", 0) > 0, s)
     check("단면: 지면선", s.get("J-SECT-GL", 0) > 0, s)
-    check("단면: 전체 윤곽(OUT1)은 쓰지 않음", "J-ELEV-OUT1" not in s, s)
+    check("단면: 외곽선을 켜지 않았으면 외곽선(OUT1)이 없음", "J-ELEV-OUT1" not in s and "J-ELEV-OUT1" not in p and "J-ELEV-OUT1" not in p2, s)
+    check("단면: 보이는 선은 분류의 레이어 하나(구조체 OUT3. 안쪽 모서리를 따로 나누지 않음)", s.get("J-ELEV-OUT3", 0) > 0 and "J-ELEV-OUT4" not in s, s)
     e = results["남측 입면도"]["lines_by_layer"]
-    check("입면: 전체 윤곽 OUT1", e.get("J-ELEV-OUT1", 0) > 0, e)
+    check("입면: 외곽선을 켜면 건물의 바깥선이 OUT1", e.get("J-ELEV-OUT1", 0) > 0, e)
+    check("입면: 외곽선 안쪽의 보이는 선은 그대로 OUT3", e.get("J-ELEV-OUT3", 0) > 0, e)
     check("입면: 주변 건물은 J-ELEV-BHND", e.get("J-ELEV-BHND", 0) > 0, e)
     check("입면: 창은 J-WIN", e.get("J-WIN", 0) > 0, e)
     check("입면: 절단된 벽 없음", "J-WALL-1" not in e, e)
     d = results["대각 단면도"]["lines_by_layer"]
     check("대각: 절단선과 반대편 선", d.get("J-WALL-1", 0) > 0 and d.get("J-HIDDEN-ABOV", 0) > 0, d)
+
+    print("외곽선")
+    # 은선 계산은 같은 선을 만들 때마다 다르게 나누기도 한다(같은 도면에서 J-WIN 26개/25개, 길이의 합은 같다).
+    # 그래서 선의 수가 똑같은지는 보지 않고, 어느 레이어에 선이 있는지를 본다.
+    # 건물 앞에 나온 것(구조체)이 조금 잘리는 자리의 입면
+    probe = must("joho_section_create", {"kind": "three_point", "name": "외곽선 시험", "origin": [-7000, -600, -2000], "right": [26000, -600, -2000],
+                                         "up": [-7000, -600, 11000], "outline": True, "scale": 150})
+    check("단면을 만들 때 외곽선을 켬", probe["outline"] is True, probe)
+    cut = must("joho_drawing_update", {"section": "외곽선 시험"})["drawings"][0]
+    c = cut["lines_by_layer"]
+    check("잘린 것이 있는 도면에서도 외곽선이 나온다", cut["fills"] >= 1 and c.get("J-WALL-1", 0) > 0 and c.get("J-ELEV-OUT1", 0) > 0, c)
+    must("joho_section_update", {"section": "외곽선 시험", "outline": False})
+    plain = must("joho_drawing_update", {"section": "외곽선 시험"})["drawings"][0]["lines_by_layer"]
+    check("끄면 외곽선만 없어진다", "J-ELEV-OUT1" not in plain and set(plain) == set(c) - {"J-ELEV-OUT1"}, (plain, c))
+    must("joho_section_delete", {"section": "외곽선 시험"})
+    # 방 안이 깊이 끝에서 비어 보이는 단면: 안쪽 구멍의 테두리(방 안의 계단)는 외곽선이 아니다.
+    on = must("joho_section_update", {"section": "대각 단면도", "outline": True})
+    inner = must("joho_drawing_update", {"section": "대각 단면도"})["drawings"][0]["lines_by_layer"]
+    check("단면에 켜도 방 안의 계단은 계단 선 그대로", on["outline"] is True and abs(inner.get("J-STAIR-MAIN", 0) - d.get("J-STAIR-MAIN", 0)) <= 3
+          and abs(inner.get("J-STAIR-SUB", 0) - d.get("J-STAIR-SUB", 0)) <= 3 and inner.get("J-WALL-1") == d.get("J-WALL-1"), (inner, d))
+    must("joho_section_update", {"section": "대각 단면도", "outline": False})
+    back = must("joho_drawing_update", {"section": "대각 단면도"})["drawings"][0]["lines_by_layer"]
+    check("끄면 처음과 같은 레이어들이다", set(back) == set(d), (back, d))
+    off = must("joho_section_update", {"section": "남측 입면도", "outline": False})
+    plain = must("joho_drawing_update", {"section": "남측 입면도"})["drawings"][0]["lines_by_layer"]
+    check("입면: 외곽선을 끄면 OUT1만 없어진다", off["outline"] is False and set(plain) == set(e) - {"J-ELEV-OUT1"}, plain)
+    must("joho_section_update", {"section": "남측 입면도", "outline": True})
+    again = must("joho_drawing_update", {"section": "남측 입면도"})["drawings"][0]["lines_by_layer"]
+    check("입면: 다시 켜면 외곽선이 돌아온다", set(again) == set(e) and again.get("J-ELEV-OUT1", 0) > 0, (again, e))
+    _, failed = call("joho_standard_update", {"rules": {"sceneOutline": "J-ELEV-OUT2"}})
+    check("옛 윤곽 규칙 이름은 거절", failed)
+    check("표준의 외곽선 레이어", must("joho_standard_read", {"part": "rules"})["rules"].get("outline") == "J-ELEV-OUT1")
 
     print("단면 수정")
     updated = must("joho_section_update", {"section": "1층 평면도", "number": "A-101", "scale": 30})
@@ -186,11 +221,11 @@ def main():
     print("분류의 선, 선두께표(CTB)")
     cls = {c["id"]: c for c in must("joho_standard_read", {"part": "classes"})["classes"]}
     lines = cls["structure"]["lines"]
-    check("구조체: 절단선 J-WALL-1 · 색 2 · 0.30, 보이는 선은 윤곽 규칙",
-          lines["cut"] == {"layer": "J-WALL-1", "aci": 2, "linetype": "Continuous", "mm": 0.3} and lines["seen_by_rule"] is True
+    check("구조체: 절단선 J-WALL-1 · 색 2 · 0.30, 보이는 선은 J-ELEV-OUT3 하나",
+          lines["cut"] == {"layer": "J-WALL-1", "aci": 2, "linetype": "Continuous", "mm": 0.3} and "seen_by_rule" not in lines
           and lines["seen"]["layer"] == "J-ELEV-OUT3" and lines["fill"]["aci"] == 252, lines)
     lines = cls["window-frame"]["lines"]
-    check("창호 프레임: 보이는 선은 J-WIN 하나", lines["seen"]["layer"] == "J-WIN" and lines["seen_by_rule"] is False and lines["fill"] is None, lines)
+    check("창호 프레임: 보이는 선은 J-WIN 하나", lines["seen"]["layer"] == "J-WIN" and lines["fill"] is None, lines)
     check("그리지 않는 분류에는 선이 없음", "lines" not in cls["exclude"], cls["exclude"])
     listed = must("joho_standard_read", {"part": "presets"})
     check("내장 선두께표 셋, 고치지 않음", [p["id"] for p in listed["presets"]] == ["standard", "thin", "thick"]

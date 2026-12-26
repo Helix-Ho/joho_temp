@@ -18,7 +18,7 @@ namespace Joho.Commands;
 /// 점과 2점은 작업 평면(CPlane)의 XY·YZ·ZX 가운데 고른 면에 놓인다.
 /// 옵션은 어떤 방향의 단면에도 똑같이 적용된다(수평·수직을 따지지 않는다):
 /// Offset = 찍은 자리에서 보는 사람 쪽으로 띄우기, Depth = 보는 방향으로 읽는 거리(0 = 모델 끝까지),
-/// Above = 반대편(보는 사람 쪽)으로 읽는 거리(0 = 끔).
+/// Above = 반대편(보는 사람 쪽)으로 읽는 거리(0 = 끔), Outline = 외곽선(배경이 아닌 것을 합친 덩어리의 바깥선)을 그린다.
 /// 그리는 동안의 미리보기는 완성된 단면과 같은 모습이다.
 /// </summary>
 public sealed class JohoSectionCommand : Command
@@ -37,6 +37,7 @@ public sealed class JohoSectionCommand : Command
     private static double offset;
     private static double above;      // 0 = 반대편을 그리지 않는다
     private static bool flip;
+    private static bool outline;      // 외곽선을 그린다
     private static int planeIndex;    // PlaneNames의 색인
 
     /// <summary>이번 실행의 옵션. 점을 받는 동안 사용자가 바꾸면 미리보기에 바로 반영된다.</summary>
@@ -47,6 +48,7 @@ public sealed class JohoSectionCommand : Command
         public OptionDouble Depth = new(depth, 0, 1e7);
         public OptionDouble Above = new(above, 0, 1e7);
         public OptionToggle Flip = new(flip, "No", "Yes");
+        public OptionToggle Outline = new(outline, "No", "Yes");
         private int planeOption = -1;
 
         public void AddTo(GetPoint get)
@@ -60,6 +62,7 @@ public sealed class JohoSectionCommand : Command
             get.AddOptionDouble("Offset", ref Offset, "찍은 자리에서 보는 사람 쪽으로 절단면을 띄우는 거리 mm (평면도라면 바닥에서 절단 높이)");
             get.AddOptionDouble("Depth", ref Depth, "절단면에서 보는 방향으로 읽는 거리 mm (0 = 모델 끝까지)");
             get.AddOptionDouble("Above", ref Above, "절단면 반대편(보는 사람 쪽. 평면도라면 위쪽)으로 읽는 거리 mm (0 = 끔)");
+            get.AddOptionToggle("Outline", ref Outline);
         }
 
         /// <summary>옵션을 골랐을 때. 그리기 방식이 바뀌었으면 true.</summary>
@@ -81,6 +84,7 @@ public sealed class JohoSectionCommand : Command
             depth = Depth.CurrentValue;
             above = Above.CurrentValue;
             flip = Flip.CurrentValue;
+            outline = Outline.CurrentValue;
         }
     }
 
@@ -121,7 +125,7 @@ public sealed class JohoSectionCommand : Command
         SectionFrame frame;
         try
         {
-            var data = new SectionData { Scale = scale };
+            var data = new SectionData { Scale = scale, Outline = outline };
             if (above > 0) data.OppositeDepth = above;
             frame = SectionService.Create(doc, rect, depth, above > 0, data);
         }
@@ -134,7 +138,7 @@ public sealed class JohoSectionCommand : Command
         doc.Objects.Select(frame.ObjectId);
         Rhino.UI.Panels.OpenPanel(UI.JohoPanel.PanelId);
         UI.JohoPanel.RequestSelect(doc, frame.Data.Id);
-        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
+        RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}{(frame.Data.Outline ? ", 외곽선" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
         doc.Views.Redraw();
         return Result.Success;
     }
