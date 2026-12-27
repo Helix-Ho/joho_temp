@@ -115,6 +115,11 @@ public sealed class SectionData
     public double OppositeDepth { get; set; } = SectionDefaults.OppositeDepth;
     /// <summary>외곽선을 그린다: 배경이 아닌 것을 모두 합친 덩어리의 바깥선(입면에서 건물의 윤곽).</summary>
     public bool Outline { get; set; }
+    /// <summary>
+    /// 잘린 계단을 채운다: 분류에 <see cref="ClassDef.FillAs"/>가 있는 것(표준에서는 계단)의 잘린 면을 그 분류(구조체)의 절단선과 채움으로 그린다.
+    /// 계단을 자르는 단면도에서 켠다. 평면도에서는 끈다(자르는 높이에 걸린 단이 벽처럼 채워진다).
+    /// </summary>
+    public bool StairFill { get; set; }
     /// <summary>도면 번호(DWG NO.).</summary>
     public string Number { get; set; } = "";
     /// <summary>파일 번호(DWG FILE NO.).</summary>

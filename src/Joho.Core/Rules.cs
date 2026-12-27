@@ -45,6 +45,16 @@ public static class DrawingRules
     public static FillDef? FillFor(ClassDef? cls) => cls is { Exclude: false } ? cls.Fill : null;
 
     /// <summary>
+    /// 잘린 면을 그리는 분류. 도면에서 '계단 채움'을 켰고 분류가 다른 분류를 가리키면(<see cref="ClassDef.FillAs"/>) 그 분류, 아니면 자기 분류다.
+    /// 가리킨 분류가 표준에 없거나 그리지 않는 분류이면 자기 분류 그대로다.
+    /// </summary>
+    public static ClassDef? CutClass(Standard std, ClassDef? cls, bool stairFill)
+    {
+        if (!stairFill || cls is null || cls.Exclude || string.IsNullOrEmpty(cls.FillAs)) return cls;
+        return std.FindClass(cls.FillAs) is { Exclude: false } other ? other : cls;
+    }
+
+    /// <summary>
     /// J 레이어의 화면 색(ACI). 미분류 강조 모드에서는 미분류 레이어만 강조색이 된다.
     /// </summary>
     public static int DisplayAci(Standard std, LayerDef layer, UnclassifiedMode mode) =>

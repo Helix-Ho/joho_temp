@@ -122,8 +122,8 @@ public sealed class Standard
             if (p.DrawingArea.Length != 4) problems.Add($"종이 {id}: drawingArea는 [x0,y0,x1,y1]");
             var band = p.Band;
             if (band.Sides.Any(side => side is not ("top" or "bottom" or "left" or "right"))) problems.Add($"종이 {id}: band.sides는 top, bottom, left, right");
-            if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0 || band.Level < 0 || band.Level >= band.Grid)
-                problems.Add($"종이 {id}: band는 0 ≤ level < grid < dims의 값들 < inner 여야 한다");
+            if (band.Dims.Length == 0 || band.Dims.Any(v => v <= band.Grid || v >= band.Inner) || band.Grid <= 0 || band.Margin < 0 || band.Level < 0 || band.LevelLength <= 0 || band.Deeper.Values.Any(v => v < 0))
+                problems.Add($"종이 {id}: band는 0 < grid < dims의 값들 < inner, level ≥ 0, levelLength > 0, deeper의 값 ≥ 0 이어야 한다");
             NeedLayer(p.FieldLayer, $"종이 {id} 글자 레이어");
         }
         return problems;
@@ -179,6 +179,11 @@ public sealed class ClassDef
     public FillDef? Fill { get; set; }
     /// <summary>보이는 선이 가는 J 레이어. 분류마다 하나다.</summary>
     public string? Seen { get; set; }
+    /// <summary>
+    /// 도면에서 '계단 채움'을 켰을 때 잘린 면을 이 분류(id)처럼 그린다: 그 분류의 절단선과 채움을 쓰고, 그 분류의 잘린 면과 한 덩어리로 합친다.
+    /// 보이는 선은 바뀌지 않는다. 표준에서는 계단이 구조체를 가리킨다. 없거나 모르는 분류이면 옵션은 아무 일도 하지 않는다.
+    /// </summary>
+    public string? FillAs { get; set; }
     /// <summary>true면 이 분류의 개체는 도면에 그리지 않는다.</summary>
     public bool Exclude { get; set; }
     /// <summary>
@@ -373,6 +378,7 @@ public sealed class PaperDef
 /// <summary>
 /// 종이 위의 띠(종이 mm, 도면 칸의 끝에서 안쪽으로 잰다). 표준도의 레이아웃 그대로:
 /// 축선 기호(원 12~18, 꼬리 18~20) · 치수선 24, 28, 32 · 띠의 안쪽 끝 36. 축선은 안쪽 끝까지 끌어오고 치수 보조선은 거기서 시작한다.
+/// 왼쪽 띠는 10 깊다(<see cref="Deeper"/>): 층 레벨 기호가 축선 기호처럼 도면틀에서 12 떨어져 놓이도록(12~30) 치수선이 34, 38, 42, 안쪽 끝이 46이다.
 /// </summary>
 public sealed class BandDef
 {
@@ -381,10 +387,17 @@ public sealed class BandDef
     /// <summary>축선 기호가 시작하는 곳(기호는 여기서 바깥으로 놓인다).</summary>
     public double Grid { get; set; } = 20;
     /// <summary>
-    /// 층 레벨 기호의 바깥 끝. 기호는 여기서 <see cref="Grid"/>까지 놓인다(축선 기호가 서는 칸. 입면·단면에는 그 쪽에 축선이 없다).
-    /// 표준도의 레이아웃에는 레벨의 자리가 없어 정한 값이다.
+    /// 층 레벨 기호의 바깥 끝. 기호는 여기서 안쪽으로 <see cref="LevelLength"/>만큼 놓인다(입면·단면에는 그 쪽에 축선 기호가 없다).
+    /// 표준도의 레이아웃에는 레벨의 자리가 없어 정한 값이다: 축선 기호와 같이 도면틀에서 12.
     /// </summary>
     public double Level { get; set; } = 2;
+    /// <summary>띠에 놓인 층 레벨 기호의 길이(▼와 두 줄의 글자가 들어가는 칸).</summary>
+    public double LevelLength { get; set; } = 18;
+    /// <summary>
+    /// 그 쪽의 띠가 더 깊은 만큼(쪽 이름 → mm). 그 쪽의 치수선과 안쪽 끝이 이만큼 안으로 들어간다. 축선 기호와 레벨 기호의 자리는 그대로다.
+    /// 왼쪽은 레벨 기호(길이 18)가 도면틀에서 12 떨어져 놓이도록 10 깊다.
+    /// </summary>
+    public Dictionary<string, double> Deeper { get; set; } = new();
     /// <summary>
     /// 치수선의 자리. 안쪽 단(1단)부터. 단마다 놓는 것이 정해져 있다(어느 도면이나 같은 단에 같은 치수가 오도록):
     /// 마지막 단은 전체 치수, <see cref="RefTier"/>단은 기준(축선, 레벨) 사이의 치수, 그 안쪽은 세부(개구부 등).
@@ -398,8 +411,15 @@ public sealed class BandDef
     public double Margin { get; set; } = 10;
 
     public bool Has(string side) => Array.IndexOf(Sides, side) >= 0;
+    /// <summary>그 쪽의 띠가 더 깊은 만큼. 띠가 없는 쪽은 0.</summary>
+    public double Extra(string side) => Has(side) && Deeper.TryGetValue(side, out var more) ? more : 0;
+    /// <summary>그 쪽 띠의 안쪽 끝.</summary>
+    public double InnerOf(string side) => Inner + Extra(side);
+    /// <summary>그 쪽 tier단(1부터)의 치수선 자리. 단의 수를 넘으면 바깥으로 spacing씩 더 나간다.</summary>
+    public double DimOf(string side, int tier, double spacing) =>
+        (tier <= Dims.Length ? Dims[tier - 1] : Dims[^1] - (tier - Dims.Length) * spacing) + Extra(side);
     /// <summary>그 쪽에서 내용이 물러나는 깊이.</summary>
-    public double Depth(string side) => Has(side) ? Inner : Margin;
+    public double Depth(string side) => Has(side) ? InnerOf(side) : Margin;
 }
 
 /// <summary>표제란의 글자 칸 하나.</summary>

@@ -32,8 +32,9 @@ internal static class AnnotateTools
             "Item types — " +
             "text {at, text, style: label|room|note|title, align: left|center|right, angle}: 'at' is the middle of the text height and, by align, its left end, centre (default) or right end. " +
             "dimension {points: [p, p, …], side: top|bottom|left|right, tier: 1.., overall: bool}: a chain between consecutive points. side top and left put it in the sheet's band — " +
-            "fixed places measured from the top / left edge of the drawing area, wherever the building is: dimension lines at 32, 28, 24 mm (tier 1, 2, 3), " +
-            "extension lines starting at 36 mm, grid bubbles beyond at 12–20 mm. Each tier of the band holds one kind of dimension, so that every sheet reads the same: " +
+            "fixed places measured from the top / left edge of the drawing area, wherever the building is: on top, dimension lines at 32, 28, 24 mm (tier 1, 2, 3), " +
+            "extension lines starting at 36 mm, grid bubbles beyond at 12–20 mm; the left band is 10 mm deeper (lines at 42, 38, 34, extension lines from 46, bubbles still at 12–20) " +
+            "so that floor level marks stand at 12–30 mm, as far from the frame as the bubbles. Each tier of the band holds one kind of dimension, so that every sheet reads the same: " +
             "tier 2 = between grids (plans) or between levels (elevations, sections), tier 3 = the overall, tier 1 = details (openings, parts) or left empty. " +
             "Without 'tier' a dimension whose points are all grid / level names goes on tier 2, any other on tier 1; 'overall' adds the total on tier 3. " +
             "side right and bottom have no band: the line goes 8, 12, 16 mm outside the drawn content ('overall' one tier further out). Or give 'through' (a point on the dimension line, anywhere — e.g. inside a room for a detail dimension) with optional direction: x|y. " +

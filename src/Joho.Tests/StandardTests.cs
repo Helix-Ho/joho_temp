@@ -288,17 +288,17 @@ public class Revision1Tests
 {
     private static readonly Standard Std = Standard.LoadBuiltIn();
 
-    // 점 하나로 만드는 단면의 크기: 도면 칸(352×279)에서 위·왼쪽의 띠(36)와 오른쪽·아래의 여백(10)을 뺀 306×233mm.
+    // 점 하나로 만드는 단면의 크기: 도면 칸(352×279)에서 위(36)·왼쪽(46)의 띠와 오른쪽·아래의 여백(10)을 뺀 296×233mm.
     [Theory]
-    [InlineData(200, 61_200, 46_600)]
-    [InlineData(100, 30_600, 23_300)]
-    [InlineData(50, 15_300, 11_650)]
+    [InlineData(200, 59_200, 46_600)]
+    [InlineData(100, 29_600, 23_300)]
+    [InlineData(50, 14_800, 11_650)]
     public void FitSizeLeavesRoomForGridAndDimensions(int scale, double width, double height)
     {
         var paper = Std.DefaultPaper;
         Assert.Equal((width, height), PaperFit.FitSize(paper, scale));
         Assert.True(PaperFit.Fits(paper, scale, width, height));
-        Assert.Equal(new[] { 16 + 36.0, 9 + 10, 368 - 10, 288 - 36 }, paper.ContentArea);
+        Assert.Equal(new[] { 16 + 46.0, 9 + 10, 368 - 10, 288 - 36 }, paper.ContentArea);
     }
 
     // 표준도의 띠: 도면 칸의 끝에서 축선 기호 20, 치수선 32·28·24(안쪽 단부터), 안쪽 끝 36. 위와 왼쪽에만 있다.
@@ -308,10 +308,46 @@ public class Revision1Tests
         var band = Std.DefaultPaper.Band;
         Assert.Equal(new[] { "top", "left" }, band.Sides);
         Assert.Equal((20, 36, 10), (band.Grid, band.Inner, band.Margin));
-        // 층 레벨 기호는 축선 기호가 서는 칸에(2 ~ 20).
-        Assert.Equal(2, band.Level);
         Assert.Equal(new[] { 32.0, 28, 24 }, band.Dims);
         Assert.Equal((36, 10), (band.Depth("top"), band.Depth("bottom")));
+        // 층 레벨 기호는 축선 기호처럼 도면틀에서 12 떨어져 놓인다(12 ~ 30). 그 자리를 내려고 왼쪽 띠는 10 깊다.
+        Assert.Equal((12, 18), (band.Level, band.LevelLength));
+        Assert.Equal((10, 0, 0), (band.Extra("left"), band.Extra("top"), band.Extra("right")));
+        Assert.Equal((46, 46), (band.InnerOf("left"), band.Depth("left")));
+        Assert.Equal((42, 38, 34), (band.DimOf("left", 1, 4), band.DimOf("left", 2, 4), band.DimOf("left", 3, 4)));
+        Assert.Equal((32, 24, 20), (band.DimOf("top", 1, 4), band.DimOf("top", 3, 4), band.DimOf("top", 4, 4)));
+        Assert.True(band.Level + band.LevelLength < band.DimOf("left", 3, 4));
+    }
+
+    // 띠의 새 값이 없는 옛 표준 사본은 전과 같다: 레벨 2 ~ 20, 왼쪽도 36.
+    [Fact]
+    public void OldBandWithoutDeeperStaysAsItWas()
+    {
+        var band = System.Text.Json.JsonSerializer.Deserialize<BandDef>(
+            "{\"sides\": [\"top\", \"left\"], \"grid\": 20, \"level\": 2, \"dims\": [32, 28, 24], \"refTier\": 2, \"inner\": 36, \"margin\": 10}",
+            new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        Assert.Equal((2, 20), (band.Level, band.Level + band.LevelLength));
+        Assert.Equal((36, 24), (band.Depth("left"), band.DimOf("left", 3, 4)));
+    }
+
+    // 계단 채움: 켠 도면에서만 계단의 잘린 면을 구조체처럼 그린다. 보이는 선과 다른 분류는 그대로다.
+    [Fact]
+    public void StairFillDrawsTheCutStairLikeStructure()
+    {
+        var stair = Std.FindClass("stair")!;
+        var structure = Std.FindClass("structure")!;
+        Assert.Equal("structure", stair.FillAs);
+        Assert.Same(stair, DrawingRules.CutClass(Std, stair, stairFill: false));
+        Assert.Same(structure, DrawingRules.CutClass(Std, stair, stairFill: true));
+        Assert.Same(structure, DrawingRules.CutClass(Std, structure, stairFill: true));
+        Assert.Null(DrawingRules.CutClass(Std, null, stairFill: true));
+        var railing = Std.FindClass("railing")!;
+        Assert.Same(railing, DrawingRules.CutClass(Std, railing, stairFill: true));
+        // 가리킨 분류가 표준에 없으면 자기 분류 그대로(오류가 아니다).
+        var copy = Std.Clone();
+        copy.FindClass("stair")!.FillAs = "없는 분류";
+        Assert.Same(copy.FindClass("stair"), DrawingRules.CutClass(copy, copy.FindClass("stair"), stairFill: true));
+        Assert.Empty(copy.Validate());
     }
 
     // fitArea를 적은 표준 사본은 그 크기를 쓴다.

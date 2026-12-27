@@ -23,6 +23,11 @@ internal static class SectionTools
         "instead of the seen-line layer. Turn it on for elevations (the building's silhouette) and site/roof plans; sections and floor plans usually leave it off, " +
         "since their heavy line is the cut. It works the same whether or not anything is cut. " + tail).TrimEnd());
 
+    private static JsonObject StairFillProp(string tail) => Prop("boolean",
+        ("Fill cut stairs: in this drawing, the cut face of objects on a layer linked to the 'stair' class is drawn like the structure class " +
+        "(heavy cut line, solid fill, merged with the slabs it touches). Seen lines stay stair lines. Turn it on for sections that cut through a stair; " +
+        "leave it off for floor plans (there the step at the cut height would be filled like a wall). Does nothing if no layer is linked to 'stair'. " + tail).TrimEnd());
+
     public static void Register()
     {
         McpHost.Add("joho_section_list",
@@ -38,13 +43,13 @@ internal static class SectionTools
         McpHost.Add("joho_section_create",
             "Create a JohoSection the same three ways the JohoSection command does. " +
             "kind=point: a rectangle centred on 'center', sized to the part of the A3 drawing area that is left inside the band for grid bubbles " +
-            "and grid dimensions (306×233 mm on paper; scale defaults to 200). " +
+            "and grid dimensions (296×233 mm on paper; scale defaults to 200). " +
             "kind=two_point: the rectangle whose diagonal corners are corner_a and corner_b, on the plane through corner_a. " +
             "kind=three_point: lower-left 'origin', lower-right 'right', and a point 'up' that sets the height (only its component perpendicular " +
             "to the base is used); any orientation, taken exactly as given, and the view looks along −(right × up). " +
             "For point and two_point, 'plane' picks the face in world axes: xy is seen from +Z (a plan: X right, Y up), zx from −Y (like the Front view: " +
             "X right, Z up), yz from +X (like the Right view: Y right, Z up). " +
-            "flip, offset, depth, opposite and outline apply the same way to every section, whatever its orientation. " +
+            "flip, offset, depth, opposite, outline and stair_fill apply the same way to every section, whatever its orientation. " +
             "Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. " +
             "Does not create the drawing; call joho_drawing_update.",
             new()
@@ -66,10 +71,11 @@ internal static class SectionTools
                 ["opposite"] = Prop("boolean", "Also draw outlines of what is in front of the cut plane (e.g. the slab edge, voids and eaves above a plan) as hidden lines. Default false."),
                 ["opposite_depth"] = Prop("number", "Depth of the opposite side, mm, used when 'opposite' is true. Default 1800."),
                 ["outline"] = OutlineProp("Default false."),
+                ["stair_fill"] = StairFillProp("Default false."),
             }, ["kind"], readOnly: false, Create);
 
         McpHost.Add("joho_section_update",
-            "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, title-block fields, move, or flip the view direction. " +
+            "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, stair fill, title-block fields, move, or flip the view direction. " +
             "If the drawing already exists and auto-update is on, it is regenerated shortly after. " +
             "The rectangle sits in the middle of the sheet's content area, so moving or resizing it (or changing the scale) moves the lines on the paper. " +
             "Annotations already placed follow on the next regeneration: every set is re-placed from what was sent " +
@@ -86,6 +92,7 @@ internal static class SectionTools
                 ["opposite"] = Prop("boolean", "Draw the opposite side."),
                 ["opposite_depth"] = Prop("number", "Opposite depth, mm."),
                 ["outline"] = OutlineProp(""),
+                ["stair_fill"] = StairFillProp(""),
                 ["number"] = Prop("string", "Title block DWG NO."),
                 ["file_number"] = Prop("string", "Title block DWG FILE NO."),
                 ["date"] = Prop("string", "Title block date. Empty string = automatic (yyyy.MM at generation time)."),
@@ -149,6 +156,7 @@ internal static class SectionTools
             ["opposite"] = frame.Data.Opposite,
             ["opposite_depth"] = frame.Data.OppositeDepth,
             ["outline"] = frame.Data.Outline,
+            ["stair_fill"] = frame.Data.StairFill,
             ["rect_fits_a3"] = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01),
             ["has_drawing"] = DrawingService.HasDrawing(frame),
             ["preview"] = frame.PreviewViewports.Length > 0,
@@ -189,6 +197,7 @@ internal static class SectionTools
         };
         if (args.Num("opposite_depth") is { } od) data.OppositeDepth = od;
         data.Outline = args.Bool("outline") ?? false;
+        data.StairFill = args.Bool("stair_fill") ?? false;
         if (args.Int("scale") is <= 0) throw new ArgumentException("'scale' must be 1 or more.");
         var depth = args.Num("depth");
         var opposite = args.Bool("opposite");
@@ -245,7 +254,7 @@ internal static class SectionTools
             if (args.Bool("flip") == true) frame = SectionStore.Flip(doc, frame);
             if (args.Num("width") is not null || args.Num("height") is not null || args.Num("depth") is not null)
                 frame = SectionStore.SetSize(doc, frame, args.Num("width"), args.Num("height"), args.Num("depth"));
-            var keys = new[] { "name", "scale", "opposite", "opposite_depth", "outline", "number", "file_number", "date" };
+            var keys = new[] { "name", "scale", "opposite", "opposite_depth", "outline", "stair_fill", "number", "file_number", "date" };
             if (keys.Any(args.ContainsKey))
             {
                 frame = SectionStore.SetData(doc, frame, d =>
@@ -255,6 +264,7 @@ internal static class SectionTools
                     if (args.Bool("opposite") is { } opposite) d.Opposite = opposite;
                     if (args.Num("opposite_depth") is { } oppositeDepth) d.OppositeDepth = oppositeDepth;
                     if (args.Bool("outline") is { } outline) d.Outline = outline;
+                    if (args.Bool("stair_fill") is { } stairFill) d.StairFill = stairFill;
                     if (args.Str("number") is { } number) d.Number = number;
                     if (args.Str("file_number") is { } fileNumber) d.FileNumber = fileNumber;
                     if (args.Str("date") is { } date) d.Date = date;

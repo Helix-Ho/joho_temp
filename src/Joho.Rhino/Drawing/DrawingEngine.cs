@@ -307,7 +307,9 @@ public static class DrawingEngine
             if (cuts is null || cuts.Length == 0) continue;
             var joined = Curve.JoinCurves(cuts, tol * 2);
             var closed = new List<Curve>();
-            var layer = DrawingRules.LayerFor(input.Standard, item.Class, LineKind.Cut, input.Mode);
+            // 잘린 면을 그리는 분류: '계단 채움'을 켠 도면에서 계단은 구조체처럼 그려지고 슬래브와 한 덩어리가 된다.
+            var cutClass = DrawingRules.CutClass(input.Standard, item.Class, frame.Data.StairFill);
+            var layer = DrawingRules.LayerFor(input.Standard, cutClass, LineKind.Cut, input.Mode);
             foreach (var curve in joined)
             {
                 curve.Transform(toDrawing);
@@ -324,8 +326,8 @@ public static class DrawingEngine
                 if (layer is not null) foreach (var curve in closed) AddClipped(output, curve, rect, frame, tol, layer, LineKind.Cut);
                 continue;
             }
-            var key = Key(item.Class);
-            classes[key] = item.Class;
+            var key = Key(cutClass);
+            classes[key] = cutClass;
             if (!regions.TryGetValue(key, out var list)) regions[key] = list = new List<Brep>();
             list.AddRange(planar);
         }

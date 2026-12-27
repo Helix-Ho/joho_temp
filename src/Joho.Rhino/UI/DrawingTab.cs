@@ -31,6 +31,7 @@ internal sealed class DrawingTab : Panel
     private readonly NumericStepper depthBox = new() { MinValue = 1, MaxValue = 1e7, Increment = 100, DecimalPlaces = 0 };
     private readonly CheckBox oppositeBox = new() { Text = "반대편도 그리기" };
     private readonly CheckBox outlineBox = new() { Text = "외곽선 그리기", ToolTip = "배경(지형·주변)이 아닌 것을 모두 합친 덩어리의 바깥선을 외곽선 레이어로 그립니다. 입면도와 배치도에 켭니다." };
+    private readonly CheckBox stairFillBox = new() { Text = "계단 채움", ToolTip = "잘린 계단을 구조체처럼(굵은 절단선과 채움, 슬래브와 한 덩어리) 그립니다. 계단을 자르는 단면도에 켭니다. 계단 레이어를 '계단' 분류에 연결해 두어야 합니다." };
     private readonly NumericStepper oppositeDepthBox = new() { MinValue = 0, MaxValue = 1e7, Increment = 100, DecimalPlaces = 0 };
     private readonly Button flipButton = new() { Text = "보는 방향 뒤집기" };
     private readonly CheckBox previewBox = new() { Text = "3D 미리보기 (현재 뷰)" };
@@ -117,6 +118,11 @@ internal sealed class DrawingTab : Panel
             if (filling) return;
             WithSelected((doc, frame) => SectionStore.SetData(doc, frame, d => d.Outline = outlineBox.Checked == true));
         };
+        stairFillBox.CheckedChanged += (_, _) =>
+        {
+            if (filling) return;
+            WithSelected((doc, frame) => SectionStore.SetData(doc, frame, d => d.StairFill = stairFillBox.Checked == true));
+        };
         Commit(nameBox, () => WithSelected((doc, frame) =>
         {
             var name = (nameBox.Text ?? "").Trim();
@@ -167,6 +173,7 @@ internal sealed class DrawingTab : Panel
                 Line("", oppositeBox),
                 Line("반대편 깊이", oppositeDepthBox),
                 Line("", outlineBox),
+                Line("", stairFillBox),
                 Line("", info),
                 Line("", previewBox),
                 Line("", new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(updateButton, true), zoomButton, flipButton) } }),
@@ -358,6 +365,7 @@ internal sealed class DrawingTab : Panel
             if (!oppositeDepthBox.HasFocus) oppositeDepthBox.Value = frame.Data.OppositeDepth;
             oppositeDepthBox.Enabled = frame.Data.Opposite;
             outlineBox.Checked = frame.Data.Outline;
+            stairFillBox.Checked = frame.Data.StairFill;
             previewBox.Checked = frame.PreviewViewports.Length > 0;
             if (!numberBox.HasFocus) numberBox.Text = frame.Data.Number;
             if (!fileNumberBox.HasFocus) fileNumberBox.Text = frame.Data.FileNumber;

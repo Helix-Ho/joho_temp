@@ -124,11 +124,7 @@ public static class Annotator
     /// </summary>
     public static double DimLine(SheetPlace place, DimensionDef d, BoundingBox content, string side, int tier, bool banded)
     {
-        if (banded)
-        {
-            var dims = place.Paper.Band.Dims;
-            return place.FromFrame(side, tier <= dims.Length ? dims[tier - 1] : dims[^1] - (tier - dims.Length) * d.TierSpacing);
-        }
+        if (banded) return place.FromFrame(side, place.Paper.Band.DimOf(side, tier, d.TierSpacing));
         var offset = (d.FirstOffset + (tier - 1) * d.TierSpacing) * place.Scale;
         return side switch
         {
@@ -154,11 +150,11 @@ public static class Annotator
         {
             var edge = place.FromFrame(side, 0);
             var depth = (side switch { "top" => edge - point.Y, "bottom" => point.Y - edge, "left" => point.X - edge, _ => edge - point.X }) / place.Scale;
-            if (depth < band.Inner && (inBand is null || depth < inBand.Value.Depth)) inBand = (side, depth);
+            if (depth < band.InnerOf(side) && (inBand is null || depth < inBand.Value.Depth)) inBand = (side, depth);
         }
         if (inBand is { } hit)
         {
-            var nearest = Enumerable.Range(0, band.Dims.Length).OrderBy(i => Math.Abs(band.Dims[i] - hit.Depth)).First() + 1;
+            var nearest = Enumerable.Range(1, band.Dims.Length).OrderBy(i => Math.Abs(band.DimOf(hit.Side, i, d.TierSpacing) - hit.Depth)).First();
             return (hit.Side, nearest, DimLine(place, d, BoundingBox.Empty, hit.Side, nearest, true));
         }
         var box = Content(doc, frame, place);
@@ -744,7 +740,7 @@ public static class Annotator
             };
             // 보조선이 시작하는 선. 띠의 치수는 띠의 안쪽 끝(보조선이 정확히 거기서 시작하도록 잰 점은 떨어지는 거리만큼 안쪽),
             // 띠 밖의 바깥 치수는 내용의 가장자리, through로 준 치수는 치수선.
-            var inner = banded ? Place.FromFrame(side!, Place.Paper.Band.Inner + d.ExtensionOffset) : 0;
+            var inner = banded ? Place.FromFrame(side!, Place.Paper.Band.InnerOf(side!) + d.ExtensionOffset) : 0;
             var edge = side switch
             {
                 "top" => new Point3d(0, banded ? inner : Content.Max.Y, 0),
@@ -1017,7 +1013,7 @@ public static class Annotator
                 if (!given) return (edge + sign * Mm(g.Overshoot), double.NaN);
                 if (aroundGiven) return (edge + sign * Mm(g.Offset), edge + sign * Mm(g.Offset));
                 var band = Place.Paper.Band;
-                return band.Has(side) ? (Place.FromFrame(side, band.Inner), Place.FromFrame(side, band.Grid)) : (Place.FromFrame(side, band.Margin), Place.FromFrame(side, band.Margin));
+                return band.Has(side) ? (Place.FromFrame(side, band.InnerOf(side)), Place.FromFrame(side, band.Grid)) : (Place.FromFrame(side, band.Margin), Place.FromFrame(side, band.Margin));
             }
             var (startLine, startSymbol) = End(vertical ? "bottom" : "left", low, min, -1);
             var (endLine, endSymbol) = End(vertical ? "top" : "right", high, max, +1);
@@ -1055,7 +1051,7 @@ public static class Annotator
             // 종이의 띠가 있는 쪽: 기호는 띠의 정해진 칸에 놓이고(건물이 어디에 있든 같은 자리), 기준선이 거기서 건물 앞까지 온다.
             // position을 주거나 띠가 없는 쪽이면 그 자리(내용의 끝)에서 센다.
             var banded = item["position"] is null && Banded(side);
-            var inner = item["position"] is { } node ? Point(node, "position").X : banded ? Place.FromFrame(side, Place.Paper.Band.Grid) : edge + sign * Mm(l.Offset);
+            var inner = item["position"] is { } node ? Point(node, "position").X : banded ? Place.FromFrame(side, Place.Paper.Band.Level + Place.Paper.Band.LevelLength) : edge + sign * Mm(l.Offset);
             var outer = banded ? Place.FromFrame(side, Place.Paper.Band.Level) : inner + sign * Mm(l.Length);
             var y = at.Y;
             var layer = LayerOf(item, l.Layer);

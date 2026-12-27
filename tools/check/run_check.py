@@ -157,6 +157,35 @@ def main():
     check("배경에 가려 그려지지 않은 것(땅속 기초)은 덩어리에 들지 않는다", roof["lines_by_layer"].get("J-ELEV-OUT1", 0) >= 4 and not roof.get("warnings"), roof)
     must("joho_section_delete", {"section": top["id"]})
 
+    print("계단 채움")
+    # A-A 단면도는 계단(y 5200~6400)을 y=5800에서 자른다. 켜면 잘린 계단이 구조체의 절단선과 채움이 되고, 끄면 그대로 돌아온다.
+    listed = next(x for x in must("joho_section_list", {})["sections"] if x["name"] == "A-A 단면도")
+    check("계단 채움의 기본은 끔", listed["stair_fill"] is False, listed)
+    before = must("joho_drawing_update", {"section": "A-A 단면도"})["drawings"][0]
+    on = must("joho_section_update", {"section": "A-A 단면도", "stair_fill": True})
+    filled = must("joho_drawing_update", {"section": "A-A 단면도"})["drawings"][0]
+    b, f = before["lines_by_layer"], filled["lines_by_layer"]
+    # 이 단면에서 계단의 선은 잘린 윤곽 하나뿐이다. 켜면 그 윤곽이 바닥 슬래브와 한 덩어리가 되어 계단 선이 없어지고, 구조체 채움의 수는 그대로다.
+    check("켜면 잘린 계단이 계단 선에서 구조체의 덩어리로 간다", on["stair_fill"] is True and b.get("J-STAIR-MAIN", 0) >= 1 and f.get("J-STAIR-MAIN", 0) == 0
+          and f.get("J-WALL-1", 0) == b.get("J-WALL-1", 0) and filled["fills"] == before["fills"] and not filled.get("warnings"), (before, filled))
+    stairs = results["1층 평면도"]["lines_by_layer"].get("J-STAIR-MAIN", 0)
+    must("joho_section_update", {"section": "1층 평면도", "stair_fill": True})
+    plan_on = must("joho_drawing_update", {"section": "1층 평면도"})["drawings"][0]["lines_by_layer"]
+    check("도면마다 따로다: 평면도에 켜면 걸린 단이 구조체로 가고(그래서 평면도에서는 끈다), 다른 도면은 그대로", plan_on.get("J-STAIR-MAIN", 0) < stairs, (stairs, plan_on))
+    must("joho_section_update", {"section": "1층 평면도", "stair_fill": False})
+    plan_off = must("joho_drawing_update", {"section": "1층 평면도"})["drawings"][0]["lines_by_layer"]
+    check("평면도를 다시 끄면 계단 선이 돌아온다", abs(plan_off.get("J-STAIR-MAIN", 0) - stairs) <= 3, (stairs, plan_off))
+    must("joho_section_update", {"section": "A-A 단면도", "stair_fill": False})
+    back = must("joho_drawing_update", {"section": "A-A 단면도"})["drawings"][0]
+    check("끄면 그대로 돌아온다", back["fills"] == before["fills"] and abs(back["lines_by_layer"].get("J-STAIR-MAIN", 0) - b.get("J-STAIR-MAIN", 0)) <= 3
+          and abs(back["lines_by_layer"].get("J-WALL-1", 0) - b.get("J-WALL-1", 0)) <= 3, (before, back))
+    made = must("joho_section_create", {"kind": "three_point", "name": "계단 채움 시험", "origin": [-3000, 5800, -2000], "right": [15000, 5800, -2000],
+                                        "up": [-3000, 5800, 8500], "depth": 3000, "stair_fill": True})
+    check("단면을 만들 때 계단 채움을 켬", made["stair_fill"] is True, made)
+    must("joho_section_delete", {"section": made["id"]})
+    stair = next(c for c in must("joho_standard_read", {"part": "classes"})["classes"] if c["id"] == "stair")
+    check("표준: 계단의 잘린 면은 켰을 때 구조체처럼", stair.get("fillAs") == "structure", stair)
+
     print("단면 사각형을 바꾸면 주기가 선을 따라온다")
     # 사각형은 내용 칸의 가운데에 놓이므로 크기나 자리를 바꾸면 선이 종이에서 움직인다.
     # 모델 좌표로 준 주기는 그만큼 따라가고, 종이 좌표로 준 것과 띠에 놓인 것은 종이에 남는다. 손으로 덧그린 것은 선과 함께 옮겨진다.
@@ -221,12 +250,12 @@ def main():
 
     print("점으로 만들기")
     p = must("joho_section_create", {"kind": "point", "name": "점 평면", "center": [6000, 4000, 1200]})
-    check("기본 축척 1/200, 크기는 종이 위 306×233mm(도면 칸에서 띠와 여백을 뺀 칸)", p["scale"] == 200 and p["width"] == 61200 and p["height"] == 46600 and p["rect_fits_a3"], p)
-    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 30600, 4000 - 23300, 1200] and p["view_direction"] == [0, 0, -1], p)
+    check("기본 축척 1/200, 크기는 종이 위 296×233mm(도면 칸에서 띠와 여백을 뺀 칸)", p["scale"] == 200 and p["width"] == 59200 and p["height"] == 46600 and p["rect_fits_a3"], p)
+    check("점이 사각형의 중심, 아래를 봄", p["origin"] == [6000 - 29600, 4000 - 23300, 1200] and p["view_direction"] == [0, 0, -1], p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] == to_end(1200 - bounds["min"][2]) and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 정면", "center": [6000, -5000, 3000], "plane": "zx", "scale": 100})
-    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 30600, p)
+    check("zx: 앞에서(+Y 쪽을) 봄, 위는 Z", p["view_direction"] == [0, 1, 0] and p["x_axis"] == [1, 0, 0] and p["y_axis"] == [0, 0, 1] and p["width"] == 29600, p)
     check("기본: 모델 끝까지, 반대편은 끔", p["depth"] >= 10000 and p["opposite"] is False, p)
     must("joho_section_delete", {"section": p["id"]})
     p = must("joho_section_create", {"kind": "point", "name": "점 우측", "center": [20000, 4000, 3000], "plane": "yz", "scale": 100, "flip": True})
@@ -564,6 +593,25 @@ def main():
         elif entity is not None and code in ("8", "20"):
             entity.setdefault(code, value)
     check("띠의 단: 축선 사이는 2단(28), 전체는 3단(24), 그 밖은 1단(32)", sorted(tiers) == [24.0, 28.0, 28.0, 32.0], tiers)
+    # 왼쪽 띠는 10 깊다(레벨 기호의 자리): 치수선이 도면 칸의 왼쪽 끝(x 16)에서 42, 38, 34.
+    must("joho_annotate", {"section": plan, "set": "띠의 단", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [0, 5000, 0]], "side": "left", "tier": tier} for tier in (1, 2, 3)]})
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    tiers, entity = [], None
+    for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("0") == "DIMENSION" and entity.get("8") == "J-ST-AXIS-DIM":
+                tiers.append(round(float(entity["10"]) / scale - 16, 1))
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "10"):
+            entity.setdefault(code, value)
+    check("왼쪽 띠의 단: 1단 42, 2단 38, 3단 34(위쪽보다 10 깊다)", sorted(tiers) == [34.0, 38.0, 42.0], tiers)
     must("joho_annotate", {"section": plan, "set": "띠의 단", "items": []})
     this = must("joho_context")["documents"][0]["document_id"]
     check("joho_context에 document_id를 주면 그 문서만", [d["document_id"] for d in must("joho_context", {"document_id": this})["documents"]] == [this])
@@ -676,7 +724,7 @@ def main():
             entity.setdefault(code, value)
     off = [b for b in bubbles if abs(288 - 15 - b[1]) > 0.01 and abs(16 + 15 - b[0]) > 0.01]
     check("축선 기호는 종이의 띠에 있다(도면 칸의 위·왼쪽 끝에서 15mm)", len(bubbles) >= 2 and not off, (bubbles, off))
-    # 층 레벨 기호도 왼쪽 띠에 있다: 기준선의 바깥 끝이 도면 칸의 왼쪽 끝에서 2mm.
+    # 층 레벨 기호도 왼쪽 띠에 있다: 기준선의 바깥 끝이 도면 칸의 왼쪽 끝에서 12mm(축선 기호의 원과 같은 여백).
     sect = "A-A 단면도"
     must("joho_annotate", {"section": sect, "set": "띠", "items": [{"type": "level", "at": [0, 0, 3300], "name": "지상 2층 F.L"}]})
     exported = must("joho_export", {"sections": [sect], "formats": ["dxf"], "folder": out})["files"][0]
@@ -691,7 +739,7 @@ def main():
             entity = {"0": value}
         elif entity is not None and code in ("8", "10", "11"):
             entity.setdefault(code, value)
-    check("층 레벨 기호는 왼쪽 띠에 있다(기준선의 바깥 끝이 도면 칸의 끝에서 2mm)", ends and all(abs(x - 18) < 0.01 for x in ends), ends)
+    check("층 레벨 기호는 왼쪽 띠에 있다(기준선의 바깥 끝이 도면 칸의 끝에서 12mm, 축선 기호와 같은 여백)", ends and all(abs(x - 28) < 0.01 for x in ends), ends)
     must("joho_annotate", {"section": sect, "set": "띠", "items": []})
     shutil.rmtree(out, ignore_errors=True)
     must("joho_annotate", {"section": plan, "set": "기호3", "items": []})
