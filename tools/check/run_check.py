@@ -155,6 +155,12 @@ def main():
                                        "outline": True, "scale": 150})
     roof = must("joho_drawing_update", {"section": top["id"]})["drawings"][0]
     check("배경에 가려 그려지지 않은 것(땅속 기초)은 덩어리에 들지 않는다", roof["lines_by_layer"].get("J-ELEV-OUT1", 0) >= 4 and not roof.get("warnings"), roof)
+    # 지붕 슬래브는 꼭 맞는 상자의 위가 z=7200이고 느슨한 상자(곡면 전체의 상자)의 위는 7260이다. 그 사이(7230)에서 내려다봐도
+    # 지붕은 자르는 면에 걸친 것이 아니다. 걸친 것으로 보면 자를 것이 없어 덩어리에서 빠지고, 지붕의 바깥선이 외곽선이 되지 못한다.
+    must("joho_section_update", {"section": top["id"], "move": [0, 0, -1770]})
+    near = must("joho_drawing_update", {"section": top["id"]})["drawings"][0]
+    check("느슨한 상자만 자르는 면에 걸친 것도 덩어리에 남는다", near["lines_by_layer"] == roof["lines_by_layer"] and not near.get("warnings"),
+          (near["lines_by_layer"], roof["lines_by_layer"]))
     must("joho_section_delete", {"section": top["id"]})
 
     print("계단 채움")

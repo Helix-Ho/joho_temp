@@ -614,11 +614,17 @@ public static class DrawingEngine
         return parts.ToList();
     }
 
-    /// <summary>형상에서 평면의 법선 반대쪽에 있는 부분. 평면에 걸쳤으면 자른다.</summary>
+    /// <summary>
+    /// 형상에서 평면의 법선 반대쪽에 있는 부분. 평면에 걸쳤으면 자른다.
+    /// 걸쳤는지는 형상에 꼭 맞는 상자로 본다. 느슨한 상자(면을 이루는 곡면 전체의 상자)는 구멍을 뚫거나 잘라 만든
+    /// 형상에서 실제보다 커서, 평면에 닿지 않는 것을 걸친 것으로 보게 된다(그러면 자를 것이 없어 통째로 빠진다).
+    /// </summary>
     private static IEnumerable<GeometryBase> Keep(GeometryBase geometry, Plane cutter, double tol)
     {
+        var box = geometry.GetBoundingBox(true);
+        if (!box.IsValid) return Array.Empty<GeometryBase>();
         double min = double.MaxValue, max = double.MinValue;
-        foreach (var corner in geometry.GetBoundingBox(false).GetCorners())
+        foreach (var corner in box.GetCorners())
         {
             var d = cutter.DistanceTo(corner);
             min = Math.Min(min, d);
@@ -626,18 +632,20 @@ public static class DrawingEngine
         }
         if (min >= -tol) return Array.Empty<GeometryBase>();
         if (max <= tol) return new[] { geometry };
+        GeometryBase[]? kept = null;
         try
         {
-            switch (geometry)
+            kept = geometry switch
             {
-                case Brep brep:
-                    return brep.Trim(cutter, tol) ?? Array.Empty<Brep>();
-                case Mesh mesh:
-                    return (mesh.Split(cutter) ?? Array.Empty<Mesh>()).Where(m => cutter.DistanceTo(m.GetBoundingBox(false).Center) < 0).ToArray();
-            }
+                Brep brep => brep.Trim(cutter, tol),
+                Mesh mesh => (mesh.Split(cutter) ?? Array.Empty<Mesh>()).Where(m => cutter.DistanceTo(m.GetBoundingBox(true).Center) < 0).ToArray(),
+                _ => null,
+            };
         }
-        catch (Exception) { }
-        return Array.Empty<GeometryBase>();
+        catch (Exception) { kept = null; }
+        if (kept is { Length: > 0 }) return kept;
+        // 잘리지 않았다. 덩어리에서 빼지 않고, 남길 쪽에 더 많이 있으면 통째로 둔다.
+        return cutter.DistanceTo(box.Center) < 0 ? new[] { geometry } : Array.Empty<GeometryBase>();
     }
 
     private static void ComputeOpposite(EngineInput input, EngineOutput output, Curve rect, RegionMask mask)

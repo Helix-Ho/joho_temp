@@ -29,7 +29,7 @@ def stats(path):
         if path_.startswith("JOHO::단면"):
             data = a.GetUserString("joho.section")
             if data:
-                d = json.loads(data); out["sections"].append({k: d.get(k) for k in ("name", "scale", "opposite", "outline", "number", "sheetScale") if k in d})
+                d = json.loads(data); out["sections"].append({k: d.get(k) for k in ("name", "scale", "opposite", "outline", "stairFill", "number", "sheetScale") if k in d})
             continue
         if path_.startswith("JOHO::축선") or path_.startswith("JOHO::레벨"):
             if isinstance(g, Rhino.Geometry.Curve):
