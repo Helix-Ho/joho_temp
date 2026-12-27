@@ -120,6 +120,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | 빈 도면 | `SectionData.Blank`. 단면은 클리핑 평면 개체가 데이터를 지니지만 빈 도면은 지닐 개체가 없어 문서 사용자 텍스트(`JOHO\sheets`)에 목록으로 둔다. `SectionStore.All`이 둘을 한 목록으로 돌려주고(`SectionFrame.OfBlank`: 크기 0, `ObjectId` 없음), 도곽·표제란·주기·내보내기·지우기는 단면과 같은 코드를 탄다. 엔진은 빈 입력을 돌려주고, 3D의 틀 표시(`PreviewConduit`)와 축선·레벨(`RefStore.Items`)은 건너뛴다. 모델 좌표와 축선·레벨 이름은 거절한다(놓일 자리를 짐작하지 않는다) |
 | 빈 도면의 실행 취소 | 문서 사용자 텍스트는 Rhino의 실행 취소에 들지 않는다. `JohoDoc.SetBlankSheet`가 `AddCustomUndoEvent`로 그 도면 하나의 앞 상태를 적어 둔다(되돌릴 때 반대 방향을 다시 적는다). 확인한 것: 만들기를 되돌리면 목록에서 빠지고 만든 선은 다음 자동 갱신 때 지워진다. 지우기를 되돌리면 장과 주기가 돌아온다. 확인한 한계: 만들기를 되돌려도 레이아웃 페이지는 남는다(단면도 같다) |
 | 지운 도면을 되돌릴 때 | 만든 선은 실행 취소 기록에 없다. `SectionStore.Delete`가 그 도면의 지문을 잊게 해서(`DrawingService.Forget`), 실행 취소로 단면이나 빈 도면이 돌아오면 자동 갱신이 선과 레이아웃을 다시 만든다(단면 199개, 빈 도면 84개가 다시 생기는 것을 확인. 자동 갱신이 꺼져 있으면 갱신 단추로) |
+| 은선 계산의 스레드 | `HiddenLineDrawing.Compute(parameters, multipleThreads)`를 여러 스레드로 돌리면 같은 입력에서도 결과가 달라진다: 선을 끊는 자리, 겹친 모서리의 주인(`Visible` ↔ `Duplicate`), 장면 윤곽(`IsSceneSilhouette`)까지. 한 스레드로 돌리면 같다(280번 확인, 시간 차이 없음). `DrawingEngine.Threads = false`. `Duplicate`는 화면에서 겹치는 조각에 붙고 깊이가 다른 것(뒤에 가려진 모서리)에도 붙는다 |
 | 안내문 | `guide/*.md`가 플러그인에 포함된다(`Joho.Guide.<파일>.md`). 파일 이름 앞의 숫자는 순서, 첫 줄은 제목, 둘째 문단은 한 줄 요약 |
 
 ## 검사

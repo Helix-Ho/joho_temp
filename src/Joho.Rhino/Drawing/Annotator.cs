@@ -1438,7 +1438,9 @@ public static class Annotator
             {
                 foreach (var point in points)
                     Fill(new ArcCurve(new Circle(new Plane(point, Vector3d.ZAxis), Mm(l.Dot) / 2)), layer);
-                var path = new List<Point3d>(points) { to };
+                // 선은 to에서 가장 먼 점부터 차례로 지나 to에 닿는다. 점을 준 차례와 상관없다(차례대로 그으면 선이 벽을 되짚어 가로지를 수 있다).
+                var path = points.OrderByDescending(p => p.DistanceTo(to)).ToList();
+                path.Add(to);
                 if (texts.Count > 1) path.Add(to + new Vector3d(0, step * (texts.Count - 1), 0));
                 Polyline(path, layer);
                 for (var i = 0; i < texts.Count; i++)

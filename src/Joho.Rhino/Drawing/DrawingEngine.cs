@@ -107,6 +107,14 @@ public sealed class EngineOutput
 /// </summary>
 public static class DrawingEngine
 {
+    /// <summary>
+    /// 은선 계산을 여러 스레드로 돌릴지. 돌리지 않는다: 여러 스레드로 돌리면 같은 모델에서도 결과가 계산할 때마다 달라진다.
+    /// 확인(E2E 루프 12의 도면 14장을 여덟 번씩 다시 만들기): 열 장에서 선을 끊는 자리가 달라졌고(같은 도면의 선이 413~419개),
+    /// 두 개체가 겹친 모서리가 어느 개체의 선이 될지, 외곽선의 어느 부분이 굵은 선이 될지도 달라졌다.
+    /// 한 스레드로는 280번 모두 선의 수와 레이어별 길이가 같았고, 걸린 시간은 같았다(112번에 101초 ↔ 104초).
+    /// </summary>
+    private const bool Threads = false;
+
     /// <summary>수직면 분류의 곡선이 위아래로 뻗는 것으로 보는 거리(모델 단위).</summary>
     private const double VerticalReach = 1e7;
 
@@ -477,7 +485,7 @@ public static class DrawingEngine
             if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;
         }
         if (count == 0) return;
-        var drawing = HiddenLineDrawing.Compute(parameters, true);
+        var drawing = HiddenLineDrawing.Compute(parameters, Threads);
         if (drawing is null) { output.Warnings.Add("보이는 선을 계산하지 못했습니다."); return; }
         var first = output.Lines.Count;
         // 보이는 선마다 그 선이 나온 개체(Items의 번호). 외곽선으로 바꿀 때 본다.
@@ -525,7 +533,7 @@ public static class DrawingEngine
                 if (parameters.AddGeometry(part, Transform.Identity, 0)) count++;
         }
         if (count == 0) return;
-        var drawing = HiddenLineDrawing.Compute(parameters, true);
+        var drawing = HiddenLineDrawing.Compute(parameters, Threads);
         if (drawing is null) { output.Warnings.Add("외곽선을 계산하지 못했습니다."); return; }
         // 두 번의 은선 제거에서 같은 모서리는 같은 자리에 나온다. 계산 오차만큼만 여유를 둔다.
         var near = tol * 10;
@@ -670,7 +678,7 @@ public static class DrawingEngine
             if (parameters.AddGeometry(input.Items[i].Geometry, Transform.Identity, i)) count++;
         }
         if (count == 0) return;
-        var drawing = HiddenLineDrawing.Compute(parameters, true);
+        var drawing = HiddenLineDrawing.Compute(parameters, Threads);
         if (drawing is null) { output.Warnings.Add("반대편 선을 계산하지 못했습니다."); return; }
         foreach (var segment in drawing.Segments)
         {

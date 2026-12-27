@@ -116,6 +116,13 @@ def main():
     check("입면: 주변 건물은 J-ELEV-BHND", e.get("J-ELEV-BHND", 0) > 0, e)
     check("입면: 창은 J-WIN", e.get("J-WIN", 0) > 0, e)
     check("입면: 절단된 벽 없음", "J-WALL-1" not in e, e)
+    # 같은 모델은 같은 도면을 낸다: 다시 만들어도 레이어마다 선의 수가 같다(은선 계산을 여러 스레드로 돌리면 달라졌다. 루프 12).
+    again = {}
+    for name in ("남측 입면도", "A-A 단면도", "1층 평면도"):
+        kinds = {json.dumps(must("joho_drawing_update", {"section": name})["drawings"][0]["lines_by_layer"], sort_keys=True) for _ in range(6)}
+        kinds.add(json.dumps(results[name]["lines_by_layer"], sort_keys=True))
+        again[name] = len(kinds)
+    check("같은 도면을 여섯 번 다시 만들어도 레이어마다 선의 수가 같다", all(v == 1 for v in again.values()), again)
     d = results["대각 단면도"]["lines_by_layer"]
     check("대각: 절단선과 반대편 선", d.get("J-WALL-1", 0) > 0 and d.get("J-HIDDEN-ABOV", 0) > 0, d)
 
