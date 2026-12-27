@@ -8,12 +8,18 @@
     <GenerateAssemblyInfo>true</GenerateAssemblyInfo>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Rhino 안에서 엔진을 시험하는 어셈블리(tools/check/site_check.py). 플러그인에는 들지 않는다. -->
+    <!-- Rhino 안에서 엔진을 시험하는 어셈블리(tools/check/site_check.py, sun_check.py). 플러그인에는 들지 않는다. -->
     <InternalsVisibleTo Include="Joho.SiteChecks" />
+    <InternalsVisibleTo Include="Joho.SunChecks" />
     <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
     <ProjectReference Include="../Joho.Core/Joho.Core.csproj" />
     <EmbeddedResource Include="../../standard/assets.3dm" LogicalName="Joho.Standard.assets.3dm" />
     <EmbeddedResource Include="Site/TopoMap.html" LogicalName="Joho.Site.TopoMap.html" />
     <EmbeddedResource Include="../../guide/*.md" LogicalName="Joho.Guide.%(Filename).md" />
   </ItemGroup>
+  <!-- 해 도구의 영상 도우미(Mac). Xcode 명령줄 도구가 없으면 만들지 않고 넘어간다: 그때 해 도구는 프레임 그림까지만 만든다(docs/SUN.md). -->
+  <Target Name="BuildSunEncoder" AfterTargets="Build" Condition="$([MSBuild]::IsOSPlatform('OSX'))"
+          Inputs="../../tools/sun-encoder/main.swift;../../tools/sun-encoder/build.sh" Outputs="$(OutDir)JohoSunEncoder">
+    <Exec Command="bash &quot;$(MSBuildProjectDirectory)/../../tools/sun-encoder/build.sh&quot; &quot;$([System.IO.Path]::GetFullPath('$(OutDir)', '$(MSBuildProjectDirectory)'))&quot;" ContinueOnError="true" />
+  </Target>
 </Project>

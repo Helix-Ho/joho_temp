@@ -12,8 +12,11 @@ import math
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from mcp_call import call, rpc  # noqa: E402
@@ -1225,6 +1228,96 @@ def main():
     else:
         asked = [call("joho_site_search", {"query": "서울"}), call("joho_site_parcel", {"longitude": 127, "latitude": 37.5}), call("joho_site_create", {"pnus": [pnu]})]
         check("키가 없으면 오류가 아니라 no_key와 넣는 길", all(not failed and r["status"] == "no_key" and "JohoSiteKey" in r["notice"] for r, failed in asked), asked)
+
+    print("해 도구")
+    listed = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
+    sun = {n: listed.get("joho_sun_" + n) for n in ("read", "set", "image", "movie")}
+    check("해 도구 넷이 있고 인터넷을 쓰지 않는다고 알림", all(t and not t["annotations"]["openWorldHint"] for t in sun.values()), sun)
+    check("해 읽기만 읽기 전용", [n for n, t in sun.items() if t["annotations"]["readOnlyHint"]] == ["read"])
+    groups = {g["tool"]: g for g in must("joho_guide")["tools"]}
+    check("안내서 목록에 해 묶음", [t["topic"] for t in groups.get("sun", {}).get("topics", [])] == ["sun"], groups.get("sun"))
+    view = "Perspective"
+    if must("joho_sun_read")["status"] == "no_location":
+        asked = [must("joho_sun_read", {"date": "2026-03-20", "time": "12:00"}), must("joho_sun_image", {"view": view, "date": "2026-03-20", "time": "12:00"}), must("joho_sun_movie", {"view": view})]
+        check("위치가 없으면 오류가 아니라 no_location과 할 일", all(a["status"] == "no_location" and "joho_sun_set" in a["notice"] for a in asked) and asked[0]["sun"] is None, asked)
+        first = must("joho_sun_set", {"latitude": 37.5665, "longitude": 126.978})
+        check("시간대를 주지 않으면 지금 값이 남고, 한국 위치와 맞지 않는다고 알림", first["previous"] is None and first["location"]["utc_offset"] == 0 and "utc_offset" in first["notice"], first)
+    else:
+        print("  건너뜀  위치가 없을 때의 결과(이 문서에 위치가 있다)")
+    wrong = [("set", {"latitude": 91, "longitude": 0}), ("set", {"latitude": 0, "longitude": 0}), ("set", {"latitude": 37}), ("read", {"date": "2026-02-30"}), ("read", {"time": "25:00"}),
+             ("image", {"date": "2026-03-20"}), ("image", {"date": "2026-03-20", "time": "12:00", "view": "없는 뷰"}), ("image", {"date": "2026-03-20", "time": "12:00", "width": 100}),
+             ("image", {"date": "2026-03-20", "time": "12:00", "path": "a.png"}), ("image", {"date": "2026-03-20", "time": "12:00", "surface_color": "white"}),
+             ("movie", {"mode": "dates", "start_date": "2026-02-01", "end_date": "2026-01-01"}), ("movie", {"fps": 0}), ("movie", {"name": "a/b"}), ("movie", {"holds": ["점심"]}), ("movie", {"folder": "out"})]
+    # 거절하지 못해도 사용자의 문서 폴더에 만들지 않게 임시 폴더를 준다.
+    spare = tempfile.mkdtemp(prefix="joho_sun_")
+    wrong = [(n, dict({"folder": spare}, **a) if n == "movie" else a) for n, a in wrong]
+    accepted = [(n, a) for n, a in wrong if not call("joho_sun_" + n, a)[1]]
+    check("틀린 위치, 날짜, 시각, 뷰, 크기, 경로, 시간표는 거절", not accepted, accepted)
+    shutil.rmtree(spare, ignore_errors=True)
+    seoul = must("joho_sun_set", {"latitude": 37.5665, "longitude": 126.978, "north": 0, "utc_offset": 9})
+    check("위치를 정하면 앞의 값과 새 값을 준다", seoul["previous"]["latitude"] == 37.5665 and seoul["location"] == {"latitude": 37.5665, "longitude": 126.978, "north": 0, "utc_offset": 9, "daylight_saving": False} and "notice" not in seoul, seoul)
+    where = must("joho_context")["documents"][0]["location"]
+    check("joho_context의 위치가 같다", where and (where["latitude"], where["longitude"], where["north"]) == (37.5665, 126.978, 0), where)
+    noon = {name: must("joho_sun_read", {"date": day, "time": "12:00"})["sun"] for name, day in (("춘분", "2026-03-20"), ("하지", "2026-06-21"), ("동지", "2026-12-22"))}
+    check("서울 춘분 정오의 고도는 48~55°", 48 < noon["춘분"]["altitude"] < 55, noon["춘분"])
+    check("정오의 고도: 동지 < 춘분 < 하지", noon["동지"]["altitude"] < noon["춘분"]["altitude"] < noon["하지"]["altitude"], noon)
+    check("한낮의 그림자는 북쪽(+Y)", all(s["light_direction"][1] > abs(s["light_direction"][0]) for s in noon.values()), noon)
+    check("빛의 방향은 고도와 맞는다", all(near_zero(math.degrees(math.asin(-s["light_direction"][2])) - s["altitude"]) for s in noon.values()), noon)
+    night = must("joho_sun_read", {"date": "2026-12-22", "time": "22:00"})["sun"]
+    check("밤에는 해가 지평선 아래", not night["up"] and night["altitude"] < 0, night)
+    turned = must("joho_sun_set", {"latitude": 37.5665, "longitude": 126.978, "north": 90})
+    east = must("joho_sun_read", {"date": "2026-03-20", "time": "12:00"})["sun"]
+    check("북쪽을 +X로 돌리면 한낮의 그림자는 +X", turned["location"]["north"] == 90 and turned["location"]["utc_offset"] == 9 and east["light_direction"][0] > abs(east["light_direction"][1]) and east["azimuth"] == noon["춘분"]["azimuth"], east)
+    must("joho_sun_set", {"latitude": 37.5665, "longitude": 126.978, "north": 0})
+    folder = tempfile.mkdtemp(prefix="joho_sun_")
+    try:
+        before = must("joho_sun_read")
+        shot = {"view": view, "date": "2026-03-20", "time": "12:00", "width": 640, "height": 480, "path": os.path.join(folder, "그림")}
+        reply = rpc("tools/call", {"name": "joho_sun_image", "arguments": shot})["result"]
+        image = json.loads(next(c["text"] for c in reply["content"] if c["type"] == "text"))
+        check("그림 한 장: MCP 이미지와 파일, 문서는 그대로", "image" in [c["type"] for c in reply["content"]] and image["status"] == "ok" and image["document_restored"] and image["sun"] == noon["춘분"], image)
+        raw = open(image["path"], "rb").read()
+        check("그림의 크기", raw[:8] == b"\x89PNG\r\n\x1a\n" and (int.from_bytes(raw[16:20], "big"), int.from_bytes(raw[20:24], "big")) == (640, 480) == (image["width"], image["height"]), raw[:30])
+        again = must("joho_sun_image", dict(shot, time="15:00"))
+        check("있는 파일은 덮어쓰지 않고, 다른 시각의 그림은 다르다", again["path"].endswith("그림_1.png") and open(image["path"], "rb").read() == raw != open(again["path"], "rb").read(), again)
+        current = must("joho_sun_image", dict(shot, style="current", path=os.path.join(folder, "현재.png")))
+        check("현재 표시 모드로도 찍는다", current["status"] == "ok" and current["document_restored"] and open(current["path"], "rb").read() != raw, current)
+
+        day = {"view": view, "date": "2026-03-20", "start_time": "09:00", "end_time": "12:00", "step_minutes": 60, "holds": ["10:30"], "hold_seconds": 0.5, "fps": 10, "width": 640, "folder": folder, "name": "하루"}
+        movie = must("joho_sun_movie", day)
+        check("영상의 장수와 길이(4장 + 멈출 시각 1장, 0.5초)", (movie["images"], movie["frames"], movie["seconds"]) == (5, 10, 1.0) and movie["document_restored"], movie)
+        encoder = os.path.join(ROOT, "src/Joho.Rhino/bin/Debug/net7.0/JohoSunEncoder")
+        if movie["status"] == "frames_only":
+            print("  건너뜀  영상 파일(이 컴퓨터에 영상 도우미가 없다: %s)" % movie["notice"])
+            check("영상 도우미가 없으면 프레임 그림과 시간표", len(os.listdir(movie["frames_folder"])) == 5 and os.path.isfile(movie["info"]), movie)
+        else:
+            check("영상 파일이 준 이름으로 있다", movie["status"] == "ok" and movie["path"] == os.path.join(folder, "하루.mp4") and os.path.getsize(movie["path"]) > 1000, movie)
+            if os.path.isfile(encoder):
+                info = json.loads(subprocess.run([encoder, "--info", movie["path"]], capture_output=True, text=True).stdout or "{}")
+                check("영상을 끝까지 풀어 보면 프레임 수, 길이, 크기가 같다", (info.get("frames"), info.get("seconds"), info.get("width"), info.get("height")) == (10, 1.0, movie["width"], movie["height"]), info)
+        year = must("joho_sun_movie", {"view": view, "mode": "dates", "start_date": "2026-01-01", "end_date": "2026-12-31", "time": "12:00", "step_days": 91, "hold_seconds": 0.2, "height": 360, "width": 640, "save_frames": True, "folder": folder, "name": "하루"})
+        check("날짜가 흐르는 영상: 네 절기에 멈추고, 같은 이름이면 번호, 프레임을 남긴다",
+              year["status"] in ("ok", "frames_only") and year["images"] == len(os.listdir(year["frames_folder"])) == 9 and year["frames"] == 17 and (year["width"], year["height"]) == (640, 360) and os.path.isfile(year["info"]), year)
+        last = must("joho_sun_read")
+        check("읽기가 마지막 영상을 알려 준다", last["movie"]["folder"] == year["folder"] and last["movie"]["status"] == year["status"], last["movie"])
+        check("그림과 영상 뒤에 해 설정이 그대로다", (last["location"], last["sun"]) == (before["location"], before["sun"]), last)
+
+        # 만드는 동안 다른 그림은 busy이고, 위치도 바꿀 수 없다.
+        worker = threading.Thread(target=lambda: results.append(must("joho_sun_movie", dict(day, name="긴 하루", step_minutes=2))))
+        results = []
+        worker.start()
+        for _ in range(100):
+            if must("joho_sun_read").get("movie", {}).get("status") == "running":
+                break
+            time.sleep(0.05)
+        meanwhile = [must("joho_sun_image", shot), must("joho_sun_set", {"latitude": 1, "longitude": 1})]
+        worker.join()
+        check("영상을 만드는 동안 다른 부탁은 busy", [m["status"] for m in meanwhile] == ["busy", "busy"], meanwhile)
+        check("그 영상은 끝까지 간다", results and results[0]["status"] in ("ok", "frames_only") and results[0]["images"] == 91, results)
+        stale = [s for s in must("joho_drawing_check")["stale"]]
+        check("해 도구는 도면을 뒤처지게 하지 않는다", not stale, stale)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")

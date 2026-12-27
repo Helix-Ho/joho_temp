@@ -4,7 +4,7 @@ namespace Joho.Data;
 
 /// <summary>
 /// 문서의 위치: 위도·경도(도)와 북쪽(모델 +Y에서 시계 방향으로 잰 도). Rhino가 3dm에 두는 값이다.
-/// JOHO의 도구들이 문서에서 만나는 자리 가운데 하나다. 적는 것은 대지 도구뿐이다(정하지 않은 문서에 대지를 만들 때).
+/// JOHO의 도구들이 문서에서 만나는 자리 가운데 하나다. 적는 것은 둘이다: 대지 도구(정하지 않은 문서에 대지를 만들 때, Write), 해 도구(사용자가 정할 때, Sun/SunPosition.cs의 SunLocation).
 /// </summary>
 public sealed record DocLocation(double Latitude, double Longitude, double North)
 {

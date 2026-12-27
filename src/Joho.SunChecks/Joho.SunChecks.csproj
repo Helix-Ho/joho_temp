@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Rhino 안에서만 도는 해 도구의 시험. tools/check/sun_check.py가 떠 있는 Rhino에 올려 돌린다. 플러그인에는 들지 않는다. -->
+    <RootNamespace>Joho.Sun.Checks</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
+    <!-- 플러그인과 그 라이브러리는 이미 Rhino에 올라와 있는 것을 쓴다. -->
+    <ProjectReference Include="../Joho.Rhino/Joho.Rhino.csproj" Private="false" ExcludeAssets="runtime" />
+  </ItemGroup>
+</Project>

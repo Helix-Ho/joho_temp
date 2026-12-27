@@ -32,6 +32,10 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시), `JohoDetail`(상세 표시), `JohoNotes`(여러 줄 주기), `JohoTable`(표), `JohoRevision`(변경 구름) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 | `joho_site_search` / `_parcel` / `_regulation` | 대지 도구: 주소 찾기, 필지 경계, 토지이용계획 읽기(`docs/SITE.md`). 패널에는 아직 없다 |
+| `joho_sun_read` | 해 도구: `JOHO 해` 패널(`JohoSun` 명령)의 위치 줄. 한 시각의 고도와 방위는 패널에 없다 |
+| `joho_sun_set` | `JOHO 해` 패널: 위치 · 북쪽 설정 |
+| `joho_sun_image` | (한 시각의 그림 한 장. 패널에서는 '뷰에 임시 적용'으로 뷰에서 본다) |
+| `joho_sun_movie` | `JOHO 해` 패널: MP4 만들기. 같은 옵션, 같은 기본값(`docs/SUN.md`) |
 
 
 # 도면 도구
@@ -397,4 +401,86 @@ List the sites joho_site_create built in the document: sites [{id, created_at, l
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+# 해 도구
+
+## `joho_sun_read`
+
+Read the document's location for the sun and where the sun is at one local time. Changes nothing. location {latitude, longitude, north, utc_offset, daylight_saving}: degrees; north clockwise from model +Y (as in joho_context); utc_offset in hours, daylight saving included. sun {date, time, altitude, azimuth, up, light_direction}: altitude in degrees above the horizon, azimuth in degrees clockwise from true north, up = above the horizon, light_direction = unit vector in model axes along which sunlight travels (shadows fall that way). movie: the last movie job of this Rhino session, if any, with its state (running | ok | frames_only | cancelled | failed), progress text and paths. status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `date` | string |  | yyyy-MM-dd. Default: the date in the document's sun settings. |
+| `time` | string |  | HH:mm, 24 hours. Default: the time in the document's sun settings. |
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_sun_set`
+
+Set where on earth the model stands, in the document's sun settings; Rhino's earth anchor point follows. The sun's date and time are kept, a manually aimed sun is switched back to a calculated one. One undo step. Returns previous and location in the same shape as joho_sun_read. Only use a location the user gave or that comes from the project; never guess one. status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `latitude` | number | 예 | Degrees, north positive, -90 to 90. |
+| `longitude` | number | 예 | Degrees, east positive, -180 to 180. |
+| `north` | number |  | True north in degrees clockwise from model +Y, 0 to 360 (0 = +Y is north). Omit to keep the present value. |
+| `utc_offset` | number |  | Hours the local clock is ahead of UTC, -12 to 14, daylight saving included (Korea 9). Omit to keep the present value; the notice says so if it does not fit Korea. |
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_sun_image`
+
+Draw one view with the sun and shadows of one local time and return it as a PNG image. By default a plain white diagram with thin edges and clear shadows (style diagram); style current keeps the view's own display mode. The document's sun, lights, view and display modes are put back afterwards; document_restored is false and changed lists the parts if something differs. marked_modified true: everything is back, but Rhino now shows the document as having unsaved changes (Mac). Also returns view, date, time, sun (as in joho_sun_read), width, height and path. With the sun below the horizon the picture has no sunlight (sun.up false). status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `view` | string |  | Name of an open model view, e.g. Perspective. Default: the active view. Its camera is used as it is. |
+| `date` | string | 예 | yyyy-MM-dd. |
+| `time` | string | 예 | HH:mm, 24 hours, local. |
+| `width` | integer |  | Pixels, even, 320-4096. Default 1280. |
+| `height` | integer |  | Pixels, even. Omit to keep the view's own proportions; if given, the view is cropped at the centre on one axis. |
+| `path` | string |  | Absolute path of a PNG file to write as well. An existing file is not overwritten: a number is added and the real path returned. |
+| `style` | string (diagram, current) |  | diagram: one surface colour, thin edges, neutral white sunlight. current: the view's display mode as it is (the options below are then unused; Raytraced is not supported). Default diagram. |
+| `surface_color` | string |  | #RRGGBB. Default #FFFFFF. |
+| `edge_color` | string |  | #RRGGBB. Default #35414B. |
+| `edge_width` | integer |  | Pixels at the view's size, 0-10; 0 hides edges and curves. Default 1. |
+| `shadow_strength` | integer |  | Percent, 0-100. Default 85. |
+| `dark_brightness` | integer |  | Brightness of faces without direct light, 0-255. Default 160. Unused with ambient_shadows. |
+| `ambient_shadows` | boolean |  | Add soft skylight shadows. Default false. |
+| `shadow_resolution` | integer |  | Shadow map size in pixels: 1024, 2048, 4096, 8192 or 16384. Default 8192. |
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_sun_movie`
+
+Make a sun and shadow time-lapse of one view as an MP4 file (H.264), with an information band. Waits until it is done; Rhino stays usable meanwhile, but leave the view, the model and the location alone. Returns path, folder, view, images (pictures drawn), frames (movie frames), fps, seconds (length), width, height, start, end, elapsed_seconds, document_restored (as in joho_sun_image). The default is 79 pictures. If your call times out, the work goes on: look at 'movie' in joho_sun_read before calling again. status frames_only: the pictures are in frames_folder with an info.txt timetable but no MP4 could be made (notice says why). cancelled: the user stopped it. status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `view` | string |  | Name of an open model view. Default: the active view. Do not move it, edit the model or change the location while the movie is made: that stops it. |
+| `mode` | string (day, dates) |  | day: one date, the time runs. dates: one clock time, the date runs. Default day. |
+| `date` | string |  | mode day: yyyy-MM-dd. Default: the date in the document's sun settings. |
+| `start_time` | string |  | mode day: HH:mm. Default 08:00. |
+| `end_time` | string |  | mode day: HH:mm. Default 21:00. Earlier than start_time means the next day. |
+| `step_minutes` | integer |  | mode day: one picture every so many minutes, 1-1440. Default 10. |
+| `start_date` | string |  | mode dates: yyyy-MM-dd. Default 1 January of the document's sun year. |
+| `end_date` | string |  | mode dates: yyyy-MM-dd. Default 31 December of that year. |
+| `time` | string |  | mode dates: HH:mm. Default 12:00. |
+| `step_days` | integer |  | mode dates: one picture every so many days, 1-3660. Default 1. |
+| `holds` | array of string |  | Moments to pause at: HH:mm in mode day (default 09:00, 12:00, 15:00, 18:00), MM-dd or yyyy-MM-dd in mode dates (default the equinoxes and solstices). Added to the timetable if they fall between steps; [] for none. |
+| `hold_seconds` | number |  | Extra seconds at each hold, 0-600. Default 2. |
+| `fps` | integer |  | Pictures per second, 1-60. Default 10. |
+| `width` | integer |  | Pixels, even, 320-4096. Default 1280. |
+| `height` | integer |  | Pixels, even, information band included. Omit to keep the view's proportions; if given, the view is cropped at the centre on one axis. |
+| `title` | string |  | Title in the information band. Default 'Daylight Analysis'; empty for none. |
+| `footer_percent` | integer |  | Height of the information band (title, date, time, place, timeline) in percent of the picture, 0-50. Default 5; 0 = no band. |
+| `folder` | string |  | Absolute folder for the result. Default JohoSun_Exports next to the 3dm (in the user's documents folder if the document was never saved). |
+| `name` | string |  | Name of the result without extension. Default JohoSun_<date>_<time>. A number is added if it exists. |
+| `save_frames` | boolean |  | Also keep every picture as PNG with an info.txt, in a folder of that name. Default false. |
+| `style` | string (diagram, current) |  | diagram: one surface colour, thin edges, neutral white sunlight. current: the view's display mode as it is (the options below are then unused; Raytraced is not supported). Default diagram. |
+| `surface_color` | string |  | #RRGGBB. Default #FFFFFF. |
+| `edge_color` | string |  | #RRGGBB. Default #35414B. |
+| `edge_width` | integer |  | Pixels at the view's size, 0-10; 0 hides edges and curves. Default 1. |
+| `shadow_strength` | integer |  | Percent, 0-100. Default 85. |
+| `dark_brightness` | integer |  | Brightness of faces without direct light, 0-255. Default 160. Unused with ambient_shadows. |
+| `ambient_shadows` | boolean |  | Add soft skylight shadows. Default false. |
+| `shadow_resolution` | integer |  | Shadow map size in pixels: 1024, 2048, 4096, 8192 or 16384. Default 8192. |
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |

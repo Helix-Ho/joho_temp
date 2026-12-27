@@ -11,6 +11,8 @@ DIST="$ROOT/out/yak"
 rm -rf "$DIST" && mkdir -p "$DIST"
 dotnet build "$ROOT/src/Joho.Rhino/Joho.Rhino.csproj" -c Release -v q -o "$DIST/build" | grep -E "error|Build succeeded" || true
 cp "$DIST/build/Joho.rhp" "$DIST/build/"*.dll "$DIST/" 2>/dev/null || true
+# 해 도구의 영상 도우미. 없으면(Xcode 명령줄 도구가 없는 컴퓨터) 해 도구는 프레임 그림까지만 만든다.
+if [ -f "$DIST/build/JohoSunEncoder" ]; then cp -p "$DIST/build/JohoSunEncoder" "$DIST/"; else echo "주의: 영상 도우미(JohoSunEncoder)가 없습니다"; fi
 rm -rf "$DIST/build"
 cat > "$DIST/manifest.yml" <<MANIFEST
 name: joho

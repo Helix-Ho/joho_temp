@@ -40,6 +40,10 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시), `JohoDetail`(상세 표시), `JohoNotes`(여러 줄 주기), `JohoTable`(표), `JohoRevision`(변경 구름) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 | `joho_site_search` / `_parcel` / `_regulation` | 대지 도구: 주소 찾기, 필지 경계, 토지이용계획 읽기(`docs/SITE.md`). 패널에는 아직 없다 |
+| `joho_sun_read` | 해 도구: `JOHO 해` 패널(`JohoSun` 명령)의 위치 줄. 한 시각의 고도와 방위는 패널에 없다 |
+| `joho_sun_set` | `JOHO 해` 패널: 위치 · 북쪽 설정 |
+| `joho_sun_image` | (한 시각의 그림 한 장. 패널에서는 '뷰에 임시 적용'으로 뷰에서 본다) |
+| `joho_sun_movie` | `JOHO 해` 패널: MP4 만들기. 같은 옵션, 같은 기본값(`docs/SUN.md`) |
 """
 
 

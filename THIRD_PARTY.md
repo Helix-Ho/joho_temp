@@ -29,6 +29,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
+## SunMotion 0.1.1
+
+`src/Joho.Core/Sun/`, `src/Joho.Rhino/Sun/`, 그 시험(`src/Joho.Tests/Sun/`, `src/Joho.SunChecks/`의 그림 시험)은 사내 도구 SunMotion 0.1.1(`initial_src/Tools/SunMotion_0.1.1`)에서 옮겨 고친 것이다. 그 폴더에는 라이선스 파일이 없다.
+파일마다의 대응은 `docs/DEV.md`의 '해 도구의 코드'. `tools/sun-encoder/`는 JOHO에서 새로 쓴 것이다.
+
 ## Clipper2 2.0.0, NetTopologySuite 2.6.0
 
 지형 엔진이 쓰는 NuGet 패키지. 고치지 않은 DLL(`Clipper2Lib.dll`, `NetTopologySuite.dll`)이 `Joho.rhp` 옆에 놓인다. 이 둘 말고 따라오는 패키지는 없다(net7.0).

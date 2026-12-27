@@ -24,6 +24,7 @@ public sealed class JohoPlugin : PlugIn
     {
         Panels.RegisterPanel(this, typeof(UI.JohoPanel), JohoInfo.Name, null, PanelType.PerDoc);
         Panels.RegisterPanel(this, typeof(Site.SitePanel), JohoInfo.Name + " 대지", null, PanelType.PerDoc);
+        Panels.RegisterPanel(this, typeof(Sun.SunPanel), JohoInfo.Name + " 해", null, PanelType.PerDoc);
         Mcp.CoreTools.RegisterSet();
         Mcp.AnnotateTools.RegisterGuide();
         Mcp.CoreTools.Register();
@@ -32,6 +33,7 @@ public sealed class JohoPlugin : PlugIn
         Mcp.RefTools.Register();
         Mcp.AnnotateTools.Register();
         Site.SiteTools.Register();
+        Sun.SunTools.Register();
         Drawing.AutoUpdater.Start();
         Drawing.PreviewConduit.Instance.Start();
         // 플러그인이 문서보다 늦게 올라온 경우: 이미 열려 있는 문서의 단면 레이어 색을 맞춘다.

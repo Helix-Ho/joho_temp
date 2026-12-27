@@ -14,7 +14,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 
 ## 도구 모음의 구조
 
-JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다.
+JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구, 대지 도구, 해 도구다.
 
 - **만나는 자리는 Rhino 문서뿐이다.** 도구끼리 부르는 코드는 두지 않는다. 만나는 것은 셋: 평범한 레이어의 모델, 문서의 위치(위도·경도·북쪽), 문서 사용자 텍스트 `JOHO\…`(도구마다 자기 것만 쓴다).
 - **패널·명령과 MCP는 같은 서비스 코드를 부른다.**
@@ -47,6 +47,8 @@ Rhino 8.38에서 확인한 것:
 - `joho_context`는 기준점을 먼저 보고, 해 설정이 다르면 `sun_settings`로 함께 알린다.
 - 새 문서는 둘 다 위도 0, 경도 0이고 `EarthLocationIsSet()`도 참이다. 그래서 0, 0은 정하지 않은 것으로 본다.
 - `Sun.North`는 모델 +X에서 시계 반대 방향으로 잰 값이다(90 = +Y).
+
+적는 것은 둘이다: 대지 도구(정하지 않은 문서에 대지를 만들 때, `DocLocation.Write`)와 해 도구(사용자가 정할 때, `SunLocation.Write`. 해 설정에 적고 기준점의 위도·경도·북쪽을 맞춘다. 모델 기준점과 표고는 두고 간다).
 
 ### VWorld 키
 
@@ -157,6 +159,55 @@ if (answer.Value is { } plan)                            // 없으면 answer.Sta
 - Rhino 안의 시험: `src/Joho.SiteChecks`. `topo/checks/native/`를 옮긴 것과 서비스 시험(`SiteBuilderChecks`), 패널 시험(`SitePanelChecks`, 이름 "Panel". 원본의 `TopoPanelChecks`·`SettingNativeChecks`·`EumPanelChecks`에서 남은 것)이다. 꾸민 자료로 창 없는 문서에서 돈다. 돌리는 법은 `tools/check/site_check.py`(`run_python`으로 부른다. 전부에 5분쯤, 그동안 Rhino 화면이 자주 멈춘다). `run_check.py`에는 들지 않는다.
   꼬리표를 읽던 검사는 만들 때의 `ModelPart`를 개체 id로 찾아 읽는다(`Parts.cs`). 옮기지 않은 것 둘: `RecordedContourGeometryChecks`와 `RegionalFixtures`. 저장소에 없는 기록 자료가 있어야 돈다.
 - `McpHost.AddAsync`로 등록한 도구가 도는 동안 `joho_context`가 바로 답한다(가장 늦은 답 0.024초, 토지이음을 읽는 0.34초 사이에 11번).
+
+### 해 도구의 코드
+
+무엇을 하고 원본과 어디가 다른지는 `SUN.md`. SunMotion 0.1.1(`initial_src/Tools/SunMotion_0.1.1/src/`)에서 옮겼다. 이름공간은 `Joho.Sun`. 이 이름공간 안에서 Rhino의 해는 `Rhino.Render.Sun`으로 온전히 적는다.
+
+| JOHO | SunMotion | 고친 곳 |
+|---|---|---|
+| Core `Sun/Timeline.cs` | 같은 이름 | 없음(시간표, 절기) |
+| Core `Sun/OutputSettings.cs` | 같은 이름 | 자동 이름 `JohoSun_`. 이름에 쓸 수 없는 글자를 운영체제와 상관없이 Windows의 것까지 거절한다(Mac의 목록은 `/`뿐이다) |
+| Core `Sun/SunText.cs` | (새로) | 옵션의 저장 모양(JSON), 날짜 읽기, 북쪽의 두 표기, `info.txt`의 시간표 |
+| `Sun/SunPosition.cs` | `LocationDialog.cs`의 `Apply` | 새로. 문서를 건드리지 않는 해의 계산(`SunPosition`), 위치 쓰기(`SunLocation`, 되돌리기 포함) |
+| `Sun/SunSession.cs` | `Export.cs`의 `SunState` | 기준점도 되돌린다. 빌리는 동안의 규칙(저장, 닫기, 되돌리기 기록)과 앞뒤 견주기(`SunFootprint`)는 새로 |
+| `Sun/DisplayScope.cs` | 같은 이름 | 끝나면 표시 모드를 지운다. 외곽선 배율 |
+| `Sun/NeutralSun.cs` | 같은 이름 | 조명의 이름. 활성 문서가 아니어도 따라간다. 타이머에서 예외가 빠져나가지 않는다 |
+| `Sun/FrameCrop.cs` | 같은 이름 | Mac의 System.Drawing에 `ImageAttributes.SetWrapMode`가 없어 Windows에서만 부른다 |
+| `Sun/ViewportFrames.cs` | 같은 이름 | `FrameBuffer` 대신 `ViewCapture`. 어느 표시 모드로 그려졌는지 확인한다 |
+| `Sun/FramePainter.cs`, `PreviewOverlay.cs` | `Export.cs`, `Preview.cs`의 그 부분 | 띠의 글꼴(Mac) |
+| `Sun/PreviewPlayer.cs`, `ExportJob.cs` | `Preview.cs`, `Export.cs`의 그 부분 | `SunSession`을 쓴다. 영상은 뷰 하나만 보고, 한 걸음을 다른 스레드에서 잰다(창의 타이머는 Rhino가 뒤에 있으면 Mac이 늦춘다). 도우미가 없으면 프레임까지 |
+| `Sun/SunService.cs` | `Preview.cs`의 `MotionApi` | 패널과 MCP가 함께 쓰는 하나. 한 장 그림, 기본값, 위치 없음과 바쁨 |
+| `Sun/SunPanel.cs` | `Window.cs` | 창 → 문서별 패널. 좁은 폭 |
+| `Sun/ClockInput.cs`, `LocationDialog.cs`, `PlaybackControls.cs` | 같은 이름 | 글자색과 정렬(Mac) |
+| `Sun/SunEncoder.cs`, `tools/sun-encoder/` | `encoder/Encoder.cs` | Mac은 Swift로 새로 썼다. Windows의 것은 옮기지 않았다 |
+| `Sun/SunSettings.cs`, `SunTools.cs`, `SunCommands.cs` | (새로) | 옵션의 기억(플러그인 설정 `SunOptions`), MCP 도구, `JohoSun` |
+
+옮긴 파일 가운데 원본의 모양을 지킨 것은 `#nullable disable`로 시작한다.
+
+**해의 위치를 쓰는 코드**(일조 시간 같은 것)는 이것을 부른다. 문서를 읽지도 바꾸지도 않고, UI 스레드가 아니어도 된다(200번에 약 22 ms):
+
+```csharp
+var site = SunSite.Read(doc);                       // UI 스레드. site.IsSet이 거짓이면 위치가 없다(SunService.LocationProblem(doc)이 할 말을 준다)
+SunAngle sun = SunPosition.At(site, localTime);     // 현지 시각. 여러 시각이면 IEnumerable<DateTime>을 준다(해 하나로 계산한다)
+// sun.Altitude, sun.Azimuth(도), sun.IsUp, sun.Direction(빛이 나아가는 방향, 모델 좌표, 길이 1). 해를 보는 방향은 -sun.Direction
+```
+
+- 문서 밖에서 만든 `Rhino.Render.Sun`은 정확도가 `Minimum`으로 시작하고 문서의 해는 `Maximum`이다. 다른 값보다 **먼저** `Accuracy = Maximum`을 넣어야 같은 답이 나온다(아니면 고도 0.4°, 방위 3°까지 다르다). 정적 함수 `Sun.SunDirection`도 간이 계산이라 쓰지 않는다.
+- 절기의 날짜는 `Seasons.LocalDate(해, 0~3, site.UtcOffset, site.Latitude)`(0 춘분, 1 하지, 2 추분, 3 동지).
+
+**패널에 구역을 더하기**: `SunPanel`의 생성자에서 `root.AddRow(…)`로 차례대로 쌓는다. 구역 사이는 `Divider()`, 이름표가 있는 줄은 `Row("이름", 칸)`, 폭을 따라가는 칸은 `Stretch(칸, w => …)`(w는 412~640), 좁으면 아래로 접히는 것은 `Fold`. 만드는 동안 잠글 칸은 `editControls`에 넣는다. 이벤트의 몸은 `Safe(() => …)` 안에 둔다. **화면 이벤트와 타이머에서 빠져나간 예외는 Rhino(Mac)를 끝낸다.**
+
+**문서의 해나 표시를 빌리는 일을 더하기**: `SunSession`을 만들고 끝나면 `Dispose`한다. 한 번에 하나만 한다(`SunService.Busy`). 계산만 하는 일은 이것이 필요 없다.
+
+Rhino 8.38(Mac)에서 확인한 것:
+
+- 해 설정의 어떤 값(시각, 켜짐)을 바꿔도 지구 기준점이 해의 위도·경도로 덮인다.
+- `doc.Modified = false`를 넣어도 참으로 읽힌다. 문서를 저장하면 거짓이 된다.
+- 표시 모드를 바꾸거나 그 설정을 고친 같은 걸음에 찍은 그림은 앞의 모드로 그려질 수 있다. 다음 걸음부터 바뀐다. 해를 옮긴 것은 같은 걸음에서도 맞게 나온다.
+- 명령 밖에서 부른 `doc.Undo()`·`Redo()`와 Rhino MCP의 `run_python`은 되돌리기 기록을 열어 둔 채 끝난다. 시험에서는 `EndUndoRecord`로 닫고 이어 간다.
+- 코드로 넣은 `Slider.Value`는 `ValueChanged`를 부르지 않는다(시험에서 사람을 흉내 낼 때).
+- `Button.BackgroundColor`는 어둡게 섞여 흰색이 회색으로 보인다.
 
 ## 도면 도구를 쓰는 순서
 
@@ -279,6 +330,7 @@ dotnet test Joho.sln                                    Rhino 없이 도는 단�
 python3 tools/check/run_check.py                        Rhino 안의 JOHO를 MCP로 검사(시험 모델 + MCP 서버 켜기)
 tools/check/site_map_check.cjs                          대지 패널의 지도 화면만 시험(node로 부른다, Rhino 없음)
 tools/check/site_check.py                               대지 도구의 엔진과 서비스를 Rhino 안에서 시험(run_python으로 부른다, 네트워크 없음)
+tools/check/sun_check.py                                해 도구의 미리보기·취소·실패·저장·되돌리기·패널을 Rhino 안에서 시험(비어 있는 새 문서에서 run_python으로 부른다)
 tools/verify/.venv/bin/python tools/verify/verify_export.py <내보낸 폴더> --preset standard --ctb <J_CTB_100.ctb>
 ```
 
