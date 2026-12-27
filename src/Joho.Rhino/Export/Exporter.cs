@@ -94,6 +94,7 @@ public static class Exporter
                 }
                 results.Add(new ExportResult(frame.Data.Name, Extension(format), path, new FileInfo(path).Length, notes, check));
             }
+            ExportLog.Record(doc, frame);
         }
         if (combinedPdf is not null)
         {

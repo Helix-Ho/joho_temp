@@ -157,7 +157,7 @@
   {"id": "railing", "name": "난간", "ifc": "IfcRailing",
    "note": "난간, 핸드레일.", "cut": "J-STAIR-SUB", "seen": "J-STAIR-SUB"},
   {"id": "furniture", "name": "가구·설비", "ifc": "IfcFurnishingElement, IfcSanitaryTerminal",
-   "note": "가구, 위생기구, 설비.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC"},
+   "note": "가구, 위생기구, 설비, 승강기.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC"},
   {"id": "entourage", "name": "점경", "ifc": "IfcGeographicElement",
    "note": "수목, 차량, 사람. 배경이다: 외곽선을 이루는 덩어리에 들지 않는다.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC", "backdrop": true},
   {"id": "ground", "name": "지형·대지", "ifc": "IfcSite",

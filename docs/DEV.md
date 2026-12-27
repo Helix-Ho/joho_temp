@@ -80,7 +80,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | DXF·DWG의 글자 폭 | Rhino는 MTEXT의 폭(group 41)을 실제 글자보다 두 배쯤 넓게 쓴다(줄바꿈용 상자). 글자 범위를 볼 때 이 값을 쓰면 안 된다 → `verify_export.py`는 표준 글꼴로 직접 잰다 |
 | 플러그인 설정 | `PlugIn.Settings`에 쓴 뒤 `SaveSettings()`를 부르면 Rhino를 껐다 켜도 남는다(회사 연락처 기억에 쓴다) |
 | 화면 캡처 | 표시 모드를 바꾼 직후의 `CaptureToBitmap`은 이전 모드로 찍힐 수 있다(`RhinoApp.Wait()` 뒤에 찍는다) |
-| 은선 제거의 재현성 | 같은 입력에서도 선 조각 수가 한두 개 달라질 수 있다(다중 스레드). 모양은 같다 |
+| 은선 제거의 재현성 | 같은 모델은 같은 도면을 낸다. 한 스레드로 돌리고(`DrawingEngine.Threads = false`, 아래 '은선 계산의 스레드') 개체를 id 순으로 모은다(파일을 다시 열어도 차례가 같다) |
 | 속도 | 시험 모델(개체 85개)에서 도면 한 장 0.3~0.7초. 화면이 꺼져 있으면 macOS가 Rhino를 느리게 돌려 2~3초가 된다 |
 
 ## 수정 2차에서 확인한 동작 (패널의 표, CTB)
@@ -121,6 +121,9 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | 빈 도면의 실행 취소 | 문서 사용자 텍스트는 Rhino의 실행 취소에 들지 않는다. `JohoDoc.SetBlankSheet`가 `AddCustomUndoEvent`로 그 도면 하나의 앞 상태를 적어 둔다(되돌릴 때 반대 방향을 다시 적는다). 확인한 것: 만들기를 되돌리면 목록에서 빠지고 만든 선은 다음 자동 갱신 때 지워진다. 지우기를 되돌리면 장과 주기가 돌아온다. 확인한 한계: 만들기를 되돌려도 레이아웃 페이지는 남는다(단면도 같다) |
 | 지운 도면을 되돌릴 때 | 만든 선은 실행 취소 기록에 없다. `SectionStore.Delete`가 그 도면의 지문을 잊게 해서(`DrawingService.Forget`), 실행 취소로 단면이나 빈 도면이 돌아오면 자동 갱신이 선과 레이아웃을 다시 만든다(단면 199개, 빈 도면 84개가 다시 생기는 것을 확인. 자동 갱신이 꺼져 있으면 갱신 단추로) |
 | 은선 계산의 스레드 | `HiddenLineDrawing.Compute(parameters, multipleThreads)`를 여러 스레드로 돌리면 같은 입력에서도 결과가 달라진다: 선을 끊는 자리, 겹친 모서리의 주인(`Visible` ↔ `Duplicate`), 장면 윤곽(`IsSceneSilhouette`)까지. 한 스레드로 돌리면 같다(280번 확인, 시간 차이 없음). `DrawingEngine.Threads = false`. `Duplicate`는 화면에서 겹치는 조각에 붙고 깊이가 다른 것(뒤에 가려진 모서리)에도 붙는다 |
+| 축선을 비키는 치수 숫자 | `Annotator.Context.ClearNumbers`(계산은 `NumberSpread.Clear`). 요청의 항목을 다 놓고 옛 묶음을 지운 뒤에 한 번 돈다: 축선이 치수보다 나중에 놓이거나 옮겨질 수 있어서다. 이번에 놓은 치수를 보고, 이번에 축선을 놓았으면 그 도면의 모든 치수를 본다. 지금 자리에서 축선이 지나는 숫자만 옮긴다 |
+| 검사 | `CheckService`. 출력 탭의 '검사', `JohoCheck`, `joho_drawing_check`가 함께 쓴다. 뒤처졌는지는 도면을 만들 때 3dm에 적어 둔 지문(`JOHO\drawings`)과 지금의 `DrawingService.Signature`를 견주어 안다. 지문은 Rhino를 다시 켜도 같아야 하므로 `GetHashCode`와 `RuntimeSerialNumber`를 쓰지 않고 개체의 id와 형상의 `DataCRC`로 낸다. 적힌 것이 없는 옛 파일의 도면만 `unknown`이다. 빈 도면은 보지 않는다. 자동 갱신과 내보내기는 전처럼 메모리의 지문을 쓴다: 파일을 연 뒤 처음에는 다시 만든다(다른 버전의 JOHO가 만든 도면일 수 있다) |
+| 내보낸 장의 지문 | `ExportLog`. 같은 모델을 다시 열어 만들면 같은 선이 다른 방향·시작점으로 나오거나 다르게 나뉘었다(문서가 주는 개체의 차례가 바뀐다). 그래서 `DrawingEngine.Collect`가 개체를 id 순으로 모으고, 지문은 선을 마디로 나누어 방향과 차례를 보지 않고 적는다 |
 | 안내문 | `guide/*.md`가 플러그인에 포함된다(`Joho.Guide.<파일>.md`). 파일 이름 앞의 숫자는 순서, 첫 줄은 제목, 둘째 문단은 한 줄 요약 |
 
 ## 검사

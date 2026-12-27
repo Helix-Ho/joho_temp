@@ -210,6 +210,7 @@ public static class Annotator
                 added[type] = added.GetValueOrDefault(type) + 1;
             }
             foreach (var id in old) doc.Objects.Delete(id, true);
+            context.ClearNumbers();
             if (check) context.Check();
         }
         finally
@@ -796,6 +797,7 @@ public static class Annotator
             var style = banded ? EnsureDimStyle(doc, std, Place.Scale, extension, band: true) : extension is null ? DimStyle : EnsureDimStyle(doc, std, Place.Scale, extension);
             // 숫자의 자리(표기의 규칙): 제 구간의 가운데에 놓는다(구간보다 넓어도). 이웃한 숫자와 닿으면 닿지 않을 만큼만 치수선을 따라 서로 밀어 낸다.
             // shift를 준 구간은 준 자리에 고정되고 밀어 내기에서 빠진다(그 양옆은 따로 본다).
+            // 축선이 지나는 숫자는 요청의 항목을 다 놓은 뒤에 비킨다(ClearNumbers): 축선이 치수보다 뒤에 놓일 수 있다.
             // 숫자의 폭은 글자로 미리 잰다: Rhino는 화면에 한 번 그린 뒤에야 치수 글자의 크기를 알려 준다.
             var moves = new double[chain.Count - 1];
             var numberHeight = banded ? d.BandTextHeight : d.TextHeight;
@@ -826,7 +828,9 @@ public static class Annotator
                 // 치수의 평면은 잰 방향과 반대로 놓일 수 있다(세로 치수). +가 뒤 점 쪽이 되게 맞춘다.
                 var sign = dimension.Plane.XAxis * direction >= 0 ? 1.0 : -1.0;
                 dimension.TextPosition = new Point2d(position.X + sign * move, position.Y);
-                Keep(doc.Objects.AddLinearDimension(dimension, Attributes(LayerOf(item, banded ? d.BandLayer : d.Layer))));
+                var attributes = Attributes(LayerOf(item, banded ? d.BandLayer : d.Layer));
+                if (Fixed(index)) attributes.SetUserString(JohoKeys.AnnotationPinned, "1");
+                Keep(doc.Objects.AddLinearDimension(dimension, attributes));
             }
             for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1, moves[i - 1]);
             if (overall)
@@ -849,6 +853,89 @@ public static class Annotator
             if (!dimension.GetTextRectangle(out var corners) || corners is not { Length: >= 2 }) return 0;
             // 그 치수 자신의 스타일로 잰다(검사만 할 때 스타일을 만들거나 고치지 않는다).
             return corners[0].DistanceTo(corners[1]) * (doc.DimStyles.FindId(dimension.DimensionStyleId) ?? DimStyle).DimensionScale;
+        }
+
+        /// <summary>축선으로 그려진 선(기호의 원도)과 치수를 이 도면의 주기에서 모은다.</summary>
+        private (List<(Guid Id, Curve Curve)> Grids, List<(RhinoObject Object, LinearDimension Dim)> Dims) GridsAndDimensions(string sectionId)
+        {
+            var grids = new List<(Guid, Curve)>();
+            var dims = new List<(RhinoObject, LinearDimension)>();
+            // 축선과, 띠에서 축선을 기호까지 잇는 선(기호의 레이어).
+            var gridLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { a.Grid.LineLayer, a.FindSymbol(a.Grid.Symbol).Layer };
+            foreach (var obj in Objects(doc, sectionId))
+            {
+                if (obj.Geometry is LinearDimension dim) dims.Add((obj, dim));
+                else if (obj.Geometry is Curve curve && gridLayers.Contains(doc.Layers[obj.Attributes.LayerIndex].Name)) grids.Add((obj.Id, curve));
+            }
+            return (grids, dims);
+        }
+
+        /// <summary>
+        /// 치수 숫자가 놓인 곳. 숫자는 치수선의 한쪽에만 있다(가로 치수는 위, 세로 치수는 왼쪽: 글자가 바로 읽히는 방향에서 선의 위).
+        /// Along은 글자가 읽히는 방향(왼쪽에서 오른쪽, 세로면 아래에서 위), Low와 High는 Center(치수선 위)에서 Up 쪽으로 잰 글자의 아래와 위.
+        /// </summary>
+        private (Point3d Center, Vector3d Along, Vector3d Up, double Low, double High) NumberSpot(RhinoObject obj, LinearDimension dim)
+        {
+            var d = a.Dimension;
+            var along = dim.Plane.XAxis;
+            if (along.X < -1e-6 || (Math.Abs(along.X) <= 1e-6 && along.Y < 0)) along = -along;
+            return (dim.Plane.PointAt(dim.TextPosition.X, dim.TextPosition.Y), along, new Vector3d(-along.Y, along.X, 0),
+                Mm(0.2), Mm(d.TextGap + (OnBand(obj) ? d.BandTextHeight : d.TextHeight)));
+        }
+
+        private bool OnBand(RhinoObject obj) => doc.Layers[obj.Attributes.LayerIndex].Name.Equals(a.Dimension.BandLayer, StringComparison.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// 축선이 지나는 치수 숫자를 치수선을 따라 옆으로 비킨다(NumberSpread.Clear). shift로 자리를 준 숫자는 건드리지 않는다.
+        /// 이번에 놓은 치수를 보고, 이번에 축선을 놓았으면 이미 있던 치수도 본다(축선은 치수보다 나중에 놓이거나 옮겨질 수 있다).
+        /// 치수선과 나란한 쪽(45도 안쪽)으로 지나는 축선은 옆으로 옮겨서 벗어날 수 없으므로 두고, 검사가 알린다.
+        /// </summary>
+        public void ClearNumbers()
+        {
+            var d = a.Dimension;
+            var (grids, dims) = GridsAndDimensions(frame.Data.Id);
+            if (grids.Count == 0 || dims.Count == 0) return;
+            var created = Created.ToHashSet();
+            var newGrid = grids.Any(g => created.Contains(g.Id));
+            // 한 치수(항목)의 한 치수선에 있는 숫자들이 한 줄이다. 전체 치수는 다른 줄이다.
+            var rows = dims.Where(x => newGrid || created.Contains(x.Object.Id))
+                .Select(x => (x.Object, x.Dim, Spot: NumberSpot(x.Object, x.Dim)))
+                .GroupBy(x => (x.Object.Attributes.GetUserString(JohoKeys.Annotation), x.Object.Attributes.GetUserString(JohoKeys.AnnotationItem),
+                    Math.Round((x.Spot.Center - Point3d.Origin) * x.Spot.Up / Mm(1))));
+            foreach (var group in rows)
+            {
+                var (_, along, up, low, high) = group.First().Spot;
+                double Along(Point3d p) => (p - Point3d.Origin) * along;
+                var row = group.OrderBy(x => Along(x.Spot.Center)).ToList();
+                var level = (row[0].Spot.Center - Point3d.Origin) * up;
+                var crossing = new List<(double From, double To)>();
+                foreach (var (_, curve) in grids)
+                {
+                    Point3d from = curve.PointAtStart, to = curve.PointAtEnd;
+                    double x0 = Along(from), y0 = (from - Point3d.Origin) * up - level, x1 = Along(to), y1 = (to - Point3d.Origin) * up - level;
+                    if (!curve.IsLinear() || Math.Abs(y1 - y0) < Math.Abs(x1 - x0)) continue;
+                    if (Math.Max(y0, y1) <= low || Math.Min(y0, y1) >= high) continue;
+                    // 숫자의 높이를 지나는 부분.
+                    double At(double y) => x0 + (x1 - x0) * (Math.Clamp(y, Math.Min(y0, y1), Math.Max(y0, y1)) - y0) / (y1 - y0);
+                    double p = At(low), q = At(high);
+                    crossing.Add((Math.Min(p, q), Math.Max(p, q)));
+                }
+                if (crossing.Count == 0) continue;
+                var centers = row.Select(x => Along(x.Spot.Center)).ToList();
+                var widths = row.Select(x => TextWidth(d.Format(x.Dim.NumericValue), OnBand(x.Object) ? d.BandTextHeight : d.TextHeight)).ToList();
+                var pinned = row.Select(x => x.Object.Attributes.GetUserString(JohoKeys.AnnotationPinned) is not null).ToList();
+                var placed = NumberSpread.Clear(centers, widths, pinned, crossing, Mm(d.NumberGap));
+                for (var i = 0; i < placed.Length; i++)
+                {
+                    if (Math.Abs(placed[i] - centers[i]) < 1e-6) continue;
+                    var moved = (LinearDimension)row[i].Dim.Duplicate();
+                    var way = moved.Plane.XAxis * along >= 0 ? 1.0 : -1.0;
+                    var at = moved.TextPosition;
+                    moved.UseDefaultTextPoint = false;
+                    moved.TextPosition = new Point2d(at.X + way * (placed[i] - centers[i]), at.Y);
+                    doc.Objects.Replace(row[i].Object.Id, moved, true);
+                }
+            }
         }
 
         /// <summary>
@@ -932,31 +1019,23 @@ public static class Annotator
 
         /// <summary>
         /// 읽기 어려운 치수 숫자를 알린다(고치지는 않는다. 자리는 부르는 쪽이 정한다):
-        /// 같은 치수선 위에서 서로 겹친 숫자(shift로 옮겼거나, 따로 보낸 두 치수가 한 선에서 만날 때), 축선이 지나가는 숫자.
+        /// 같은 치수선 위에서 서로 겹친 숫자(shift로 옮겼거나, 따로 보낸 두 치수가 한 선에서 만날 때),
+        /// ClearNumbers가 비키지 못한 숫자(shift로 고정했거나, 축선이 치수선과 나란할 때).
         /// 구간보다 넓은 숫자는 알리지 않는다: 제 구간의 가운데에 놓이는 것이 규칙이다.
         /// </summary>
         public void CheckDimensionText(string sectionId)
         {
             var d = a.Dimension;
-            var grids = new List<(Guid Id, Curve Curve)>();
-            var dims = new List<(Guid Id, LinearDimension Dim)>();
-            // 축선과, 띠에서 축선을 기호까지 잇는 선(기호의 레이어).
-            var gridLayers = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { a.Grid.LineLayer, a.FindSymbol(a.Grid.Symbol).Layer };
-            foreach (var obj in Objects(doc, sectionId))
-            {
-                if (obj.Geometry is LinearDimension dim) dims.Add((obj.Id, dim));
-                else if (obj.Geometry is Curve curve && gridLayers.Contains(doc.Layers[obj.Attributes.LayerIndex].Name)) grids.Add((obj.Id, curve));
-            }
+            var (grids, dims) = GridsAndDimensions(sectionId);
             var created = Created.ToHashSet();
             // 숫자의 자리(가운데, 치수선 방향, 반 폭). 숫자의 폭은 문서에 넣은 뒤에 잰다.
             var numbers = new List<(Guid Id, string Text, Point3d Center, Vector3d Along, double Half)>();
-            foreach (var (id, dim) in dims)
+            foreach (var (obj, dim) in dims)
             {
                 var half = TextWidth(dim) / 2;
                 if (half <= 0) continue;
-                var axis = dim.Plane.XAxis;
-                if (axis.X < -1e-6 || (Math.Abs(axis.X) <= 1e-6 && axis.Y < 0)) axis = -axis;
-                numbers.Add((id, dim.PlainText, dim.Plane.PointAt(dim.TextPosition.X, dim.TextPosition.Y), axis, half));
+                var spot = NumberSpot(obj, dim);
+                numbers.Add((obj.Id, dim.PlainText, spot.Center, spot.Along, half));
             }
             var touching = new List<string>();
             for (var i = 0; i < numbers.Count; i++)
@@ -977,21 +1056,12 @@ public static class Annotator
                 Warnings.Add($"치수 숫자끼리 겹칩니다: {string.Join(", ", touching.Distinct().Take(6))}. shift로 옮긴 숫자면 값을 고치거나 빼고(주지 않으면 JOHO가 닿지 않게 놓는다), 따로 보낸 두 치수가 한 선에서 만난 것이면 한 치수로 이으세요.");
             if (grids.Count == 0) return;
             var crossed = new List<string>();
-            foreach (var (id, dim) in dims)
+            foreach (var (obj, dim) in dims)
             {
                 var half = TextWidth(dim) / 2;
                 if (half <= 0) continue;
-                var plane = dim.Plane;
-                var at = dim.TextPosition;
-                // 숫자는 치수선의 한쪽에만 있다(가로 치수는 위, 세로 치수는 왼쪽: 글자가 바로 읽히는 방향에서 선의 위). 그 자리만 본다:
-                // 치수선 바로 옆을 반대쪽으로 지나는 축선은 숫자를 지나가지 않는다.
-                var onBand = doc.Objects.FindId(id) is { } obj && doc.Layers[obj.Attributes.LayerIndex].Name.Equals(d.BandLayer, StringComparison.OrdinalIgnoreCase);
-                var along = plane.XAxis;
-                // 글자가 읽히는 방향: 왼쪽에서 오른쪽, 세로면 아래에서 위.
-                if (along.X < -1e-6 || (Math.Abs(along.X) <= 1e-6 && along.Y < 0)) along = -along;
-                var up = new Vector3d(-along.Y, along.X, 0);
-                var center = plane.PointAt(at.X, at.Y);
-                double low = Mm(0.2), high = Mm(d.TextGap + (onBand ? d.BandTextHeight : d.TextHeight));
+                // 숫자가 있는 자리만 본다: 치수선 바로 옆을 반대쪽으로 지나는 축선은 숫자를 지나가지 않는다.
+                var (center, along, up, low, high) = NumberSpot(obj, dim);
                 var box = new Polyline
                 {
                     center - along * half + up * low, center + along * half + up * low,
@@ -999,14 +1069,14 @@ public static class Annotator
                 }.ToNurbsCurve();
                 foreach (var (gridId, curve) in grids)
                 {
-                    if (!created.Contains(id) && !created.Contains(gridId)) continue;
+                    if (!created.Contains(obj.Id) && !created.Contains(gridId)) continue;
                     if (Rhino.Geometry.Intersect.Intersection.CurveCurve(box, curve, 0.01, 0.01).Count == 0) continue;
                     crossed.Add(dim.PlainText);
                     break;
                 }
             }
             if (crossed.Count > 0)
-                Warnings.Add($"축선이 치수 숫자를 지나갑니다: {string.Join(", ", crossed.Distinct().Take(6))}. 그 치수의 shift로 숫자를 옆으로 옮기세요(종이에서 왼쪽→오른쪽·아래→위 순서의 구간마다 종이 mm, +는 오른쪽·위, 전체 치수는 마지막 값).");
+                Warnings.Add($"축선이 치수 숫자를 지나갑니다: {string.Join(", ", crossed.Distinct().Take(6))}. shift로 고정한 숫자면 값을 고치거나 빼고(주지 않으면 JOHO가 비킨다), 치수선과 나란한 축선이면 치수선의 자리를 옮기세요(shift는 종이에서 왼쪽→오른쪽·아래→위 순서의 구간마다 종이 mm, +는 오른쪽·위, 전체 치수는 마지막 값).");
         }
 
         private void AddGrid(JsonObject item)
@@ -1415,8 +1485,9 @@ public static class Annotator
         }
 
         /// <summary>
-        /// 여러 줄 주기(벽체·바닥의 구성): 가리키는 점마다 점을 찍고, 그 점들을 지나 'to'까지 선을 긋고,
-        /// 'to'에서 세운 선에 줄마다 눈금과 글자를 놓는다. 첫 줄이 'to'의 높이이고 아래로(grow: up이면 위로) 쌓인다.
+        /// 여러 줄 주기(벽체·지붕의 재료 표기): 켜마다 가리키는 점을 찍고, 그 점들을 지나 'to'까지 선을 긋고,
+        /// 'to'에서 세운 선에 줄마다 눈금과 글자를 놓는다. 글은 점의 차례대로이고(texts[i]가 points[i]의 재료) 줄은 아래에서 위로 쌓인다:
+        /// 첫 점의 글이 'to'의 높이에 있는 맨 아래 줄이다(사용자가 정한 관례). grow: down이면 첫 줄에서 아래로 쌓인다.
         /// </summary>
         private void AddNotes(JsonObject item)
         {
@@ -1429,8 +1500,8 @@ public static class Annotator
             if (texts.Count == 0) throw new ArgumentException("texts가 비어 있습니다.");
             var side = item.Str("side") ?? "right";
             if (side is not ("left" or "right")) throw new ArgumentException("side는 left 또는 right입니다(글자가 놓이는 쪽).");
-            var grow = item.Str("grow") ?? "down";
-            if (grow is not ("down" or "up")) throw new ArgumentException("grow는 down 또는 up입니다(줄이 쌓이는 쪽).");
+            var grow = item.Str("grow") ?? "up";
+            if (grow is not ("down" or "up")) throw new ArgumentException("grow는 up 또는 down입니다(줄이 쌓이는 쪽).");
             double sign = side == "right" ? 1 : -1, step = (grow == "down" ? -1 : 1) * Mm(l.LineSpacing);
             var layer = LayerOf(item, l.Layer);
             BeginGroup();

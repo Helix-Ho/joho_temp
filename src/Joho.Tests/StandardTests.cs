@@ -249,6 +249,39 @@ public class NumberSpreadTests
         Assert.Equal(0, placed.Zip(centers, (p, c) => p - c).Sum(), 6);
     }
 
+    private static double[] Clear(double[] centers, double[] widths, double[] lines, params int[] pinned) =>
+        NumberSpread.Clear(centers, widths, centers.Select((_, i) => pinned.Contains(i)).ToArray(), lines.Select(x => (x, x)).ToArray(), 100);
+
+    [Fact]
+    public void 축선이_지나는_숫자는_덜_움직이는_쪽으로_닿지_않을_만큼만_비킨다()
+    {
+        // 폭 300, 간격 100: 축선에서 250 떨어진 자리.
+        Assert.Equal(new[] { 1250.0 }, Clear(new[] { 1020.0 }, new[] { 300.0 }, new[] { 1000.0 }));
+        Assert.Equal(new[] { 750.0 }, Clear(new[] { 980.0 }, new[] { 300.0 }, new[] { 1000.0 }));
+        // 같으면 +쪽(종이에서 오른쪽·위).
+        Assert.Equal(new[] { 1250.0 }, Clear(new[] { 1000.0 }, new[] { 300.0 }, new[] { 1000.0 }));
+        // 지나지 않으면 가까워도 그대로다.
+        Assert.Equal(new[] { 1160.0 }, Clear(new[] { 1160.0 }, new[] { 300.0 }, new[] { 1000.0 }));
+        // 비킨 자리를 다른 축선이 지나면 그 축선까지 벗어난 자리로 견준다: 오른쪽은 1640, 왼쪽은 750.
+        Assert.Equal(new[] { 750.0 }, Clear(new[] { 1020.0 }, new[] { 300.0 }, new[] { 1000.0, 1390 }));
+    }
+
+    [Fact]
+    public void 비킨_숫자가_이웃에_닿으면_이웃도_같은_쪽으로_밀린다()
+    {
+        var placed = Clear(new[] { 600.0, 1010, 1420, 9000 }, new[] { 300.0, 300, 300, 300 }, new[] { 1000.0 });
+        Assert.Equal(new[] { 600.0, 1250, 1650, 9000 }, placed);
+        // 밀린 자리를 축선이 지나면 그 축선도 벗어난다.
+        Assert.Equal(new[] { 1250.0, 1950 }, Clear(new[] { 1010.0, 1420 }, new[] { 300.0, 300 }, new[] { 1000.0, 1700 }));
+    }
+
+    [Fact]
+    public void 손으로_자리를_정한_숫자는_비키지도_밀리지도_않는다()
+    {
+        Assert.Equal(new[] { 1000.0 }, Clear(new[] { 1000.0 }, new[] { 300.0 }, new[] { 1000.0 }, 0));
+        Assert.Equal(new[] { 1250.0, 1420 }, Clear(new[] { 1010.0, 1420 }, new[] { 300.0, 300 }, new[] { 1000.0 }, 1));
+    }
+
     [Fact]
     public void 표제란의_개정_칸은_다섯_줄이고_맨_위_칸이_첫_줄이다()
     {

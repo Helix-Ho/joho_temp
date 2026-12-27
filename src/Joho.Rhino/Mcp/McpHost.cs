@@ -39,6 +39,7 @@ public static class McpHost
         "(3) Free: anything else, drawn by you on JOHO::도면::J-… layers (joho_guide topic=freehand). Tiers 2 and 3 survive regeneration and are exported. " +
         "Everything is layer-centric: Rhino layers are linked to drawing classes (joho_layers_update); objects carry no JOHO data, so never tag objects. " +
         "Which drawings to make, where to cut, where grid lines and levels sit, the scales, where a drawing sits on its sheet and what to annotate follow the design and are your judgement: JOHO gives no values for them. " +
+        "joho_drawing_check lists what may be worth a look before an export (unlinked layers, sheets changed since the last export, marks to missing sheets); it is optional. " +
         "Shapes (layers, text heights, symbol sizes) come from the standard, do not invent them. " +
         "Lengths are millimetres. With more than one document open, pass document_id (from joho_context) to every call. " +
         "Do not guess a class for a layer whose purpose is unclear; leave it unclassified and tell the user.";

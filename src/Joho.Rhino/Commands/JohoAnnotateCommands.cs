@@ -257,7 +257,10 @@ public sealed class JohoDetailCommand : Command
     }
 }
 
-/// <summary>JohoNotes: 여러 줄 주기(벽체·바닥의 구성). 가리키는 점들(Enter로 끝), 첫 줄의 자리, 줄마다의 글자(빈 줄로 끝). MCP의 notes 항목과 같다.</summary>
+/// <summary>
+/// JohoNotes: 여러 줄 주기(벽체·지붕의 재료 표기). 켜마다 가리키는 점(Enter로 끝), 맨 아래 줄의 자리, 점의 차례대로 재료(빈 줄로 끝). MCP의 notes 항목과 같다.
+/// 첫 점의 글이 맨 아래 줄이고 위로 쌓인다.
+/// </summary>
 public sealed class JohoNotesCommand : Command
 {
     public override string EnglishName => "JohoNotes";
@@ -281,14 +284,14 @@ public sealed class JohoNotesCommand : Command
             picked.Add(new Point3d(more.Point().X, more.Point().Y, 0));
         }
         var to = new GetPoint();
-        to.SetCommandPrompt("첫 줄의 자리 (오른쪽에 찍으면 글자가 오른쪽으로, 왼쪽이면 왼쪽으로)");
+        to.SetCommandPrompt("맨 아래 줄(첫 점의 글)의 자리. 나머지는 위로 쌓인다 (오른쪽에 찍으면 글자가 오른쪽으로, 왼쪽이면 왼쪽으로)");
         to.SetBasePoint(picked[^1], true);
         to.DrawLineFromPoint(picked[^1], true);
         if (to.Get() != GetResult.Point) return Result.Cancel;
         var texts = new JsonArray();
         while (true)
         {
-            if (AnnotateCommand.AskText($"{texts.Count + 1}번째 줄의 글자 (Enter로 끝)", true, out var row) != Result.Success) return Result.Cancel;
+            if (AnnotateCommand.AskText($"{texts.Count + 1}번째 점의 글자, 아래에서 {texts.Count + 1}번째 줄 (Enter로 끝)", true, out var row) != Result.Success) return Result.Cancel;
             if (row.Length == 0) break;
             texts.Add(row);
         }

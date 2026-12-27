@@ -14,6 +14,10 @@ public static class JohoKeys
     public const string Settings = "settings";
     /// <summary>빈 도면(단면 없는 도면)들의 데이터(JSON 배열). 자르는 면이 없으므로 3D에 놓이는 개체도 없다.</summary>
     public const string Sheets = "sheets";
+    /// <summary>마지막으로 내보낸 장마다의 지문(JSON 객체: 단면 id → 지문). 그 뒤로 내용이 달라진 장을 아는 데 쓴다.</summary>
+    public const string Exports = "exports";
+    /// <summary>도면을 마지막으로 만든 때의 지문(JSON 객체: 단면 id → 지문). 파일을 다시 연 뒤에도 모델이나 설정이 그 뒤로 바뀌었는지 안다.</summary>
+    public const string Drawings = "drawings";
 
     // 모델 레이어의 사용자 문자열
     public const string LayerClass = "joho.class";
@@ -31,6 +35,8 @@ public static class JohoKeys
     public const string AnnotationItem = "joho.anno.item";
     /// <summary>그 묶음을 놓을 때 준 around(JSON). 주지 않았으면 없다.</summary>
     public const string AnnotationAround = "joho.anno.around";
+    /// <summary>shift로 자리를 정한 치수 숫자. 축선이 지나도 JOHO가 비키지 않는다.</summary>
+    public const string AnnotationPinned = "joho.anno.pinned";
 
     /// <summary>생성된 개체 중 도곽(틀과 고정 글자)에 붙는 표식. CAD로 내보낼 때 블록 하나로 바꾼다.</summary>
     public const string Part = "joho.part";

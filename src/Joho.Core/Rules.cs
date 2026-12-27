@@ -100,7 +100,8 @@ public static class SectionDefaults
 
 /// <summary>
 /// 이어진 치수의 숫자가 놓이는 자리. 규칙은 둘이다:
-/// 숫자는 제 구간의 가운데에 놓는다(구간보다 넓어도). 이웃한 숫자와 닿으면 닿지 않을 만큼만 치수선을 따라 서로 밀어 낸다.
+/// 숫자는 제 구간의 가운데에 놓는다(구간보다 넓어도). 이웃한 숫자와 닿으면 닿지 않을 만큼만 치수선을 따라 서로 밀어 낸다(Place).
+/// 그 자리를 축선이 지나면 축선의 가까운 쪽 옆으로 비킨다(Clear).
 /// </summary>
 public static class NumberSpread
 {
@@ -133,6 +134,46 @@ public static class NumberSpread
         {
             for (var k = 0; k < count; k++, index++)
                 result[index] = count == 1 ? centers[index] : sum / count + offset[index];
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// 축선이 지나는 숫자를 비킨다: 축선에서 gap만큼 떨어질 때까지, 덜 움직이는 쪽으로(같으면 +쪽).
+    /// 비킨 숫자가 이웃 숫자에 닿으면 그 이웃도 같은 쪽으로 닿지 않을 만큼만 밀린다. 축선이 지나지 않고 밀리지도 않은 숫자는 그대로다.
+    /// </summary>
+    /// <param name="centers">한 치수선 위의 숫자들의 가운데(작은 것부터).</param>
+    /// <param name="pinned">손으로 자리를 정한 숫자. 비키지도 밀리지도 않는다.</param>
+    /// <param name="lines">축선이 숫자의 높이를 지나는 구간(치수선을 따라 잰 자리. 치수선에 직각인 축선이면 From = To).</param>
+    public static double[] Clear(IReadOnlyList<double> centers, IReadOnlyList<double> widths, IReadOnlyList<bool> pinned,
+        IReadOnlyList<(double From, double To)> lines, double gap)
+    {
+        const double tolerance = 1e-6;
+        var result = centers.ToArray();
+        // 이 자리의 숫자를 지나는 축선들을 way 쪽으로 다 벗어난 자리. 지나는 축선이 없으면 그 자리 그대로다.
+        double Beyond(double at, int index, int way)
+        {
+            var half = widths[index] / 2;
+            for (var i = 0; i < lines.Count; i++)
+            {
+                foreach (var (from, to) in lines)
+                    if (from < at + half - tolerance && to > at - half + tolerance) at = way > 0 ? to + half + gap : from - half - gap;
+            }
+            return at;
+        }
+        for (var i = 0; i < result.Length; i++)
+        {
+            if (pinned[i]) continue;
+            double right = Beyond(result[i], i, 1), left = Beyond(result[i], i, -1);
+            if (right == left) continue;
+            var way = right - result[i] <= result[i] - left + tolerance ? 1 : -1;
+            result[i] = way > 0 ? right : left;
+            for (var k = i + way; k >= 0 && k < result.Length && !pinned[k]; k += way)
+            {
+                var room = result[k - way] + way * ((widths[k - way] + widths[k]) / 2 + gap);
+                if (way * (result[k] - room) >= -tolerance) break;
+                result[k] = Beyond(room, k, way);
+            }
         }
         return result;
     }

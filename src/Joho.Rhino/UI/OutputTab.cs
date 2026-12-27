@@ -4,6 +4,7 @@ using Joho.Data;
 using Joho.Drawing;
 using Joho.Export;
 using Joho.Mcp;
+using Joho.Services;
 using Rhino;
 
 namespace Joho.UI;
@@ -20,6 +21,8 @@ internal sealed class OutputTab : Panel
     private readonly Button folderButton = new() { Text = "폴더…" };
     private readonly Button exportButton = new() { Text = "내보내기" };
     private readonly Label exportStatus = new() { Wrap = WrapMode.Word };
+    private readonly Button checkButton = new() { Text = "검사" };
+    private readonly Label checkStatus = new() { Wrap = WrapMode.Word };
     private readonly CheckBox combinedBox = new() { Text = "PDF 한 파일로도 묶기 (도면 번호 순)" };
     private readonly CheckBox mcpToggle = new() { Text = "MCP 서버 켜기 (이 컴퓨터 안에서만)" };
     private readonly Label mcpStatus = new() { Wrap = WrapMode.Word };
@@ -54,6 +57,7 @@ internal sealed class OutputTab : Panel
         };
         folderButton.Click += (_, _) => PickFolder();
         exportButton.Click += (_, _) => RunExport();
+        checkButton.Click += (_, _) => RunCheck();
         mcpToggle.CheckedChanged += (_, _) =>
         {
             if (filling) return;
@@ -81,6 +85,8 @@ internal sealed class OutputTab : Panel
         body.Items.Add(new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(folderBox, true), folderButton) } });
         body.Items.Add(exportButton);
         body.Items.Add(exportStatus);
+        body.Items.Add(checkButton);
+        body.Items.Add(checkStatus);
         body.Items.Add(new Label { Text = "AI 연결", Font = SystemFonts.Bold() });
         body.Items.Add(mcpToggle);
         body.Items.Add(mcpStatus);
@@ -165,6 +171,13 @@ internal sealed class OutputTab : Panel
             }
             finally { exportButton.Enabled = true; }
         });
+    }
+
+    private void RunCheck()
+    {
+        if (Doc is not { } doc) return;
+        try { checkStatus.Text = CheckService.Run(doc).Text(); }
+        catch (Exception error) { checkStatus.Text = "검사하지 못했습니다: " + error.Message; }
     }
 
     private void OnMcpState() => Application.Instance.AsyncInvoke(ShowMcpState);

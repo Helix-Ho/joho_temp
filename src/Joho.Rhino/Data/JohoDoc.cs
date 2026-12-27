@@ -130,6 +130,24 @@ public static class JohoDoc
         RaiseChanged(doc, JohoChange.Sections);
     }
 
+    // ---- 장마다의 지문 (JohoKeys.Drawings = 만든 때, JohoKeys.Exports = 마지막으로 내보낸 때)
+
+    public static Dictionary<string, string> GetPrints(RhinoDoc doc, string entry)
+    {
+        try { return System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(Read(doc, entry) ?? "{}") ?? new(); }
+        catch (System.Text.Json.JsonException) { return new(); }
+    }
+
+    /// <summary>장 하나의 지문을 적는다. null이면 지운다.</summary>
+    public static void SetPrint(RhinoDoc doc, string entry, string sectionId, string? print)
+    {
+        var prints = GetPrints(doc, entry);
+        if (prints.GetValueOrDefault(sectionId) == print) return;
+        if (print is null) prints.Remove(sectionId);
+        else prints[sectionId] = print;
+        Write(doc, entry, prints.Count == 0 ? null : System.Text.Json.JsonSerializer.Serialize(prints));
+    }
+
     // ---- 표제란의 회사 연락처
 
     private static FieldDef? ContactField(RhinoDoc doc) =>

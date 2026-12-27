@@ -1,3 +1,6 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using Joho.Data;
 using Rhino;
 using Rhino.DocObjects;
@@ -30,18 +33,21 @@ public static class DrawingService
     /// <summary>
     /// 도면에 영향을 주는 것 전부의 지문. 같으면 다시 만들어도 같은 도면이 나온다.
     /// (범위 안의 개체와 그 분류, 단면의 형상과 데이터, 표준, 설정, 공사명)
+    /// 도면과 함께 3dm에 적히므로 Rhino를 다시 켜도 같은 값이어야 한다.
     /// </summary>
     public static string Signature(RhinoDoc doc, SectionFrame frame, EngineInput input)
     {
         var p = frame.Plane;
         var settings = JohoDoc.GetSettings(doc);
-        return string.Join("|",
+        static string N(params double[] values) => string.Join(",", values.Select(v => (Math.Round(v, 6) + 0.0).ToString("r", CultureInfo.InvariantCulture)));
+        var all = string.Join("|",
             input.Signature.ToString("x"), input.Items.Count,
-            p.Origin, p.XAxis, p.YAxis, frame.Width.ToString("r"), frame.Height.ToString("r"), frame.Depth.ToString("r"),
+            N(p.OriginX, p.OriginY, p.OriginZ, p.XAxis.X, p.XAxis.Y, p.XAxis.Z, p.YAxis.X, p.YAxis.Y, p.YAxis.Z, frame.Width, frame.Height, frame.Depth),
             frame.Data.ToJson(), settings.Unclassified, JohoDoc.GetProject(doc).ToJson(), string.Join("\n", JohoDoc.GetContact(doc)),
-            JohoDoc.HasCustomStandard(doc) ? JohoDoc.GetStandard(doc).ToJson().GetHashCode() : 0,
-            doc.ModelAbsoluteTolerance.ToString("r"),
+            JohoDoc.HasCustomStandard(doc) ? JohoDoc.GetStandard(doc).ToJson() : "",
+            N(doc.ModelAbsoluteTolerance),
             doc.LayoutSpaceAnnotationScalingEnabled);
+        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(all)))[..32].ToLowerInvariant();
     }
 
     /// <summary>단면 하나의 도면을 (다시) 만든다. 끝날 때까지 기다린다.</summary>
@@ -66,17 +72,32 @@ public static class DrawingService
         catch (Exception error) when (error is ArgumentException or InvalidOperationException) { result.Warnings.Add("축선·레벨을 놓지 못했습니다: " + error.Message); }
         result.Warnings.AddRange(Annotator.Check(doc, written));
         Signatures[key] = Signature(doc, written, input);
+        // 빈 도면에는 모델에서 나오는 것이 없어 뒤처질 것이 없다.
+        if (!written.Blank) JohoDoc.SetPrint(doc, JohoKeys.Drawings, written.Data.Id, Signatures[key]);
         return result;
     }
 
+    /// <summary>
+    /// 다시 만들지 않아도 되는가(자동 갱신, 내보내기). 이 파일을 연 뒤로 만든 도면만 그렇다:
+    /// 파일에 적힌 지문은 어느 버전의 JOHO가 만들었는지까지는 모르므로, 연 뒤 처음에는 다시 만든다.
+    /// </summary>
     internal static bool IsCurrent(RhinoDoc doc, SectionFrame frame, EngineInput input) =>
         Signatures.TryGetValue((doc.RuntimeSerialNumber, frame.Data.Id), out var last) && last == Signature(doc, frame, input);
+
+    /// <summary>모델이나 설정이 도면을 만든 뒤로 바뀌었는가. 3dm에 적어 둔 지문과 견준다. 적힌 것이 없으면(전의 JOHO로 만든 도면) null.</summary>
+    internal static bool? IsBehind(RhinoDoc doc, SectionFrame frame)
+    {
+        if (frame.Blank) return false;
+        if (!JohoDoc.GetPrints(doc, JohoKeys.Drawings).TryGetValue(frame.Data.Id, out var made)) return null;
+        return made != Signature(doc, frame, DrawingEngine.Collect(doc, frame, materialize: false));
+    }
 
     /// <summary>이 도면을 만든 기억을 지운다. 다음에 자동 갱신이 볼 때 다시 만든다.</summary>
     internal static void Forget(RhinoDoc doc, string sectionId)
     {
         Results.Remove((doc.RuntimeSerialNumber, sectionId));
         Signatures.Remove((doc.RuntimeSerialNumber, sectionId));
+        JohoDoc.SetPrint(doc, JohoKeys.Drawings, sectionId, null);
     }
 
     internal static void Forget(uint docSerial)

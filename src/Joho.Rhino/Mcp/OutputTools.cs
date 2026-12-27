@@ -131,6 +131,30 @@ internal static class OutputTools
                 ["section"] = Prop("string", "Section id or name."),
                 ["dpi"] = Prop("integer", "50–300. Default 110 (about 1800 px wide)."),
             }, ["section"], readOnly: true, DrawingImage);
+
+        McpHost.Add("joho_drawing_check",
+            "List facts worth knowing before an export; nothing is judged, changed or regenerated, and every list is empty when there is nothing to report. " +
+            "unclassified: model layers that hold objects but are not linked to a class. " +
+            "stale: drawings not regenerated since the model or a setting changed (reason 'changed'); 'unknown' = made by an older JOHO that left no record to compare. Blank sheets are never listed. " +
+            "not_exported: sheets whose content (linework and annotations; the title block is not compared) differs from the last export ('changed'), or that were never exported ('never'). " +
+            "marks: section_mark and detail_mark items whose 'sheet' is not the DWG NO. of any drawing in this file.",
+            new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true, DrawingCheck);
+    }
+
+    private static JsonNode DrawingCheck(JsonObject args)
+    {
+        var report = CheckService.Run(CoreTools.Doc(args));
+        static JsonArray List<T>(IEnumerable<T> rows, Func<T, JsonObject> node) => new(rows.Select(r => (JsonNode?)node(r)).ToArray());
+        return new JsonObject
+        {
+            ["unclassified"] = List(report.Unclassified, r => new JsonObject { ["layer"] = r.Layer, ["objects"] = r.Objects }),
+            ["stale"] = List(report.Stale, r => new JsonObject { ["section"] = r.Id, ["sheet"] = r.Sheet, ["reason"] = r.Known ? "changed" : "unknown" }),
+            ["not_exported"] = List(report.NotExported, r => new JsonObject { ["section"] = r.Id, ["sheet"] = r.Sheet, ["reason"] = r.Before ? "changed" : "never" }),
+            ["marks"] = List(report.Marks, r => new JsonObject
+            {
+                ["section"] = r.Id, ["sheet"] = r.Sheet, ["set"] = r.Set, ["type"] = r.Type, ["name"] = r.Name, ["points_to"] = r.Number,
+            }),
+        };
     }
 
     private static JsonNode SettingsUpdate(JsonObject args)

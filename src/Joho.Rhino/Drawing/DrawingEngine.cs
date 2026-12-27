@@ -41,16 +41,26 @@ public sealed class EngineInput
     public ulong Signature { get; private set; } = 14695981039346656037UL;
     private bool materialized;
 
-    internal void Mix(ulong value)
+    internal void Mix(ulong value) => Signature = Mix(Signature, value);
+
+    // 이 값은 3dm에 적히므로 Rhino를 다시 켜도 같아야 한다. GetHashCode와 RuntimeSerialNumber는 켤 때마다 달라 쓰지 않는다.
+    internal static ulong Mix(ulong hash, ulong value)
     {
         unchecked
         {
             for (var i = 0; i < 8; i++)
             {
-                Signature ^= (value >> (i * 8)) & 0xFF;
-                Signature *= 1099511628211UL;
+                hash ^= (value >> (i * 8)) & 0xFF;
+                hash *= 1099511628211UL;
             }
         }
+        return hash;
+    }
+
+    internal static ulong Mix(ulong hash, ReadOnlySpan<byte> bytes)
+    {
+        foreach (var b in bytes) hash = unchecked((hash ^ b) * 1099511628211UL);
+        return hash;
     }
 
     /// <summary>문서의 형상을 복사해 계산에 쓸 수 있게 한다. UI 스레드에서 불러야 한다.</summary>
@@ -120,6 +130,24 @@ public static class DrawingEngine
 
     // ---- 문서에서 개체 모으기 (UI 스레드)
 
+    private static readonly Dictionary<uint, ulong> ObjectKeys = new();
+
+    /// <summary>개체의 id와 형상에서 낸 값. 형상이 바뀐 개체는 RuntimeSerialNumber가 새것이므로 켜 있는 동안은 한 번만 낸다.</summary>
+    private static ulong ObjectKey(RhinoObject obj)
+    {
+        if (ObjectKeys.TryGetValue(obj.RuntimeSerialNumber, out var known)) return known;
+        var key = EngineInput.Mix(14695981039346656037UL, obj.Id.ToByteArray());
+        if (obj is InstanceObject instance)
+        {
+            var xform = instance.InstanceXform;
+            for (var i = 0; i < 16; i++) key = EngineInput.Mix(key, (ulong)BitConverter.DoubleToInt64Bits(xform[i / 4, i % 4] + 0.0));
+        }
+        else key = EngineInput.Mix(key, obj.Geometry.DataCRC(0));
+        return ObjectKeys[obj.RuntimeSerialNumber] = key;
+    }
+
+    private static ulong ClassKey(ClassDef? cls) => cls is null ? 0 : EngineInput.Mix(0, System.Text.Encoding.UTF8.GetBytes(cls.Id));
+
     /// <param name="materialize">false면 형상을 복사하지 않는다(Signature만 볼 때). 계산 전에 Materialize를 부른다.</param>
     public static EngineInput Collect(RhinoDoc doc, SectionFrame frame, bool cutOnly = false, bool materialize = true)
     {
@@ -153,7 +181,7 @@ public static class DrawingEngine
                 tall = new BoundingBox(new Point3d(tall.Min.X, tall.Min.Y, -VerticalReach), new Point3d(tall.Max.X, tall.Max.Y, VerticalReach));
                 if (!frame.Touches(new BoundingBox(tall.GetCorners(), toFrame), tol)) return;
                 input.Mix(key);
-                input.Mix((ulong)cls.Id.GetHashCode());
+                input.Mix(ClassKey(cls));
                 input.Items.Add(new EngineItem { Source = geometry, Xform = xform, Transformed = !isIdentity, Class = cls });
                 return;
             }
@@ -168,13 +196,13 @@ public static class DrawingEngine
             // 절단면만 볼 때는 평면과 만나는 것만 있으면 된다.
             if (cutOnly && (box.Min.Z > tol || box.Max.Z < -tol)) return;
             input.Mix(key);
-            input.Mix((ulong)(cls?.Id.GetHashCode() ?? 0));
+            input.Mix(ClassKey(cls));
             input.Items.Add(new EngineItem { Source = geometry, Xform = xform, Transformed = !isIdentity, Class = cls });
         }
 
         void AddObject(RhinoObject obj, Transform xform, bool isIdentity, int depth, ulong key)
         {
-            key = unchecked(key * 1000003UL + obj.RuntimeSerialNumber);
+            key = EngineInput.Mix(key, ObjectKey(obj));
             if (obj is InstanceObject instance)
             {
                 if (depth > 8) return;
@@ -198,7 +226,9 @@ public static class DrawingEngine
             NormalObjects = true, LockedObjects = true, HiddenObjects = false, DeletedObjects = false,
             IncludeLights = false, IncludeGrips = false, VisibleFilter = true, ActiveObjects = true, ReferenceObjects = true,
         };
-        foreach (var obj in doc.Objects.GetObjectList(enumerate))
+        // 은선 계산은 개체의 차례에 따라 같은 선을 다르게 나눈다. 문서가 주는 차례는 파일을 다시 열면 바뀌므로 id 순으로 모은다
+        // (다시 열어 만든 도면이 전과 같아야 뒤처진 도면과 내보낸 뒤 달라진 장을 안다).
+        foreach (var obj in doc.Objects.GetObjectList(enumerate).OrderBy(o => o.Id))
         {
             if (obj.ObjectType is ObjectType.ClipPlane or ObjectType.Annotation or ObjectType.Hatch or ObjectType.Point
                 or ObjectType.PointSet or ObjectType.TextDot or ObjectType.Detail or ObjectType.Light or ObjectType.Grip) continue;

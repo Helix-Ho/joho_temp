@@ -27,11 +27,45 @@ def check(name, ok, detail=""):
         failures.append(name)
 
 
+def near_zero(value):
+    return value is not None and abs(value) < 0.15
+
+
 def must(tool, args=None):
     value, failed = call(tool, args or {})
     if failed:
         raise SystemExit("%s failed: %s" % (tool, value))
     return value
+
+
+def entities(section, codes):
+    """그 도면을 DXF로 내보내 개체마다 {코드: 값}으로 읽는다(코드마다 첫 값). 값은 글자 그대로다."""
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [section], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    found = []
+    for code, value in zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2])):
+        if code == "0":
+            found.append({"0": value})
+        elif found and code in codes:
+            found[-1].setdefault(code, value)
+    return found
+
+
+def numbers_in(section):
+    """가로 치수의 숫자: 잰 길이 → 구간의 가운데에서 옮겨진 거리(종이 mm)."""
+    scale = next(x["scale"] for x in must("joho_section_list")["sections"] if x["name"] == section)
+    placed = {}
+    for e in entities(section, ("11", "13", "14")):
+        if e["0"] != "DIMENSION":
+            continue
+        a, b = float(e["13"]), float(e["14"])
+        placed[round(abs(a - b))] = round((float(e["11"]) - (a + b) / 2) / scale, 2)
+    return placed
 
 
 # 명령과 같은 세 방식으로 만든다. 평면은 바닥(z)의 두 모서리 + 띄우기, 단면·입면은 왼쪽 아래 → 오른쪽 아래 → 위.
@@ -590,7 +624,23 @@ def main():
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1},
         {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [12000, 0, 0]], "side": "top", "tier": 2}]})
     warned = " ".join(crossing.get("warnings", []))
-    check("축선이 지나가는 숫자를 알리고, 구간보다 넓은 숫자는 알리지 않는다", "12,000" in warned and "축선" in warned and "구간에 꽉" not in warned and "겹칩니다" not in warned, crossing.get("warnings"))
+    aside = numbers_in(plan)
+    check("축선이 지나는 숫자는 저절로 비킨다(경고 없음, 가운데면 오른쪽으로)", not warned and 2.5 < aside.get(12000, 0) < 6, (warned, aside))
+    # 11,900의 가운데는 축선에서 50 오른쪽이다: 그만큼 덜 옮긴다.
+    check("축선에서 벌어지는 데 필요한 만큼만 옮긴다", 1 < aside.get(11900, 0) < aside.get(12000, 0) and near_zero(aside.get(100)), aside)
+    fixed = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
+        {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1, "shift": [0]}]})
+    check("shift로 고정한 숫자는 비키지 않고, 축선이 지난다고 알린다", any("12,000" in w and "축선" in w for w in fixed.get("warnings", []))
+          and near_zero(numbers_in(plan).get(12000)), fixed.get("warnings"))
+    must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1}]})
+    centred = numbers_in(plan).get(12000)
+    late = must("joho_annotate", {"section": plan, "set": "겹침 축선", "items": [
+        {"type": "grid", "name": "X2", "at": [6010, 0, 0], "line": "vertical", "bubble": "top"}]})
+    check("축선을 나중에 놓아도 있던 숫자가 비킨다(축선의 왼쪽이 가까우면 왼쪽으로)", near_zero(centred) and not late.get("warnings")
+          and -6 < numbers_in(plan).get(12000, 0) < -2.5, (centred, numbers_in(plan), late.get("warnings")))
+    must("joho_annotate", {"section": plan, "set": "겹침 축선", "items": []})
     shifted = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
         {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1, "shift": [12]},
@@ -900,6 +950,16 @@ def main():
         {"type": "revision", "from": [7000, 5000, 0], "to": [10000, 7000, 0]},
         {"type": "revision", "points": [[1000, 5000, 0], [3000, 5000, 0], [3000, 6000, 0], [2000, 7000, 0], [1000, 7000, 0]]}]})
     check("상세 표시, 여러 줄 주기, 변경 구름", marks["placed"] == {"detail_mark": 1, "notes": 1, "revision": 2}, marks)
+    def rows_of(texts):
+        found = {e.get("1", ""): float(e["20"]) for e in entities(plan, ("1", "20")) if e["0"] in ("TEXT", "MTEXT")}
+        return [next((y for text, y in found.items() if t in text), None) for t in texts]
+    layers_up = rows_of(["T30", "T100", "T200"])
+    check("여러 줄 주기: 첫 점의 글이 맨 아래 줄이고 점의 차례대로 위로 쌓인다", None not in layers_up and layers_up[0] < layers_up[1] < layers_up[2], layers_up)
+    must("joho_annotate", {"section": plan, "set": "아래로", "items": [
+        {"type": "notes", "points": [[11800, 2000, 0], [12100, 2000, 0]], "to": [13500, 3000, 0], "texts": ["T41 가", "T42 나"], "grow": "down"}]})
+    layers_down = rows_of(["T41", "T42"])
+    check("grow: down이면 아래로 쌓인다", None not in layers_down and layers_down[0] > layers_down[1], layers_down)
+    must("joho_annotate", {"section": plan, "set": "아래로", "items": []})
     again = must("joho_annotate", {"section": plan, "set": "기호3", "items": must("joho_annotate_read", {"section": plan, "set": "기호3"})["sets"][0]["items"]})
     check("읽은 것을 다시 보내면 같은 결과", again["objects"] == marks["objects"], (again["objects"], marks["objects"]))
     for bad, why in [({"type": "detail_mark", "from": [0, 0, 0], "to": [0, 2000, 0], "name": "1"}, "넓이가 없는 상세 상자"),
@@ -1079,6 +1139,54 @@ def main():
     check("모든 도면 갱신에 빈 도면도 든다", any(d["section"] == blank["id"] for d in every), [d["name"] for d in every])
     gone = must("joho_section_delete", {"section": blank["id"]})
     check("빈 도면을 지우면 놓은 것도 함께 지워진다", gone["annotation_sets_removed"].get("표", 0) > 0 and gone["sections"] == before, gone)
+
+    print("검사(joho_drawing_check)")
+    plan = "1층 평면도"
+    must("joho_settings_update", {"auto_update": False})
+    must("joho_drawing_update")
+    number = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan).get("number") or ""
+    sheet = must("joho_section_create", {"kind": "blank", "name": "검사용 빈 도면"})
+    must("joho_drawing_update", {"section": sheet["id"]})
+    out = tempfile.mkdtemp(prefix="joho_check_")
+    must("joho_export", {"sections": [plan], "formats": ["pdf"], "folder": out})
+    look = lambda: must("joho_drawing_check")
+    reasons = lambda report, key: {r["section"]: r["reason"] for r in report[key]}
+    plan_id = next(x["id"] for x in must("joho_section_list")["sections"] if x["name"] == plan)
+    first = look()
+    check("분류에 연결되지 않은 레이어와 개체 수", any(r["layer"] == "창호" and r["objects"] > 0 for r in first["unclassified"])
+          and all(r["layer"] != "구조" for r in first["unclassified"]), first["unclassified"])
+    check("갓 만든 도면은 뒤처지지 않았다", not first["stale"], first["stale"])
+    exported = reasons(first, "not_exported")
+    check("방금 내보낸 장은 없고, 내보낸 적 없는 장은 never", plan_id not in exported and exported.get(sheet["id"]) == "never", exported)
+    check("검사는 아무것도 바꾸지 않는다(두 번 불러도 같다)", look() == first)
+    must("joho_drawing_update", {"section": plan})
+    check("같은 모델에서 다시 만든 도면은 달라진 장이 아니다", plan_id not in reasons(look(), "not_exported"))
+    must("joho_annotate", {"section": plan, "set": "검사표시", "items": [
+        {"type": "section_mark", "name": "Z", "sheet": "Z-999", "from": [6000, -500, 0], "to": [6000, 8500, 0], "look": [0, 4000, 0]},
+        {"type": "detail_mark", "from": [-500, -500, 0], "to": [2500, 2500, 0], "name": "7", "sheet": "Z-998"},
+        {"type": "detail_mark", "from": [3000, -500, 0], "to": [5500, 2500, 0], "name": "8"}] + ([
+        {"type": "detail_mark", "from": [6500, 3000, 0], "to": [8500, 5000, 0], "name": "9", "sheet": number}] if number else [])})
+    marked = look()
+    mine = [(m["type"], m["name"], m["points_to"]) for m in marked["marks"] if m["set"] == "검사표시"]
+    check("없는 도면 번호를 가리키는 단면 표시와 상세 표시만 든다", mine == [("section_mark", "Z", "Z-999"), ("detail_mark", "7", "Z-998")], (number, mine))
+    check("주기를 더하면 달라진 장이다", reasons(marked, "not_exported").get(plan_id) == "changed", marked["not_exported"])
+    must("joho_annotate", {"section": plan, "set": "검사표시", "items": []})
+    check("주기를 지우면 다시 내보낸 것과 같다", plan_id not in reasons(look(), "not_exported"))
+    must("joho_layers_update", {"links": [{"layer": "가구", "class": "stair"}]})
+    behind = look()
+    check("분류를 바꾸고 다시 만들지 않은 도면은 뒤처진 것(changed)", reasons(behind, "stale").get(plan_id) == "changed", behind["stale"])
+    must("joho_sheet_update", {"project1": "검사용 공사명"})
+    check("빈 도면은 뒤처진 도면에 들지 않는다(표제란의 공통 항목이 바뀌어도)", sheet["id"] not in reasons(look(), "stale") and plan_id in reasons(look(), "stale"), look()["stale"])
+    must("joho_sheet_update", {"project1": "JOHO 시험 주택"})
+    must("joho_drawing_update")
+    remade = look()
+    check("다시 만들면 뒤처진 도면은 없고, 선이 바뀐 장은 달라진 장이다", not remade["stale"] and reasons(remade, "not_exported").get(plan_id) == "changed", remade)
+    must("joho_layers_update", {"links": [{"layer": "가구", "class": "furniture"}]})
+    must("joho_drawing_update")
+    check("되돌려 다시 만들면 내보낸 것과 같다", plan_id not in reasons(look(), "not_exported"))
+    shutil.rmtree(out, ignore_errors=True)
+    must("joho_section_delete", {"section": sheet["id"]})
+    must("joho_settings_update", {"auto_update": True})
 
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")
