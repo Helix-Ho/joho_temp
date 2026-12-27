@@ -1,8 +1,9 @@
 namespace Joho;
 
 /// <summary>
-/// 플러그인에 넣어 둔 안내문(저장소의 guide/*.md). JOHO로 도면을 만드는 방법을 사람과 AI에게 설명한다.
+/// 플러그인에 넣어 둔 안내문(저장소의 guide/*.md). JOHO의 도구를 쓰는 방법을 사람과 AI에게 설명한다.
 /// 파일의 첫 줄 '# 제목', 둘째 문단이 한 줄 요약이다. 파일 이름 앞의 숫자는 순서다(주제 id에서는 뺀다).
+/// 어느 도구의 주제인지는 숫자를 뺀 이름의 앞머리가 정한다(McpRegistry.SetOf).
 /// </summary>
 public static class Guide
 {

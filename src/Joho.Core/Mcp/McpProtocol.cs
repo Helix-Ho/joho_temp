@@ -19,7 +19,7 @@ public sealed class McpProtocol(McpRegistry registry, string instructions)
     /// <summary>도구 결과에 이 키가 있으면 그림(base64 PNG)으로 따로 돌려준다.</summary>
     public const string ImageKey = "_image_png";
 
-    public async Task<JsonObject?> DispatchAsync(JsonNode? message)
+    public async Task<JsonObject?> DispatchAsync(JsonNode? message, CancellationToken cancel = default)
     {
         if (message is not JsonObject request || request["jsonrpc"] is not JsonValue rpc ||
             !rpc.TryGetValue<string>(out var rpcVersion) || rpcVersion != "2.0" ||
@@ -60,7 +60,7 @@ public sealed class McpProtocol(McpRegistry registry, string instructions)
                 var args = p["arguments"] as JsonObject ?? new JsonObject();
                 try
                 {
-                    var data = await registry.CallAsync(name, args).ConfigureAwait(false);
+                    var data = await registry.CallAsync(name, args, cancel).ConfigureAwait(false);
                     var content = new JsonArray();
                     if (data is JsonObject obj && obj[ImageKey] is JsonValue img && img.TryGetValue<string>(out var png))
                     {
@@ -75,6 +75,8 @@ public sealed class McpProtocol(McpRegistry registry, string instructions)
                 {
                     var text = error is ArgumentException or InvalidOperationException or InvalidDataException or NotSupportedException
                         ? error.Message
+                        : error is OperationCanceledException && cancel.IsCancellationRequested
+                            ? "JOHO의 MCP 서버가 꺼져 이 호출은 끝나지 않았습니다."
                         // 도구가 도는 사이에 Rhino가 그 문서를 닫거나 다시 읽은 경우(Rhino.Runtime.DocumentCollectedException). 무엇을 하면 되는지 알린다.
                         : error.GetType().Name == "DocumentCollectedException"
                             ? "작업 도중 Rhino 문서가 닫히거나 다시 열려 이 호출은 끝나지 않았습니다. joho_context로 문서 목록을 다시 읽고, 바뀐 것이 남아 있는지 확인한 뒤 다시 부르세요."

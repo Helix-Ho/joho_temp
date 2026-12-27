@@ -1,6 +1,11 @@
 # JOHO MCP 도구
 
-패널에서 할 수 있는 일은 모두 MCP 도구로도 할 수 있다. 서버는 플러그인 안에 있고 기본은 꺼져 있다.
+JOHO는 서로 별개인 도구들의 모음이다. 필요한 것만 쓴다. 도구끼리는 Rhino 문서로만 만난다.
+MCP 도구의 이름 앞머리가 어느 도구의 것인지 말한다(`joho_<도구>_…`). 앞머리가 없는 것은 도면 도구의 것이고,
+그 가운데 `joho_guide`와 `joho_context`는 모든 도구가 함께 쓴다.
+
+패널에서 할 수 있는 일은 모두 MCP 도구로도 할 수 있다. 예외는 VWorld 키다: 있는지 없는지만 `joho_context`가 알려 주고, 넣고 지우는 것은 사람이 한다
+(`JohoSite` 패널, `JohoSiteKey` 명령. `docs/DEV.md`). 서버는 플러그인 안에 있고 기본은 꺼져 있다.
 JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서만 접속 가능, 켠 상태는 기억된다).
 
 - 주소: `http://127.0.0.1:18941/mcp/` (Streamable HTTP, 상태 없음)
@@ -28,9 +33,11 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 
 
+# 도면 도구
+
 ## `joho_guide`
 
-JOHO's drawing method in short texts (Korean): how to go from a model to finished sheets, what the classes mean, how to place sections, how to annotate, how to draw things JOHO does not automate, what to check before exporting. Without 'topic' it lists the topics. Read 'workflow' before making drawings; read the others when you reach that step.
+How to use JOHO's tools, in short texts (Korean). Without 'topic' it lists the topics grouped by tool; read those of the tool you are using. Drawing tool: how to go from a model to finished sheets, what the classes mean, how to place sections, how to annotate, how to draw things JOHO does not automate, what to check before exporting. Read 'workflow' before making drawings; read the others when you reach that step.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -38,7 +45,7 @@ JOHO's drawing method in short texts (Korean): how to go from a model to finishe
 
 ## `joho_context`
 
-Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), layer-link summary, JohoSections and settings, plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools).
+Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), location (where on earth the model stands: latitude, longitude in degrees and north in degrees clockwise from model +Y, read from Rhino's own earth anchor point or sun settings; null = not set), layer-link summary, JohoSections and settings, plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools). vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer (null = cannot tell). No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|

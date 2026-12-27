@@ -15,6 +15,8 @@ public sealed class McpHttpServer : IDisposable
     private const int MaxBytes = 4 * 1024 * 1024;
     private readonly HttpListener listener = new();
     private readonly CancellationTokenSource lifetime = new();
+    // 서버를 끈 뒤에도 도는 도구가 볼 수 있게 토큰을 따로 쥔다(CancellationTokenSource는 끌 때 버린다).
+    private readonly CancellationToken stopping;
     private readonly McpProtocol protocol;
 
     public string Url { get; }
@@ -25,6 +27,7 @@ public sealed class McpHttpServer : IDisposable
         Url = $"http://127.0.0.1:{port}/mcp/";
         protocol = new McpProtocol(registry, instructions);
         listener.Prefixes.Add(Url);
+        stopping = lifetime.Token;
     }
 
     public void Start()
@@ -86,7 +89,7 @@ public sealed class McpHttpServer : IDisposable
                 body.Position = 0;
                 output = HasDuplicateProperties(document.RootElement)
                     ? McpProtocol.Error(null, -32600, "Duplicate JSON properties are not allowed.")
-                    : await protocol.DispatchAsync(JsonNode.Parse(body)).ConfigureAwait(false);
+                    : await protocol.DispatchAsync(JsonNode.Parse(body), stopping).ConfigureAwait(false);
             }
             catch (JsonException) { output = McpProtocol.Error(null, -32700, "Invalid JSON."); }
             catch (InvalidOperationException) { output = McpProtocol.Error(null, -32600, "Invalid JSON-RPC request."); }

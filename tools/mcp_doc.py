@@ -4,11 +4,16 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
-from mcp_call import URL, rpc  # noqa: E402
+from mcp_call import URL, call, rpc  # noqa: E402
 
 HEAD = """# JOHO MCP 도구
 
-패널에서 할 수 있는 일은 모두 MCP 도구로도 할 수 있다. 서버는 플러그인 안에 있고 기본은 꺼져 있다.
+JOHO는 서로 별개인 도구들의 모음이다. 필요한 것만 쓴다. 도구끼리는 Rhino 문서로만 만난다.
+MCP 도구의 이름 앞머리가 어느 도구의 것인지 말한다(`joho_<도구>_…`). 앞머리가 없는 것은 도면 도구의 것이고,
+그 가운데 `joho_guide`와 `joho_context`는 모든 도구가 함께 쓴다.
+
+패널에서 할 수 있는 일은 모두 MCP 도구로도 할 수 있다. 예외는 VWorld 키다: 있는지 없는지만 `joho_context`가 알려 주고, 넣고 지우는 것은 사람이 한다
+(`JohoSite` 패널, `JohoSiteKey` 명령. `docs/DEV.md`). 서버는 플러그인 안에 있고 기본은 꺼져 있다.
 JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서만 접속 가능, 켠 상태는 기억된다).
 
 - 주소: `%s` (Streamable HTTP, 상태 없음)
@@ -39,27 +44,37 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 
 def main():
     tools = rpc("tools/list")["result"]["tools"]
+    # JOHO의 도구 목록(id, 이름)은 joho_guide가 준다. 첫 도구(도면)가 앞머리 없는 이름의 주인이다.
+    sets = call("joho_guide")[0]["tools"]
+    owner = lambda name: next((s["tool"] for s in sets if name.startswith("joho_%s_" % s["tool"])), sets[0]["tool"])
     lines = [HEAD % URL]
-    for tool in tools:
-        lines.append("\n## `%s`\n" % tool["name"])
-        lines.append(tool.get("description", "").strip() + "\n")
-        schema = tool.get("inputSchema", {})
-        props = schema.get("properties", {})
-        required = set(schema.get("required", []))
-        if props:
-            lines.append("| 인자 | 형 | 필수 | 설명 |\n|---|---|---|---|")
-            for name, prop in props.items():
-                kind = prop.get("type", "")
-                if kind == "array":
-                    kind = "array of " + prop.get("items", {}).get("type", "")
-                if "enum" in prop:
-                    kind += " (" + ", ".join(map(str, prop["enum"])) + ")"
-                text = prop.get("description", "").replace("|", "\\|").replace("\n", " ")
-                lines.append("| `%s` | %s | %s | %s |" % (name, kind, "예" if name in required else "", text))
+    for group in sets:
+        lines.append("\n# %s 도구" % group["name"])
+        for tool in tools:
+            if owner(tool["name"]) == group["tool"]:
+                describe(tool, lines)
     path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "docs", "MCP.md")
     with open(path, "w", encoding="utf-8") as out:
         out.write("\n".join(lines) + "\n")
     print("%s: 도구 %d개" % (path, len(tools)))
+
+
+def describe(tool, lines):
+    lines.append("\n## `%s`\n" % tool["name"])
+    lines.append(tool.get("description", "").strip() + "\n")
+    schema = tool.get("inputSchema", {})
+    props = schema.get("properties", {})
+    required = set(schema.get("required", []))
+    if props:
+        lines.append("| 인자 | 형 | 필수 | 설명 |\n|---|---|---|---|")
+        for name, prop in props.items():
+            kind = prop.get("type", "")
+            if kind == "array":
+                kind = "array of " + prop.get("items", {}).get("type", "")
+            if "enum" in prop:
+                kind += " (" + ", ".join(map(str, prop["enum"])) + ")"
+            text = prop.get("description", "").replace("|", "\\|").replace("\n", " ")
+            lines.append("| `%s` | %s | %s | %s |" % (name, kind, "예" if name in required else "", text))
 
 
 if __name__ == "__main__":

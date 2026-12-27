@@ -13,7 +13,10 @@ public sealed class McpTool
     public bool ReadOnly { get; init; }
     /// <summary>true면 기존 데이터를 지우거나 덮어쓴다.</summary>
     public bool Destructive { get; init; }
-    public required Func<JsonObject, Task<JsonNode?>> Handler { get; init; }
+    /// <summary>true면 이 컴퓨터 밖(인터넷)과 주고받는다.</summary>
+    public bool OpenWorld { get; init; }
+    /// <summary>실행. 취소 토큰은 서버가 꺼질 때(패널에서 끄거나 Rhino가 끝날 때) 취소된다.</summary>
+    public required Func<JsonObject, CancellationToken, Task<JsonNode?>> Handler { get; init; }
 
     public JsonObject Describe() => new()
     {
@@ -31,7 +34,7 @@ public sealed class McpTool
             ["readOnlyHint"] = ReadOnly,
             ["destructiveHint"] = Destructive,
             ["idempotentHint"] = ReadOnly,
-            ["openWorldHint"] = false,
+            ["openWorldHint"] = OpenWorld,
         },
     };
 
@@ -54,11 +57,32 @@ public sealed class McpTool
     };
 }
 
-/// <summary>도구 모음. 하위 도구(도면, 나중의 AHA·SunMotion)가 각자 등록한다.</summary>
+/// <summary>
+/// JOHO의 도구 하나(도면, 대지, 해 …). id는 이름의 앞머리다: MCP 도구 `joho_&lt;id&gt;_…`, 안내문 주제 `&lt;id&gt;`와 `&lt;id&gt;-…`.
+/// 안내문(영어)은 서버 안내문에 들어간다.
+/// </summary>
+public sealed record ToolSet(string Id, string Name, string Instructions);
+
+/// <summary>MCP 도구의 목록. JOHO의 도구(ToolSet)가 각자 등록한다. 가장 먼저 등록한 것이 앞머리 없는 이름의 주인이다.</summary>
 public sealed class McpRegistry
 {
     private readonly Dictionary<string, McpTool> tools = new(StringComparer.Ordinal);
     private readonly List<string> order = new();
+    private readonly List<ToolSet> sets = new();
+
+    public IReadOnlyList<ToolSet> Sets => sets;
+
+    public void Add(ToolSet set)
+    {
+        if (sets.Any(s => s.Id == set.Id)) throw new ArgumentException("이미 있는 도구: " + set.Id);
+        sets.Add(set);
+    }
+
+    /// <summary>안내문 주제가 어느 도구의 것인가. 앞머리가 등록된 도구의 id가 아니면 첫 도구(도면)의 것이다.</summary>
+    public ToolSet SetOf(string topic) => sets.FirstOrDefault(s => topic == s.Id || topic.StartsWith(s.Id + "-", StringComparison.Ordinal)) ?? sets[0];
+
+    /// <summary>서버 안내문: 모음 전체의 글 + 등록된 도구마다의 글.</summary>
+    public string Instructions(string common) => string.Join("\n\n", sets.Select(s => s.Instructions).Prepend(common));
 
     public void Add(McpTool tool)
     {
@@ -70,14 +94,14 @@ public sealed class McpRegistry
 
     public JsonArray List() => new(order.Select(n => (JsonNode?)tools[n].Describe()).ToArray());
 
-    public Task<JsonNode?> CallAsync(string name, JsonObject args)
+    public Task<JsonNode?> CallAsync(string name, JsonObject args, CancellationToken cancel = default)
     {
         if (!tools.TryGetValue(name, out var tool)) throw new ArgumentException("Unknown tool: " + name);
         foreach (var required in tool.Required)
             if (!args.ContainsKey(required)) throw new ArgumentException($"Missing required argument '{required}'.");
         foreach (var (key, _) in args)
             if (!tool.Properties.ContainsKey(key)) throw new ArgumentException($"Unknown argument '{key}'.");
-        return tool.Handler(args);
+        return tool.Handler(args, cancel);
     }
 }
 

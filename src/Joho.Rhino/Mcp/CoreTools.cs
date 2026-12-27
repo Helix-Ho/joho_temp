@@ -36,13 +36,33 @@ internal static class CoreTools
 
     internal static JsonNode ToNode<T>(T value) => JsonSerializer.SerializeToNode(value, Standard.Json)!;
 
+    private const string DrawingInstructions =
+        "DRAWING tool: turns a Rhino 3D model into the office's standard 2D drawings (A3 sheets, J layers, pen widths, title block). " +
+        "When the task is to make, change or export drawings from a Rhino model, do it with this tool rather than drawing 2D by hand. " +
+        "Call joho_guide topic=workflow first: it explains the method and is short. " +
+        "A drawing has three tiers. (1) Automatic: lines and fills cut from the model, plus the sheet frame — joho_section_create → joho_drawing_update; never edit these, change the model, " +
+        "the layer links or the section instead. (2) Annotation: dimensions, text, leaders, symbols — joho_annotate; you decide what goes where, JOHO decides how it looks. " +
+        "Grid lines and levels are defined once in 3D (joho_refs_set) and appear on every drawing. " +
+        "(3) Free: anything else, drawn by you on JOHO::도면::J-… layers (joho_guide topic=freehand). Tiers 2 and 3 survive regeneration and are exported. " +
+        "Everything is layer-centric: Rhino layers are linked to drawing classes (joho_layers_update); objects carry no JOHO data, so never tag objects. " +
+        "Which drawings to make, where to cut, where grid lines and levels sit, the scales, where a drawing sits on its sheet and what to annotate follow the design and are your judgement: JOHO gives no values for them. " +
+        "joho_drawing_check lists what may be worth a look before an export (unlinked layers, sheets changed since the last export, marks to missing sheets); it is optional. " +
+        "Shapes (layers, text heights, symbol sizes) come from the standard, do not invent them. " +
+        "Lengths are millimetres. " +
+        "Do not guess a class for a layer whose purpose is unclear; leave it unclassified and tell the user.";
+
+    /// <summary>도면 도구를 도구 모음에 올린다. 앞머리 없는 이름의 주인이라 가장 먼저 부른다.</summary>
+    public static void RegisterSet() => McpHost.Registry.Add(new ToolSet("drawing", "도면", DrawingInstructions));
+
     public static void Register()
     {
         McpHost.Add("joho_context",
             "Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), " +
+            "location (where on earth the model stands: latitude, longitude in degrees and north in degrees clockwise from model +Y, read from Rhino's own earth anchor point or sun settings; null = not set), " +
             "layer-link summary, JohoSections and settings, " +
             "plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; " +
-            "rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools).",
+            "rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools). " +
+            "vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer (null = cannot tell). No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.",
             new() { ["document_id"] = Prop("integer", "Only this document. Omit to list every open document.") }, [], readOnly: true,
             args => Context(args.Int("document_id") is null ? null : Doc(args)));
 
@@ -121,6 +141,7 @@ internal static class CoreTools
                 ["active"] = doc.RuntimeSerialNumber == DefaultDoc()?.RuntimeSerialNumber,
                 ["units"] = doc.ModelUnitSystem.ToString(),
                 ["model_bounds"] = bounds.IsValid ? new JsonObject { ["min"] = Xyz(bounds.Min), ["max"] = Xyz(bounds.Max) } : null,
+                ["location"] = Location(doc),
                 ["layers"] = ToNode(summary),
                 ["sections"] = SectionTools.SectionList(doc),
                 ["refs"] = new JsonObject { ["grids"] = Drawing.RefStore.Grids(doc).Count, ["levels"] = Drawing.RefStore.Levels(doc).Count },
@@ -133,9 +154,20 @@ internal static class CoreTools
         {
             ["joho_version"] = JohoInfo.Version,
             ["rhino_pid"] = Environment.ProcessId,
+            ["vworld_key"] = Site.VWorldKey.Stored(),
             ["documents"] = docs,
             ["classes"] = new JsonArray(std.Classes.Select(c => (JsonNode?)new JsonObject { ["id"] = c.Id, ["name"] = c.Name, ["note"] = c.Note }).ToArray()),
         };
+    }
+
+    private static JsonNode? Location(RhinoDoc doc)
+    {
+        var (location, sun) = DocLocation.Read(doc);
+        if (location is null) return null;
+        var node = (JsonObject)ToNode(location);
+        // Rhino는 두 자리를 늘 같게 두지 않는다. 다르면 그대로 알린다.
+        if (sun is not null && sun != location) node["sun_settings"] = ToNode(sun);
+        return node;
     }
 
     private static JsonNode LayersRead(JsonObject args)

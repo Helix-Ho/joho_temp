@@ -12,8 +12,9 @@ internal static class AnnotateTools
     public static void RegisterGuide()
     {
         McpHost.Add("joho_guide",
-            "JOHO's drawing method in short texts (Korean): how to go from a model to finished sheets, what the classes mean, how to place sections, " +
-            "how to annotate, how to draw things JOHO does not automate, what to check before exporting. Without 'topic' it lists the topics. " +
+            "How to use JOHO's tools, in short texts (Korean). Without 'topic' it lists the topics grouped by tool; read those of the tool you are using. " +
+            "Drawing tool: how to go from a model to finished sheets, what the classes mean, how to place sections, " +
+            "how to annotate, how to draw things JOHO does not automate, what to check before exporting. " +
             "Read 'workflow' before making drawings; read the others when you reach that step.",
             new()
             {
@@ -134,10 +135,17 @@ internal static class AnnotateTools
     private static JsonNode Guide(JsonObject args)
     {
         if (args.Str("topic") is not { Length: > 0 } topic)
+        {
+            var topics = Joho.Guide.Topics().ToLookup(t => McpHost.Registry.SetOf(t.Id));
             return new JsonObject
             {
-                ["topics"] = new JsonArray(Joho.Guide.Topics().Select(t => (JsonNode?)new JsonObject { ["topic"] = t.Id, ["title"] = t.Title, ["about"] = t.About }).ToArray()),
+                ["tools"] = new JsonArray(McpHost.Registry.Sets.Select(set => (JsonNode?)new JsonObject
+                {
+                    ["tool"] = set.Id, ["name"] = set.Name,
+                    ["topics"] = new JsonArray(topics[set].Select(t => (JsonNode?)new JsonObject { ["topic"] = t.Id, ["title"] = t.Title, ["about"] = t.About }).ToArray()),
+                }).ToArray()),
             };
+        }
         return JsonValue.Create(Joho.Guide.Read(topic))!;
     }
 

@@ -12,7 +12,73 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 - Rhino에 올리기: Rhino에서 `PlugInManager` → 설치로 `Joho.rhp` 선택, 또는 스크립트에서 `Rhino.PlugIns.PlugIn.LoadPlugIn(path)`. 이미 올라간 .rhp는 그 Rhino에서 다시 읽을 수 없으므로 새로 빌드하면 Rhino를 다시 띄운다.
 - `initial_src/`는 참고 자료로, git에 넣지 않는다. 표준은 여기서 뽑아 `standard/`에 둔다.
 
-## 쓰는 순서
+## 도구 모음의 구조
+
+JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구이고, 대지 도구는 자리(패널, VWorld 키)만 있다.
+
+- **만나는 자리는 Rhino 문서뿐이다.** 도구끼리 부르는 코드는 두지 않는다. 만나는 것은 셋: 평범한 레이어의 모델, 문서의 위치(위도·경도·북쪽), 문서 사용자 텍스트 `JOHO\…`(도구마다 자기 것만 쓴다).
+- **패널·명령과 MCP는 같은 서비스 코드를 부른다.**
+- **폴더**: 도면은 지금 자리(`Drawing/`, `Export/`, `Services/`, `UI/`, `Commands/`, `Mcp/`) 그대로다. 대지는 `src/Joho.Core/Site/`(Rhino 없는 부분)와 `src/Joho.Rhino/Site/`, 해는 `src/Joho.Core/Sun/`과 `src/Joho.Rhino/Sun/`. 폴더는 넣을 것이 생길 때 만든다.
+
+### 도구를 더하는 법
+
+`JohoPlugin.OnLoad`에서 `McpHost.Restore()` 앞에 등록한다(서버 안내문은 서버를 켤 때 한 번 만들어진다).
+
+1. `McpHost.Registry.Add(new ToolSet("site", "대지", "SITE tool: …"))` — 이것 하나로 셋이 켜진다: 서버 안내문의 그 도구 문단(영어), `joho_guide` 목록의 묶음, `docs/MCP.md`의 묶음. 등록하지 않은 도구는 어디에도 나오지 않는다.
+2. MCP 도구의 이름은 `joho_<id>_…`. 앞머리가 없는 것은 도면 도구의 것이다(첫 번째로 등록한 ToolSet).
+3. 안내문은 `guide/<순서>-<id>.md` 또는 `guide/<순서>-<id>-<주제>.md`(예: `7-site.md`, `8-site-regulation.md`). 숫자를 뺀 이름의 앞머리가 도구를 정한다. 그 밖의 이름은 도면 도구의 주제다.
+   첫 줄은 `# 제목`, 둘째 문단은 한 줄 요약.
+
+도구를 등록하는 길은 둘이다.
+
+| | 도는 곳 | 쓰는 때 |
+|---|---|---|
+| `McpHost.Add` | UI 스레드 | 문서만 읽고 쓰는 짧은 일 |
+| `McpHost.AddAsync` | UI 스레드 밖. 도는 동안 Rhino 화면과 다른 MCP 호출이 멈추지 않는다 | 네트워크, 긴 계산. 문서를 읽고 쓰는 부분만 `RhinoDispatch.InvokeAsync(() => …)`로 감싼다. 인터넷을 쓰면 `openWorld: true` |
+
+`AddAsync`의 처리기는 취소 토큰을 받는다. 토큰은 **MCP 서버가 꺼질 때**(패널에서 끔, Rhino 종료) 취소된다. 클라이언트가 연결을 끊거나 `notifications/cancelled`를 보내는 것은 처리기에 닿지 않는다.
+
+### 문서의 위치
+
+`Data/DocLocation.cs`가 읽는다(`joho_context`의 `location`). 북쪽은 모델 +Y에서 시계 방향으로 잰 도다(`joho_refs_set`의 `north`와 같은 방식이지만 다른 값이다: 그것은 도면 도구가 `JOHO\project`에 두는 값).
+Rhino 8.38에서 확인한 것:
+
+- 위치는 두 자리에 있다: `RhinoDoc.EarthAnchorPoint`와 `RenderSettings.Sun`. 해 설정의 값을 하나라도 바꾸면 해의 위도·경도·북쪽이 기준점에 함께 적힌다. 기준점만 바꾸면 해 설정은 그대로다. 둘을 같게 두려면 해 설정에 쓴다.
+- `joho_context`는 기준점을 먼저 보고, 해 설정이 다르면 `sun_settings`로 함께 알린다.
+- 새 문서는 둘 다 위도 0, 경도 0이고 `EarthLocationIsSet()`도 참이다. 그래서 0, 0은 정하지 않은 것으로 본다.
+- `Sun.North`는 모델 +X에서 시계 반대 방향으로 잰 값이다(90 = +Y).
+
+### VWorld 키
+
+사용자마다 자기 키를 넣는다. 키는 이 Mac의 로그인 키체인에만 있다(서비스 `JOHO.VWorld`, 계정 `api-key`). 소스, 3dm, 플러그인 설정, 로그, 명령 기록에는 적지 않는다.
+MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`. 알 수 없으면 null). 키를 읽는 것은 `VWorldKey.Read()` 하나이고 플러그인 안에서만 부를 수 있다(`internal`).
+Rhino 안에서 도는 스크립트는 Rhino와 같은 앱이므로 이 항목을 읽을 수 있다.
+
+넣는 길 셋:
+
+1. `JohoSite` 명령 → `JOHO 대지` 패널의 'VWorld 키'. 저장하면 있던 키는 바뀐다. 지우기도 여기서 한다.
+2. `JohoSiteKey` 명령 → 같은 내용의 대화상자. 명령줄로는 키를 받지 않는다(`-JohoSiteKey`는 상태만 적는다).
+3. 터미널(Rhino를 만질 수 없을 때). 키는 명령에 적지 않고, 물으면 붙여 넣는다(두 번 묻는다). 화면에는 보이지 않는다.
+
+   ```bash
+   security add-generic-password -s JOHO.VWorld -a api-key -T "/Applications/Rhino 8.app" -w
+   ```
+
+   이미 있으면 실패한다("already exists"). 먼저 지운다: `security delete-generic-password -s JOHO.VWorld -a api-key`
+
+키체인에서 확인한 동작(Rhino 8.38, macOS, 꾸민 값으로):
+
+| 항목 | 결과 |
+|---|---|
+| JOHO가 넣은 키 | 허락 창 없이 읽고, 바꾸고, 지운다. Rhino를 껐다 켜도 남아 있고 창 없이 읽힌다 |
+| 있는지 보기 | 어떻게 넣은 키든 창이 뜨지 않는다 |
+| 터미널에서 넣은 키를 읽기 | `-T`로 Rhino를 지정해도 macOS의 허락 창이 뜬다. 답하면 읽힌다. '항상 허용'을 고르면 다음부터 뜨지 않는지는 확인하지 못했다 |
+| 터미널에서 넣은 키를 JOHO에서 바꾸거나 지우기 | `-T`로 Rhino를 지정했으면 창 없이 된다(바꾸면 JOHO가 넣은 키가 된다). 지정하지 않았으면 macOS가 거절한다(오류 -25244) → 터미널에서 지우라고 알린다 |
+| 허락 창이 떠 있는 동안 | 같은 프로세스의 다른 키체인 호출도 함께 멈춘다. UI 스레드가 있는지 보기만 해도 Rhino가 멈춘다 → 읽는 동안에는 `VWorldKey`가 키체인을 부르지 않는다. 읽기는 UI 스레드 밖에서 한다 |
+
+시험은 사용자의 키와 같은 자리에 쓰게 된다. **시험 값을 넣기 전에 매번 키가 없는지 보고, 있으면 하지 않는다.** 이 단계의 시험에서 이것을 빠뜨려, 그 사이에 넣어진 항목 하나를 덮어 지웠다.
+
+## 도면 도구를 쓰는 순서
 
 1. Rhino에서 `Joho` 명령으로 패널을 연다.
 2. **레이어** 탭: 줄마다 있는 드롭다운으로 Rhino 레이어를 도면 분류에 연결한다(`— 해제`로 푼다). 하위 레이어는 물려받는다(`↳`).
@@ -124,7 +190,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 | 축선을 비키는 치수 숫자 | `Annotator.Context.ClearNumbers`(계산은 `NumberSpread.Clear`). 요청의 항목을 다 놓고 옛 묶음을 지운 뒤에 한 번 돈다: 축선이 치수보다 나중에 놓이거나 옮겨질 수 있어서다. 이번에 놓은 치수를 보고, 이번에 축선을 놓았으면 그 도면의 모든 치수를 본다. 지금 자리에서 축선이 지나는 숫자만 옮긴다 |
 | 검사 | `CheckService`. 출력 탭의 '검사', `JohoCheck`, `joho_drawing_check`가 함께 쓴다. 뒤처졌는지는 도면을 만들 때 3dm에 적어 둔 지문(`JOHO\drawings`)과 지금의 `DrawingService.Signature`를 견주어 안다. 지문은 Rhino를 다시 켜도 같아야 하므로 `GetHashCode`와 `RuntimeSerialNumber`를 쓰지 않고 개체의 id와 형상의 `DataCRC`로 낸다. 적힌 것이 없는 옛 파일의 도면만 `unknown`이다. 빈 도면은 보지 않는다. 자동 갱신과 내보내기는 전처럼 메모리의 지문을 쓴다: 파일을 연 뒤 처음에는 다시 만든다(다른 버전의 JOHO가 만든 도면일 수 있다) |
 | 내보낸 장의 지문 | `ExportLog`. 같은 모델을 다시 열어 만들면 같은 선이 다른 방향·시작점으로 나오거나 다르게 나뉘었다(문서가 주는 개체의 차례가 바뀐다). 그래서 `DrawingEngine.Collect`가 개체를 id 순으로 모으고, 지문은 선을 마디로 나누어 방향과 차례를 보지 않고 적는다 |
-| 안내문 | `guide/*.md`가 플러그인에 포함된다(`Joho.Guide.<파일>.md`). 파일 이름 앞의 숫자는 순서, 첫 줄은 제목, 둘째 문단은 한 줄 요약 |
+| 안내문 | `guide/*.md`가 플러그인에 포함된다(`Joho.Guide.<파일>.md`). 파일 이름 앞의 숫자는 순서, 첫 줄은 제목, 둘째 문단은 한 줄 요약. 도구별로 묶는 규칙은 위 '도구를 더하는 법' |
 
 ## 검사
 

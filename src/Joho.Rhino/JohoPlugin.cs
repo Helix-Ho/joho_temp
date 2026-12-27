@@ -23,6 +23,8 @@ public sealed class JohoPlugin : PlugIn
     protected override LoadReturnCode OnLoad(ref string errorMessage)
     {
         Panels.RegisterPanel(this, typeof(UI.JohoPanel), JohoInfo.Name, null, PanelType.PerDoc);
+        Panels.RegisterPanel(this, typeof(Site.SitePanel), JohoInfo.Name + " 대지", null, PanelType.PerDoc);
+        Mcp.CoreTools.RegisterSet();
         Mcp.AnnotateTools.RegisterGuide();
         Mcp.CoreTools.Register();
         Mcp.OutputTools.Register();

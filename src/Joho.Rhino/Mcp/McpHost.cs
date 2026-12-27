@@ -29,20 +29,15 @@ public static class McpHost
     private const string PortKey = "McpPort";
     private static McpHttpServer? server;
 
-    public const string Instructions =
-        "JOHO turns a Rhino 3D model into the office's standard 2D drawings (A3 sheets, J layers, pen widths, title block). " +
-        "When the task is to make, change or export drawings from a Rhino model, do it with JOHO rather than drawing 2D by hand. " +
-        "Call joho_guide first: it explains the method (topic=workflow) and is short. " +
-        "A drawing has three tiers. (1) Automatic: lines and fills cut from the model, plus the sheet frame — joho_section_create → joho_drawing_update; never edit these, change the model, " +
-        "the layer links or the section instead. (2) Annotation: dimensions, text, leaders, symbols — joho_annotate; you decide what goes where, JOHO decides how it looks. " +
-        "Grid lines and levels are defined once in 3D (joho_refs_set) and appear on every drawing. " +
-        "(3) Free: anything else, drawn by you on JOHO::도면::J-… layers (joho_guide topic=freehand). Tiers 2 and 3 survive regeneration and are exported. " +
-        "Everything is layer-centric: Rhino layers are linked to drawing classes (joho_layers_update); objects carry no JOHO data, so never tag objects. " +
-        "Which drawings to make, where to cut, where grid lines and levels sit, the scales, where a drawing sits on its sheet and what to annotate follow the design and are your judgement: JOHO gives no values for them. " +
-        "joho_drawing_check lists what may be worth a look before an export (unlinked layers, sheets changed since the last export, marks to missing sheets); it is optional. " +
-        "Shapes (layers, text heights, symbol sizes) come from the standard, do not invent them. " +
-        "Lengths are millimetres. With more than one document open, pass document_id (from joho_context) to every call. " +
-        "Do not guess a class for a layer whose purpose is unclear; leave it unclassified and tell the user.";
+    // 도구 하나에 관한 말은 그 도구가 등록할 때 함께 준다(ToolSet.Instructions). 여기에는 모음 전체의 말만 둔다.
+    private const string Common =
+        "JOHO is a collection of separate tools for architectural work in Rhino. Use only what the task needs: no tool requires another. " +
+        "They meet only in the Rhino document (layers and objects, the document's location, user text). " +
+        "joho_context shows the open documents; with more than one open, pass document_id to every call. " +
+        "joho_guide gives each tool's method in short texts, listed by tool.";
+
+    /// <summary>서버 안내문. 등록된 도구의 것만 들어간다.</summary>
+    public static string Instructions => Registry.Instructions(Common);
 
     public static McpRegistry Registry { get; } = new();
 
@@ -109,6 +104,24 @@ public static class McpHost
             Required = required,
             ReadOnly = readOnly,
             Destructive = destructive,
-            Handler = args => RhinoDispatch.InvokeAsync(() => onUiThread(args)),
+            Handler = (args, _) => RhinoDispatch.InvokeAsync(() => onUiThread(args)),
+        });
+
+    /// <summary>
+    /// 네트워크를 쓰거나 오래 걸리는 도구를 등록한다. UI 스레드 밖에서 돌아 Rhino의 화면이 멈추지 않는다.
+    /// Rhino 문서를 읽고 쓰는 부분만 <see cref="RhinoDispatch.InvokeAsync"/>로 감싼다.
+    /// </summary>
+    public static void AddAsync(string name, string description, JsonObject properties, string[] required, bool readOnly,
+        Func<JsonObject, CancellationToken, Task<JsonNode?>> offUiThread, bool destructive = false, bool openWorld = false) =>
+        Registry.Add(new McpTool
+        {
+            Name = name,
+            Description = description,
+            Properties = properties,
+            Required = required,
+            ReadOnly = readOnly,
+            Destructive = destructive,
+            OpenWorld = openWorld,
+            Handler = (args, cancel) => Task.Run(() => offUiThread(args, cancel), cancel),
         });
 }

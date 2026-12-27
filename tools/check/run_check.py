@@ -10,6 +10,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'.
 import json
 import math
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -88,6 +89,8 @@ def main():
     check("단위가 mm", doc["units"] == "Millimeters", doc["units"])
     bounds = doc.get("model_bounds")
     check("모델 범위를 알려 줌", bool(bounds) and bounds["min"][2] < 0 < bounds["max"][2], bounds)
+    check("위치를 정하지 않은 새 문서의 위치는 없음", "location" in doc and doc["location"] is None, doc.get("location"))
+    check("VWorld 키는 있음/없음만 알려 줌", "vworld_key" in context and context["vworld_key"] in (True, False), context.get("vworld_key"))
 
     def to_end(distance):
         """보는 방향으로 모델 끝까지의 깊이: 100mm 단위로 올림."""
@@ -502,8 +505,18 @@ def main():
     check("도면 그림(MCP 이미지)", "image" in kinds, kinds)
 
     print("안내문")
-    topics = [t["topic"] for t in must("joho_guide")["topics"]]
-    check("주제 목록", topics[:2] == ["workflow", "layers"] and "annotation" in topics, topics)
+    tools = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
+    sets = must("joho_guide")["tools"]
+    topics = [t["topic"] for t in sets[0]["topics"]]
+    check("주제 목록은 도구별로 묶이고 첫 도구는 도면", sets[0]["tool"] == "drawing" and topics == ["workflow", "layers", "sections", "annotation", "freehand", "export"], sets)
+    check("다른 도구는 MCP 도구가 등록된 것만", all(any(n.startswith("joho_%s_" % s["tool"]) for n in tools) for s in sets[1:]), [s["tool"] for s in sets])
+    instructions = rpc("initialize")["result"]["instructions"]
+    named = set(re.findall(r"joho_[a-z_]+[a-z]", instructions))
+    check("서버 안내문은 도구 모음이라고 말하고, 있는 도구만 부른다", instructions.startswith("JOHO is a collection of separate tools")
+          and "DRAWING tool" in instructions and named <= set(tools), named - set(tools))
+    check("도면 도구는 인터넷을 쓰지 않는다(openWorldHint)", all(t["annotations"]["openWorldHint"] is False for n, t in tools.items()
+          if not any(n.startswith("joho_%s_" % s["tool"]) for s in sets[1:])))
+    check("키를 다루는 MCP 도구나 인자는 없다", not [n for n, t in tools.items() if "key" in n or any("key" in p for p in t["inputSchema"]["properties"])])
     text = must("joho_guide", {"topic": "annotation"})
     check("주제 읽기", isinstance(text, str) and text.startswith("# 주기"), str(text)[:40])
     _, failed = call("joho_guide", {"topic": "없는 주제"})
