@@ -27,6 +27,7 @@ public sealed class AnnotationDef
     public NorthDef North { get; set; } = new();
     public DetailMarkDef DetailMark { get; set; } = new();
     public RevisionDef Revision { get; set; } = new();
+    public TableDef Table { get; set; } = new();
     /// <summary>
     /// 기호 모음. 이름 → 기호. 표준 사본에 없는 기호는 내장 표준의 것을 쓴다(<see cref="FindSymbol"/>).
     /// </summary>
@@ -131,6 +132,8 @@ public sealed class DimensionDef
     public double ExtensionLength { get; set; } = 4.0;
     /// <summary>글자와 치수선 사이.</summary>
     public double TextGap { get; set; } = 0.6;
+    /// <summary>이웃한 구간의 숫자끼리 닿을 때 서로 밀어 내고 남기는 간격.</summary>
+    public double NumberGap { get; set; } = 1.0;
     /// <summary>종이의 띠가 없는 쪽이나 around로 상자를 준 묶음에서: 그 상자의 끝에서 첫째 단까지.</summary>
     public double FirstOffset { get; set; } = 8;
     /// <summary>단과 단 사이.</summary>
@@ -211,6 +214,38 @@ public sealed class LeaderDef
     public double LineSpacing { get; set; } = 2.5;
     /// <summary>여러 줄 주기: 눈금 끝에서 글자까지.</summary>
     public double TextGap { get; set; } = 1.0;
+}
+
+/// <summary>
+/// 표. 표준도의 '도면 목록표'(JOHO 쪽 1/100 A3 시트)에서 읽은 모양이다. 길이는 종이 mm.
+/// 가로선은 줄마다 표의 폭 전체에 긋고, 세로선은 칸 사이에만 긋는다(표의 양옆은 열려 있다).
+/// 정해진 것은 모양뿐이다. 무엇을 적을지, 어디에 놓을지, 칸의 폭은 부르는 쪽이 정한다.
+/// </summary>
+public sealed class TableDef
+{
+    public string LineLayer { get; set; } = "J-ANNO-GRA1";
+    public string TextLayer { get; set; } = "J-ANNO-TEXT1";
+    /// <summary>머리줄 글자의 레이어.</summary>
+    public string HeaderLayer { get; set; } = "J-ANNO-TEXT2";
+    public double TextHeight { get; set; } = 2.0;
+    public double RowHeight { get; set; } = 6.0;
+    /// <summary>머리줄의 높이.</summary>
+    public double HeaderHeight { get; set; } = 8.0;
+    /// <summary>왼쪽으로 맞춘 글자: 칸의 왼쪽 선에서 글자까지.</summary>
+    public double PadLeft { get; set; } = 5.0;
+    /// <summary>오른쪽으로 맞춘 글자: 글자에서 칸의 오른쪽 선까지. 폭을 주지 않은 칸은 가장 긴 글자 + PadLeft + PadRight(올림)다.</summary>
+    public double PadRight { get; set; } = 1.4;
+    public string TitleLayer { get; set; } = "J-ANNO-TEXT1";
+    public double TitleHeight { get; set; } = 3.0;
+    /// <summary>표의 윗선에서 제목의 가운데까지.</summary>
+    public double TitleRise { get; set; } = 4.6;
+    /// <summary>표의 왼쪽 끝에서 제목 글자까지.</summary>
+    public double TitleInset { get; set; } = 3.4;
+    /// <summary>제목 앞의 채운 막대 [폭, 높이]. 표의 왼쪽 끝에 서고 제목과 가운데가 같다.</summary>
+    public double[] TitleBar { get; set; } = { 1.4, 4.6 };
+
+    /// <summary>폭을 주지 않은 칸의 폭: 가장 긴 글자의 폭(종이 mm)에 양쪽 여백을 더해 1mm 단위로 올린다.</summary>
+    public double ColumnWidth(double widestText) => Math.Ceiling(widestText + PadLeft + PadRight - 1e-9);
 }
 
 /// <summary>상세 표시: 상세도로 그릴 곳을 두르는 둥근 사각형(이점쇄선)과 원(상세 이름 / 그 상세가 실린 도면 번호).</summary>

@@ -245,13 +245,8 @@ public static class DrawingWriter
                 reanchor = turned || old.Scale != place.Scale || (shift - sheetShift).Length > 1e-6;
                 if (shift.Length > 1e-6)
                 {
-                    var bounds = old.Bounds;
-                    foreach (var addition in Additions(doc).ToList())
-                    {
-                        var center = addition.Geometry.GetBoundingBox(false).Center;
-                        if (center.X < bounds.Min.X || center.X > bounds.Max.X || center.Y < bounds.Min.Y || center.Y > bounds.Max.Y) continue;
+                    foreach (var addition in AdditionsIn(doc, old.Bounds).ToList())
                         doc.Objects.Transform(addition.Id, Transform.Translation(shift), true);
-                    }
                 }
             }
             var layerIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -449,6 +444,23 @@ public static class DrawingWriter
         {
             if (!layers.ContainsKey(obj.Attributes.LayerIndex)) continue;
             if (!string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated))) continue;
+            yield return obj;
+        }
+    }
+
+    /// <summary>
+    /// 이 도곽의 덧그린 것. 도면마다 레이어가 따로 있지 않으므로(J 레이어는 문서에 하나씩이다) 어느 도면의 것인지는 자리로 안다:
+    /// JOHO 도면 레이어에 있고, 모델 공간에 있고, 상자의 가운데가 도곽 안에 있는 것. 레이아웃이 창으로 보여 주는 것과 같은 판정이다.
+    /// 도면을 옮길 때 따라가는 것, 내보낼 때 담기는 것, 단면을 지울 때 함께 지워지는 것이 모두 이것이다.
+    /// 도곽 밖에 그린 것은 어느 도면의 것도 아니다. 도면 레이어가 아닌 레이어의 개체는 도곽 안에 있어도 건드리지 않는다.
+    /// </summary>
+    public static IEnumerable<RhinoObject> AdditionsIn(RhinoDoc doc, BoundingBox sheet)
+    {
+        foreach (var obj in Additions(doc))
+        {
+            if (obj.Attributes.Space != ActiveSpace.ModelSpace) continue;
+            var center = obj.Geometry.GetBoundingBox(false).Center;
+            if (center.X < sheet.Min.X || center.X > sheet.Max.X || center.Y < sheet.Min.Y || center.Y > sheet.Max.Y) continue;
             yield return obj;
         }
     }

@@ -259,7 +259,9 @@ def main():
     must("joho_drawing_update", {"section": follow["id"]})
     w5 = where(follow["id"])
     check("[0, 0]이면 가운데로 돌아온다", back0["sheet_offset"] == [0, 0] and gap(w5["target"], w3["target"]) < 0.5 and gap(w5["FOLLOWMODEL"], w3["FOLLOWMODEL"]) < 0.5, (w3, w5))
-    must("joho_section_delete", {"section": follow["id"]})
+    # 단면을 지우면 그 도면의 것이 함께 지워진다: 만든 선, 주기 묶음, 도곽 안에 손으로 덧그린 것(이 검사에는 손으로 그린 것이 없다).
+    gone = must("joho_section_delete", {"section": follow["id"]})
+    check("단면을 지우면 그 도면의 주기 묶음도 지운다", gone.get("annotation_sets_removed") == {"따라오기": 2} and gone.get("hand_drawn_removed") == 0, gone)
 
     print("단면 수정")
     updated = must("joho_section_update", {"section": "1층 평면도", "number": "A-101", "scale": 30})
@@ -547,7 +549,7 @@ def main():
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1},
         {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [12000, 0, 0]], "side": "top", "tier": 2}]})
     warned = " ".join(crossing.get("warnings", []))
-    check("축선이 지나가는 숫자와 좁은 구간을 알린다", "12,000" in warned and "축선" in warned and "구간에 꽉" in warned and "100" in warned, crossing.get("warnings"))
+    check("축선이 지나가는 숫자를 알리고, 구간보다 넓은 숫자는 알리지 않는다", "12,000" in warned and "축선" in warned and "구간에 꽉" not in warned and "겹칩니다" not in warned, crossing.get("warnings"))
     shifted = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
         {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1, "shift": [12]},
@@ -555,7 +557,8 @@ def main():
     check("shift로 옮기면 경고가 없다", not shifted.get("warnings"), shifted.get("warnings"))
     _, failed = call("joho_annotate", {"section": plan, "set": "겹침", "items": [{"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "shift": [1, 2]}]})
     check("shift가 치수보다 많으면 거절", failed)
-    # shift에 값을 준 구간의 숫자는 구간의 가운데에서 그만큼 옮긴 자리에 고정된다(0이면 좁아도 가운데). 주지 않으면 Rhino에 맡긴다.
+    # 숫자는 제 구간의 가운데에 놓인다(구간보다 넓어도). shift에 값을 준 구간은 가운데에서 그만큼 옮긴 자리에 고정된다.
+    # 이웃한 숫자와 닿으면 닿지 않을 만큼만 서로 밀어 낸다(아래 '좁은 구간이 이어질 때').
     # CAD 파일에도 같은 자리에 적힌다(Rhino의 DWG 쓰기는 자리를 정한 숫자를 글자의 왼쪽 끝으로 적으므로 내보낼 때 맞춰 준다).
     must("joho_annotate", {"section": plan, "set": "겹침", "items": [
         {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [5000, 0, 0]], "side": "top", "tier": 1, "shift": [0, 3]},
@@ -584,9 +587,77 @@ def main():
         elif entity is not None and code in ("8", "11", "21", "13", "23", "14", "24", "20", "70"):
             entity.setdefault(code, value)
     near = lambda key, want: key in placed and placed[key][0] and abs(placed[key][1] - want) < 0.15
-    check("shift 0은 좁은 구간의 숫자를 가운데에 고정한다(주지 않으면 Rhino에 맡긴다)", near((100, "가로", 32), 0) and (100, "가로", 28) in placed and not placed[(100, "가로", 28)][0], placed)
+    check("좁은 구간의 숫자도 제 구간의 가운데에 놓인다(shift를 주지 않아도)", near((100, "가로", 32), 0) and near((100, "가로", 28), 0), placed)
     check("shift를 준 숫자는 CAD 파일에서도 그 자리다(가로 +3mm, 세로 +3mm)", near((4900, "가로", 32), 3) and near((5000, "세로", 0), 3), placed)
+    # 좁은 구간이 이어질 때: 숫자끼리 닿지 않을 만큼만 치수선을 따라 벌어지고(한쪽으로 쏠리지 않는다), 경고가 없다.
+    spread = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [100, 0, 0], [210, 0, 0], [330, 0, 0], [6000, 0, 0]], "side": "top", "tier": 1}]})
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    at, entity = {}, None
+    for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("0") == "DIMENSION" and entity.get("8") == "J-ST-AXIS-DIM":
+                v = {k: float(entity[k]) for k in ("11", "13", "14")}
+                at[round(abs(v["13"] - v["14"]))] = (v["11"] / scale, (v["11"] - (v["13"] + v["14"]) / 2) / scale)
+            entity = {"0": value}
+        elif entity is not None and code in ("8", "11", "13", "14"):
+            entity.setdefault(code, value)
+    three = [at.get(100), at.get(110), at.get(120)]
+    check("좁은 구간이 이어지면 숫자가 닿지 않게 벌어진다",
+          all(three) and three[1][0] - three[0][0] > 3.0 and three[2][0] - three[1][0] > 3.0 and abs(three[1][1]) < 0.3 and abs(three[0][1] + three[2][1]) < 0.3
+          and at.get(5670) is not None and abs(at[5670][1]) < 0.15 and not spread.get("warnings"), (at, spread.get("warnings")))
+    clash = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
+        {"type": "dimension", "points": [[0, 0, 0], [3000, 0, 0], [6000, 0, 0]], "side": "top", "tier": 1, "shift": [30, 0]}]})
+    check("shift로 옮긴 숫자가 옆 숫자와 겹치면 알린다", any("숫자끼리 겹칩니다" in w for w in clash.get("warnings", [])), clash.get("warnings"))
     must("joho_annotate", {"section": plan, "set": "겹침", "items": []})
+
+    # 표: 모양은 표준이 정한다(줄마다 가로선, 칸 사이의 세로선, 글자 2.0, 줄 6, 머리줄 8). 내용과 자리는 부르는 쪽이 정한다.
+    table = must("joho_annotate", {"section": plan, "set": "표", "items": [
+        {"type": "table", "at": [250, 200], "title": "건축개요", "header": True,
+         "rows": [["구분", "내용"], ["대지면적", "280.00㎡"], ["건축면적", "119.56㎡"], ["규모"]]}]})
+    check("표를 놓는다(가로선 5, 세로선 1, 글자 7, 제목과 막대)", table["placed"] == {"table": 1} and table["objects"] == 15 and not table.get("warnings"), table)
+    folder = tempfile.mkdtemp(prefix="joho_check_")
+    try:
+        path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+        with open(path, encoding="utf-8", errors="replace") as dxf:
+            rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    ruled, entity = [], None
+    for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+        if code == "0":
+            if entity and entity.get("8") == "J-ANNO-GRA1" and entity.get("0") in ("LINE", "LWPOLYLINE"):
+                ruled.append(entity)
+            entity = {"0": value, "xy": []}
+        elif entity is not None:
+            if code == "8": entity.setdefault("8", value)
+            if code in ("10", "20", "11", "21"): entity["xy"].append((code, float(value)))
+    ys = sorted({round(v / scale, 2) for e in ruled for c, v in e["xy"] if c in ("20", "21")})
+    xs = sorted({round(v / scale, 2) for e in ruled for c, v in e["xy"] if c in ("10", "11")})
+    check("표의 선은 J-ANNO-GRA1에 있고 줄 높이가 표준대로다(머리줄 8, 줄 6)",
+          len(ruled) == 6 and len(ys) == 5 and [round(ys[i + 1] - ys[i], 2) for i in range(4)] == [6.0, 6.0, 6.0, 8.0]
+          and abs(ys[-1] - 200) < 0.01 and abs(xs[0] - 250) < 0.01, (len(ruled), ys, xs))
+    wide = must("joho_annotate", {"section": plan, "set": "표", "items": [
+        {"type": "table", "at": [250, 200], "widths": [30, None], "align": ["left", "right"], "rows": [["대지면적", "280.00㎡"], ["건축면적", "119.56㎡"]]}]})
+    tight = must("joho_annotate", {"section": plan, "set": "표", "items": [
+        {"type": "table", "at": [250, 200], "widths": [5], "rows": [["대지면적", "280.00㎡"]]}]})
+    check("칸의 폭을 줄 수 있고, 글자보다 좁으면 알린다", not wide.get("warnings") and any("칸보다 긴 글자" in w for w in tight.get("warnings", [])), (wide.get("warnings"), tight.get("warnings")))
+    for bad in ({"type": "table", "at": [250, 200]}, {"type": "table", "at": [250, 200], "rows": []}, {"type": "table", "at": [250, 200], "rows": ["가", "나"]},
+                {"type": "table", "at": [250, 200], "rows": [["가"]], "align": ["middle"]}, {"type": "table", "at": [250, 200], "rows": [["가"]], "widths": [10, 20]}):
+        _, failed = call("joho_annotate", {"section": plan, "set": "표", "items": [bad]})
+        check("틀린 표는 거절: " + json.dumps({k: v for k, v in bad.items() if k not in ("type", "at")}, ensure_ascii=False), failed)
+    back = must("joho_annotate_read", {"section": plan, "set": "표"})["sets"][0]
+    check("표는 보낸 대로 다시 읽힌다", [i.get("type") for i in back["items"]] == ["table"] and back["items"][0].get("widths") == [5], back)
+    must("joho_annotate", {"section": plan, "set": "표", "items": []})
+    classes = {c["id"]: c for c in must("joho_standard_read", {"part": "classes"})["classes"]}
+    check("표준에 점경 분류가 있다(배경, J-FURN-ETC)", classes.get("entourage", {}).get("backdrop") is True and classes["entourage"].get("seen") == "J-FURN-ETC", classes.get("entourage"))
+
     elevation = must("joho_annotate", {"section": "남측 입면도", "set": "레벨", "items": [
         {"type": "level", "at": [0, 0, 0], "name": "GL"}, {"type": "level", "at": [0, 0, 150], "name": "1층 F.L"}, {"type": "level", "at": [0, 0, 3300], "name": "2층 F.L"}]})
     check("레벨 표시", elevation["placed"] == {"level": 3}, elevation)

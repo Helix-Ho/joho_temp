@@ -382,14 +382,8 @@ public static class Exporter
         }
 
         // 만든 것 + 이 도곽 안에 덧그린 것(보이는 것만). 채움을 먼저 넣어 선 아래에 깔리게 한다.
-        var bounds = place.Bounds;
-        bool Inside(RhinoObject obj)
-        {
-            var c = obj.Geometry.GetBoundingBox(false).Center;
-            return c.X >= bounds.Min.X && c.X <= bounds.Max.X && c.Y >= bounds.Min.Y && c.Y <= bounds.Max.Y;
-        }
         var objects = DrawingWriter.Generated(doc, frame.Data.Id).ToList();
-        if (settings.ShowAdditions) objects.AddRange(DrawingWriter.Additions(doc).Where(o => !o.IsHidden && Inside(o)));
+        if (settings.ShowAdditions) objects.AddRange(DrawingWriter.AdditionsIn(doc, place.Bounds).Where(o => !o.IsHidden));
         var written = 0;
         var blockLayers = new List<int>();
         var hasTitle = false;
@@ -428,8 +422,14 @@ public static class Exporter
             var ours = !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Generated)) || !string.IsNullOrEmpty(obj.Attributes.GetUserString(JohoKeys.Annotation));
             var geometry = Convert(obj.Geometry, ours);
             geometry.Transform(move);
-            if (temp.Objects.Add(geometry, attributes) == Guid.Empty) warnings.Add($"옮기지 못한 개체가 있습니다({obj.ObjectType}).");
-            else written++;
+            // 선과 호가 이어진 곡선(상세 표시의 둥근 모서리, 변경 구름)은 CAD 파일에서 조각마다 한 개체가 된다.
+            // 여기서 조각으로 나눠 넣는다: 파일의 내용은 같고, 쓴 수와 되읽은 수가 같아진다.
+            var pieces = geometry is PolyCurve joined && !joined.IsPolyline() ? joined.Explode().Cast<GeometryBase>().ToArray() : new[] { geometry };
+            foreach (var piece in pieces)
+            {
+                if (temp.Objects.Add(piece, attributes) == Guid.Empty) warnings.Add($"옮기지 못한 개체가 있습니다({obj.ObjectType}).");
+                else written++;
+            }
         }
         if (hasTitle)
         {

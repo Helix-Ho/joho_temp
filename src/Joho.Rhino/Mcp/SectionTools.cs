@@ -106,7 +106,8 @@ internal static class SectionTools
             }, ["section"], readOnly: false, Update);
 
         McpHost.Add("joho_section_delete",
-            "Delete a JohoSection and its generated drawing. Things the user drew on top of the drawing are kept.",
+            "Delete a JohoSection with everything that belongs to its drawing: the generated lines, all its annotation sets (annotation_sets_removed: set name → object count) and whatever was drawn by hand inside its sheet frame on the JOHO drawing layers (hand_drawn_removed). " +
+            "What belongs to a drawing is decided by place: objects on the drawing layers whose centre lies inside the sheet frame move with the drawing, are exported with it and are deleted with it. Things drawn outside any sheet frame, or on other layers, are never touched. One undo brings it all back.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
@@ -308,8 +309,10 @@ internal static class SectionTools
     {
         var doc = CoreTools.Doc(args);
         var frame = SectionStore.Find(doc, args.NeedStr("section"));
-        SectionStore.Delete(doc, frame, deleteDrawing: true);
-        return new JsonObject { ["deleted"] = frame.Data.Id, ["sections"] = SectionStore.All(doc).Count };
+        var removed = SectionStore.Delete(doc, frame, deleteDrawing: true);
+        var sets = new JsonObject();
+        foreach (var (name, count) in removed.Sets) sets[name] = count;
+        return new JsonObject { ["deleted"] = frame.Data.Id, ["annotation_sets_removed"] = sets, ["hand_drawn_removed"] = removed.Drawn, ["sections"] = SectionStore.All(doc).Count };
     }
 
     private static JsonNode Preview(JsonObject args)

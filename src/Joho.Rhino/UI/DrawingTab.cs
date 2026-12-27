@@ -76,7 +76,12 @@ internal sealed class DrawingTab : Panel
         newButton.Click += (_, _) => RhinoApp.RunScript("_JohoSection", false);
         deleteButton.Click += (_, _) => WithSelected((doc, frame) =>
         {
-            var answer = MessageBox.Show(this, $"'{frame.Data.Name}' 단면과 그 도면을 지웁니다. 덧그린 것은 남습니다.", "JOHO", MessageBoxButtons.OKCancel, MessageBoxType.Question);
+            var (belongs, _) = SectionStore.Belongings(doc, frame);
+            var parts = new List<string>();
+            if (belongs.Sets.Count > 0) parts.Add($"주기 묶음 {belongs.Sets.Count}개(개체 {belongs.Sets.Values.Sum()}개)");
+            if (belongs.Drawn > 0) parts.Add($"도곽 안에 덧그린 것 {belongs.Drawn}개");
+            var notes = parts.Count == 0 ? "" : $" 이 도면의 {string.Join("와 ", parts)}도 함께 지웁니다.";
+            var answer = MessageBox.Show(this, $"'{frame.Data.Name}' 단면과 그 도면을 지웁니다.{notes} 실행 취소로 되돌릴 수 있습니다.", "JOHO", MessageBoxButtons.OKCancel, MessageBoxType.Question);
             if (answer == DialogResult.Ok) SectionStore.Delete(doc, frame, deleteDrawing: true);
         });
         flipButton.Click += (_, _) => WithSelected((doc, frame) => SectionStore.Flip(doc, frame));

@@ -303,6 +303,53 @@ public sealed class JohoNotesCommand : Command
     }
 }
 
+/// <summary>
+/// JohoTable: 표. 왼쪽 위 모서리를 찍고 줄을 적는다(칸은 | 로 나눈다). 첫 줄에서 그냥 Enter를 치면 클립보드의 표를 쓴다
+/// (엑셀이나 숫자 표에서 복사한 것: 탭이 칸, 줄바꿈이 줄). MCP의 table 항목과 같다.
+/// </summary>
+public sealed class JohoTableCommand : Command
+{
+    public override string EnglishName => "JohoTable";
+    private static string set = "표";
+    private static bool header;
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var headerOption = new OptionToggle(header, "No", "Yes");
+        if (AnnotateCommand.Pick(doc, "표: 왼쪽 위 모서리", get => get.AddOptionToggle("Header", ref headerOption), ref set, out var frame, out var corner) != Result.Success) return Result.Cancel;
+        header = headerOption.CurrentValue;
+        var place = DrawingWriter.Place(doc, frame!, allocate: false);
+        var rows = new JsonArray();
+        while (true)
+        {
+            var prompt = rows.Count == 0
+                ? "1번째 줄: 칸은 | 로 나눈다 (그냥 Enter: 클립보드의 표를 쓴다)"
+                : $"{rows.Count + 1}번째 줄: 칸은 | 로 나눈다 (Enter로 끝)";
+            if (AnnotateCommand.AskText(prompt, true, out var line) != Result.Success) return Result.Cancel;
+            if (line.Length > 0) { rows.Add(Cells(line, '|')); continue; }
+            if (rows.Count > 0) break;
+            var pasted = Eto.Forms.Clipboard.Instance.Text ?? "";
+            foreach (var row in pasted.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))
+                if (row.Trim().Length > 0) rows.Add(Cells(row, '\t'));
+            if (rows.Count == 0) { RhinoApp.WriteLine("JOHO: 클립보드에 표로 쓸 글자가 없습니다."); return Result.Cancel; }
+            break;
+        }
+        if (AnnotateCommand.AskText("표의 제목 (Enter로 없음)", true, out var title) != Result.Success) return Result.Cancel;
+        var item = new JsonObject
+        {
+            ["type"] = "table",
+            ["at"] = AnnotateCommand.ModelPoint(frame!, place, corner),
+            ["rows"] = rows,
+        };
+        if (header) item["header"] = true;
+        if (title.Length > 0) item["title"] = title;
+        return AnnotateCommand.Place(doc, frame!, set, item);
+    }
+
+    private static JsonArray Cells(string line, char separator) =>
+        new(line.Split(separator).Select(cell => (JsonNode?)JsonValue.Create(cell.Trim())).ToArray());
+}
+
 /// <summary>JohoRevision: 변경 구름. 바뀐 곳을 두르는 점들(Enter로 끝, 셋 이상). MCP의 revision 항목과 같다.</summary>
 public sealed class JohoRevisionCommand : Command
 {

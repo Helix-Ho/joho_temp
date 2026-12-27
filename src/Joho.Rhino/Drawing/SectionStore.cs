@@ -180,17 +180,48 @@ public static class SectionStore
         return Find(doc, frame.Data.Id);
     }
 
-    public static void Delete(RhinoDoc doc, SectionFrame frame, bool deleteDrawing)
+    /// <summary>단면을 지울 때 함께 지워지는 것: 주기 묶음(이름 → 개체 수)과, 도곽 안에 손으로 덧그린 것의 수.</summary>
+    public sealed record Removed(Dictionary<string, int> Sets, int Drawn);
+
+    /// <summary>
+    /// 이 단면을 지우면 도면과 함께 사라질 것. 이 도면의 주기 묶음(개체의 표식으로 안다. 도곽 밖에 있어도 이 도면의 것이다)과,
+    /// 표식 없이 손으로 덧그린 것 가운데 이 도곽 안에 있는 것(DrawingWriter.AdditionsIn: 옮길 때·내보낼 때와 같은 판정).
+    /// </summary>
+    public static (Removed Summary, List<RhinoObject> Objects) Belongings(RhinoDoc doc, SectionFrame frame)
     {
+        var objects = Annotator.Objects(doc, frame.Data.Id).ToList();
+        var seen = objects.Select(o => o.Id).ToHashSet();
+        var drawn = 0;
+        if (DrawingService.HasDrawing(frame))
+        {
+            foreach (var obj in DrawingWriter.AdditionsIn(doc, DrawingWriter.Place(doc, frame, allocate: false).Bounds))
+            {
+                if (!seen.Add(obj.Id)) continue;
+                objects.Add(obj);
+                drawn++;
+            }
+        }
+        return (new Removed(Annotator.Sets(doc, frame.Data.Id), drawn), objects);
+    }
+
+    /// <summary>
+    /// 단면을 지운다. deleteDrawing이면 그 도면의 것을 모두 함께 지운다: 만든 선, 주기 묶음, 도곽 안에 손으로 덧그린 것(Belongings).
+    /// 남겨 두면 다음에 그 자리에 놓이는 도면에 섞인다. 도곽 밖에 그린 것과 도면 레이어가 아닌 레이어의 개체는 건드리지 않는다.
+    /// 한 번의 실행 취소로 단면과 주기, 덧그린 것이 돌아온다(도면의 선은 실행 취소 기록에 없다. 도면을 갱신하면 다시 만들어진다).
+    /// </summary>
+    public static Removed Delete(RhinoDoc doc, SectionFrame frame, bool deleteDrawing)
+    {
+        var removed = new Removed(new Dictionary<string, int>(), 0);
         var undo = doc.BeginUndoRecord("JohoSection 삭제");
         try
         {
             if (deleteDrawing)
             {
+                (removed, var objects) = Belongings(doc, frame);
                 DrawingWriter.DeleteGenerated(doc, frame.Data.Id);
-                // 축선·레벨 묶음은 JOHO가 놓은 것이라 도면과 함께 지운다. 사용자가 놓은 주기와 덧그린 것은 남긴다.
                 using var quiet = DrawingWriter.Quiet();
-                foreach (var id in Annotator.Objects(doc, frame.Data.Id, Annotator.RefSet).Select(o => o.Id).ToList()) doc.Objects.Delete(id, true);
+                // 잠겼거나 숨긴 것도 이 도면의 것이다.
+                foreach (var obj in objects) doc.Objects.Delete(obj, true, true);
             }
             SheetLayout.Delete(doc, frame);
             doc.Objects.Delete(frame.ObjectId, true);
@@ -198,6 +229,7 @@ public static class SectionStore
         finally { doc.EndUndoRecord(undo); }
         JohoDoc.RaiseChanged(doc, JohoChange.Sections | JohoChange.Drawings);
         doc.Views.Redraw();
+        return removed;
     }
 
     // ---- 미리보기: 한 번에 한 단면, 한 뷰포트

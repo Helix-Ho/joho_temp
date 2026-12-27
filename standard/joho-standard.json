@@ -157,9 +157,11 @@
   {"id": "railing", "name": "난간", "ifc": "IfcRailing",
    "note": "난간, 핸드레일.", "cut": "J-STAIR-SUB", "seen": "J-STAIR-SUB"},
   {"id": "furniture", "name": "가구·설비", "ifc": "IfcFurnishingElement, IfcSanitaryTerminal",
-   "note": "가구, 위생기구, 설비, 차량 등.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC"},
+   "note": "가구, 위생기구, 설비.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC"},
+  {"id": "entourage", "name": "점경", "ifc": "IfcGeographicElement",
+   "note": "수목, 차량, 사람. 배경이다: 외곽선을 이루는 덩어리에 들지 않는다.", "cut": "J-FURN-ETC", "seen": "J-FURN-ETC", "backdrop": true},
   {"id": "ground", "name": "지형·대지", "ifc": "IfcSite",
-   "note": "지형, 대지, 지면.", "cut": "J-SECT-GL", "seen": "J-ELEV-OUT5", "backdrop": true},
+   "note": "지형, 대지, 지면, 외부 바닥·포장(경사로, 디딤판 등).", "cut": "J-SECT-GL", "seen": "J-ELEV-OUT5", "backdrop": true},
   {"id": "context", "name": "주변 건물", "ifc": "IfcBuilding",
    "note": "주변 건물과 배경 매스.", "cut": "J-ELEV-BHND", "seen": "J-ELEV-BHND", "backdrop": true},
   {"id": "site-boundary", "name": "대지경계선", "ifc": "IfcSite",
@@ -206,7 +208,7 @@
    "title": {"height": 3.0, "layer": "J-ANNO-TITL", "use": "도면 안의 제목"}
   },
   "dimension": {"layer": "J-ANNO-DIM", "textHeight": 1.5, "bandLayer": "J-ST-AXIS-DIM", "bandTextHeight": 2.0, "dot": 0.8, "extension": "short", "extensionLength": 4.0, "extensionOffset": 1.0, "extensionBeyond": 1.0, "textGap": 0.6,
-                "firstOffset": 8, "tierSpacing": 4, "tiers": 3, "thousands": true},
+                "numberGap": 1.0, "firstOffset": 8, "tierSpacing": 4, "tiers": 3, "thousands": true},
   "grid": {"symbol": "grid", "lineLayer": "J-ST-AXIS-CEN", "offset": 20, "overshoot": 4},
   "level": {"layer": "J-ANNO-LEVEL", "symbol": "level", "symbolAbove": "level-above", "symbolBelow": "level-below", "markSymbol": "level-mark", "length": 23, "offset": 20, "clearance": 6.5,
             "datum": "GL", "datumZ": 0, "unit": "m"},
@@ -217,6 +219,9 @@
   "north": {"layer": "J-ANNO-ETC", "symbol": "north", "size": 5.4},
   "detailMark": {"layer": "J-ANNO-MARK", "gap": 1.5, "dot": 1.0, "radius": 5, "symbol": "detail-head", "bubble": 6},
   "revision": {"layer": "J-REV1", "chord": 2.0, "rise": 0.25},
+  "table": {"lineLayer": "J-ANNO-GRA1", "textLayer": "J-ANNO-TEXT1", "headerLayer": "J-ANNO-TEXT2", "textHeight": 2.0,
+            "rowHeight": 6.0, "headerHeight": 8.0, "padLeft": 5.0, "padRight": 1.4,
+            "titleLayer": "J-ANNO-TEXT1", "titleHeight": 3.0, "titleRise": 4.6, "titleInset": 3.4, "titleBar": [1.4, 4.6]},
   "symbols": {
    "grid": {"use": "축선 기호. 원점은 축선의 끝, +X가 바깥쪽", "layer": "J-ST-AXIS-BUB", "parts": [
      {"line": [[0, 0], [2, 0]]},

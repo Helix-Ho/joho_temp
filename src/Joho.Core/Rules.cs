@@ -98,6 +98,46 @@ public static class SectionDefaults
     public const double OppositeDepth = 1800;
 }
 
+/// <summary>
+/// 이어진 치수의 숫자가 놓이는 자리. 규칙은 둘이다:
+/// 숫자는 제 구간의 가운데에 놓는다(구간보다 넓어도). 이웃한 숫자와 닿으면 닿지 않을 만큼만 치수선을 따라 서로 밀어 낸다.
+/// </summary>
+public static class NumberSpread
+{
+    /// <param name="centers">구간의 가운데(치수선을 따라 잰 자리, 작은 것부터).</param>
+    /// <param name="widths">숫자의 폭.</param>
+    /// <param name="gap">이웃한 숫자 사이에 남길 간격.</param>
+    /// <returns>숫자의 가운데가 놓일 자리. 닿지 않는 숫자는 제 구간의 가운데 그대로다.</returns>
+    public static double[] Place(IReadOnlyList<double> centers, IReadOnlyList<double> widths, double gap)
+    {
+        var n = centers.Count;
+        var result = new double[n];
+        if (n == 0) return result;
+        // 이웃 사이에 있어야 하는 거리를 미리 빼면 '순서만 지키면 되는' 문제가 된다.
+        // 옮긴 거리(의 제곱합)가 가장 작은 답은 순서가 어긋난 이웃끼리 묶어 평균에 놓는 것이다.
+        var offset = new double[n];
+        for (var i = 1; i < n; i++) offset[i] = offset[i - 1] + (widths[i - 1] + widths[i]) / 2 + gap;
+        var blocks = new List<(double Sum, int Count)>();
+        for (var i = 0; i < n; i++)
+        {
+            blocks.Add((centers[i] - offset[i], 1));
+            while (blocks.Count > 1 && blocks[^2].Sum / blocks[^2].Count > blocks[^1].Sum / blocks[^1].Count)
+            {
+                var merged = (blocks[^2].Sum + blocks[^1].Sum, blocks[^2].Count + blocks[^1].Count);
+                blocks.RemoveRange(blocks.Count - 2, 2);
+                blocks.Add(merged);
+            }
+        }
+        var index = 0;
+        foreach (var (sum, count) in blocks)
+        {
+            for (var k = 0; k < count; k++, index++)
+                result[index] = count == 1 ? centers[index] : sum / count + offset[index];
+        }
+        return result;
+    }
+}
+
 /// <summary>축척과 종이.</summary>
 public static class PaperFit
 {

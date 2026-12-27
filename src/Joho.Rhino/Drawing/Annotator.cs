@@ -663,6 +663,7 @@ public static class Annotator
                 case "level_mark": AddLevelMark(item); break;
                 case "detail_mark": AddDetailMark(item); break;
                 case "notes": AddNotes(item); break;
+                case "table": AddTable(item); break;
                 case "revision": AddRevision(item); break;
                 case "leader": AddLeader(item); break;
                 case "section_mark": AddSectionMark(item); break;
@@ -673,7 +674,7 @@ public static class Annotator
                 case "arc": AddArc(item); break;
                 case "symbol": AddSymbol(item); break;
                 default:
-                    throw new ArgumentException("type은 text, dimension, grid, level, level_mark, leader, notes, section_mark, detail_mark, revision, arrow, break, north, symbol, polyline, arc 중 하나여야 합니다.");
+                    throw new ArgumentException("type은 text, dimension, grid, level, level_mark, leader, notes, table, section_mark, detail_mark, revision, arrow, break, north, symbol, polyline, arc 중 하나여야 합니다.");
             }
         }
 
@@ -776,7 +777,7 @@ public static class Annotator
             if (chain.Count < 2) throw new ArgumentException("잰 방향으로 떨어진 점이 둘 이상 있어야 합니다.");
             var angle = Math.Atan2(direction.Y, direction.X);
             // shift: 구간마다(전체 치수는 그 뒤에 하나 더) 숫자를 치수선을 따라 옮기는 거리, 종이 mm. 구간의 순서와 +는 종이에서 본 방향(오른쪽, 세로 치수는 위쪽)이다.
-            // 값을 준 구간의 숫자는 구간의 가운데에서 그만큼 옮긴 자리에 고정된다(0이면 가운데). null이거나 주지 않은 구간은 Rhino가 놓는 대로다(좁으면 옆으로 밀린다).
+            // 값을 준 구간의 숫자는 구간의 가운데에서 그만큼 옮긴 자리에 고정된다(0이면 가운데). null이거나 주지 않은 구간은 아래의 규칙대로 놓인다.
             var shifts = new List<double?>();
             if (item["shift"] is JsonArray array)
                 foreach (var value in array)
@@ -789,24 +790,41 @@ public static class Annotator
             var extension = item.Str("extension");
             if (extension is not (null or "short" or "long")) throw new ArgumentException("extension은 short 또는 long입니다.");
             var style = banded ? EnsureDimStyle(doc, std, Place.Scale, extension, band: true) : extension is null ? DimStyle : EnsureDimStyle(doc, std, Place.Scale, extension);
-            void One(Point3d from, Point3d to, Point3d at, int index)
+            // 숫자의 자리(표기의 규칙): 제 구간의 가운데에 놓는다(구간보다 넓어도). 이웃한 숫자와 닿으면 닿지 않을 만큼만 치수선을 따라 서로 밀어 낸다.
+            // shift를 준 구간은 준 자리에 고정되고 밀어 내기에서 빠진다(그 양옆은 따로 본다).
+            // 숫자의 폭은 글자로 미리 잰다: Rhino는 화면에 한 번 그린 뒤에야 치수 글자의 크기를 알려 준다.
+            var moves = new double[chain.Count - 1];
+            var numberHeight = banded ? d.BandTextHeight : d.TextHeight;
+            bool Fixed(int index) => index < shifts.Count && shifts[index] is not null;
+            for (int start = 0, i = 0; i <= moves.Length; i++)
+            {
+                if (i < moves.Length && !Fixed(i)) continue;
+                if (i - start > 1)
+                {
+                    var centers = Enumerable.Range(start, i - start).Select(k => (Along(chain[k]) + Along(chain[k + 1])) / 2).ToList();
+                    var widths = Enumerable.Range(start, i - start).Select(k => TextWidth(d.Format(Along(chain[k + 1]) - Along(chain[k])), numberHeight)).ToList();
+                    var placed = NumberSpread.Place(centers, widths, Mm(d.NumberGap));
+                    for (var k = 0; k < placed.Length; k++) moves[start + k] = placed[k] - centers[k];
+                }
+                start = i + 1;
+            }
+            void One(Point3d from, Point3d to, Point3d at, int index, double move)
             {
                 var dimension = LinearDimension.Create(AnnotationType.Rotated, style, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
                     ?? throw new InvalidOperationException("치수를 만들지 못했습니다.");
                 var length = Along(to) - Along(from);
                 // 1,000 단위 쉼표는 Rhino 치수 스타일에 없다. 글자를 직접 적는다(잰 값 그대로).
                 if (d.Thousands && length >= 999.5) dimension.PlainText = d.Format(length);
-                if (index < shifts.Count && shifts[index] is { } shift)
-                {
-                    var position = dimension.TextPosition;
-                    dimension.UseDefaultTextPoint = false;
-                    // 치수의 평면은 잰 방향과 반대로 놓일 수 있다(세로 치수). +가 뒤 점 쪽이 되게 맞춘다.
-                    var sign = dimension.Plane.XAxis * direction >= 0 ? 1.0 : -1.0;
-                    dimension.TextPosition = new Point2d(position.X + sign * Mm(shift), position.Y);
-                }
+                if (Fixed(index)) move = Mm(shifts[index]!.Value);
+                // 숫자의 자리는 언제나 JOHO가 정한다. Rhino에 맡기면 좁은 구간의 숫자를 옆으로 밀어 놓는다.
+                var position = dimension.TextPosition;
+                dimension.UseDefaultTextPoint = false;
+                // 치수의 평면은 잰 방향과 반대로 놓일 수 있다(세로 치수). +가 뒤 점 쪽이 되게 맞춘다.
+                var sign = dimension.Plane.XAxis * direction >= 0 ? 1.0 : -1.0;
+                dimension.TextPosition = new Point2d(position.X + sign * move, position.Y);
                 Keep(doc.Objects.AddLinearDimension(dimension, Attributes(LayerOf(item, banded ? d.BandLayer : d.Layer))));
             }
-            for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1);
+            for (var i = 1; i < chain.Count; i++) One(chain[i - 1], chain[i], linePoint, i - 1, moves[i - 1]);
             if (overall)
             {
                 // 전체 치수의 단(overallTier). through로 준 치수는 한 단만큼 바깥 = 잰 점들에서 치수선 쪽.
@@ -817,7 +835,7 @@ public static class Annotator
                     "left" or "right" => new Point3d(LineAt(overallTier), linePoint.Y, 0),
                     _ => linePoint + outward * Mm(d.TierSpacing),
                 };
-                One(chain[0], chain[^1], next, chain.Count - 1);
+                One(chain[0], chain[^1], next, chain.Count - 1, 0);
             }
         }
 
@@ -829,10 +847,6 @@ public static class Annotator
             return corners[0].DistanceTo(corners[1]) * (doc.DimStyles.FindId(dimension.DimensionStyleId) ?? DimStyle).DimensionScale;
         }
 
-        /// <summary>
-        /// 읽기 어려운 치수 숫자를 알린다(고치지는 않는다. 자리는 부르는 쪽이 정한다):
-        /// 구간보다 넓어 옆으로 밀린 숫자, 축선이 지나가는 숫자.
-        /// </summary>
         /// <summary>
         /// 글자(문자 요소)가 이 도면의 다른 주기(글자, 선, 치수선·보조선, 지시선, 축선)와 겹치면 알린다. 고치지는 않는다.
         /// 모델에서 나온 선은 보지 않는다(실명이 가구 선 위에 놓이는 것은 흔하다). 같은 항목 안의 것끼리도 보지 않는다.
@@ -912,6 +926,11 @@ public static class Annotator
                     "at을 옮기거나, 자리가 없으면 leader로 바깥에 적으세요.");
         }
 
+        /// <summary>
+        /// 읽기 어려운 치수 숫자를 알린다(고치지는 않는다. 자리는 부르는 쪽이 정한다):
+        /// 같은 치수선 위에서 서로 겹친 숫자(shift로 옮겼거나, 따로 보낸 두 치수가 한 선에서 만날 때), 축선이 지나가는 숫자.
+        /// 구간보다 넓은 숫자는 알리지 않는다: 제 구간의 가운데에 놓이는 것이 규칙이다.
+        /// </summary>
         public void CheckDimensionText(string sectionId)
         {
             var d = a.Dimension;
@@ -925,26 +944,37 @@ public static class Annotator
                 else if (obj.Geometry is Curve curve && gridLayers.Contains(doc.Layers[obj.Attributes.LayerIndex].Name)) grids.Add((obj.Id, curve));
             }
             var created = Created.ToHashSet();
-            // 구간보다 넓은 숫자는 Rhino가 옆으로 밀어 그린다(그 자리는 알 수 없다). 숫자의 폭은 문서에 넣은 뒤에 잰다.
-            var narrow = new List<string>();
-            var moved = new HashSet<Guid>();
+            // 숫자의 자리(가운데, 치수선 방향, 반 폭). 숫자의 폭은 문서에 넣은 뒤에 잰다.
+            var numbers = new List<(Guid Id, string Text, Point3d Center, Vector3d Along, double Half)>();
             foreach (var (id, dim) in dims)
             {
-                if (!dim.UseDefaultTextPoint) continue;
-                var width = TextWidth(dim);
-                // 숫자 양옆에 글자 간격만큼도 남지 않으면 옆 구간의 숫자와 붙어 읽힌다(400900400).
-                if (width + 2 * Mm(d.TextGap) <= dim.NumericValue) continue;
-                if (width > dim.NumericValue) moved.Add(id);
-                if (created.Contains(id)) narrow.Add(dim.PlainText);
+                var half = TextWidth(dim) / 2;
+                if (half <= 0) continue;
+                var axis = dim.Plane.XAxis;
+                if (axis.X < -1e-6 || (Math.Abs(axis.X) <= 1e-6 && axis.Y < 0)) axis = -axis;
+                numbers.Add((id, dim.PlainText, dim.Plane.PointAt(dim.TextPosition.X, dim.TextPosition.Y), axis, half));
             }
-            if (narrow.Count > 0)
-                Warnings.Add($"치수 숫자가 구간에 꽉 차거나 넘칩니다(넘치면 옆으로 밀려 그려지고, 꽉 차면 옆 숫자와 붙어 읽힙니다): {string.Join(", ", narrow.Distinct().Take(6))}. " +
-                    "그 치수의 shift로 자리를 정하거나(구간마다 종이 mm), 좁은 구간을 옆 구간과 합치세요.");
+            var touching = new List<string>();
+            for (var i = 0; i < numbers.Count; i++)
+            {
+                for (var j = i + 1; j < numbers.Count; j++)
+                {
+                    var (p, q) = (numbers[i], numbers[j]);
+                    if (!created.Contains(p.Id) && !created.Contains(q.Id)) continue;
+                    if (Math.Abs(p.Along.X * q.Along.Y - p.Along.Y * q.Along.X) > 1e-6) continue;
+                    var between = q.Center - p.Center;
+                    // 같은 치수선 위(단이 다르면 TierSpacing만큼 떨어져 있다)에서 폭이 겹치는가.
+                    if (Math.Abs(between.X * p.Along.Y - between.Y * p.Along.X) > Mm(d.TierSpacing) / 2) continue;
+                    if (Math.Abs(between * p.Along) >= p.Half + q.Half - Mm(0.05)) continue;
+                    touching.Add($"{p.Text}·{q.Text}");
+                }
+            }
+            if (touching.Count > 0)
+                Warnings.Add($"치수 숫자끼리 겹칩니다: {string.Join(", ", touching.Distinct().Take(6))}. shift로 옮긴 숫자면 값을 고치거나 빼고(주지 않으면 JOHO가 닿지 않게 놓는다), 따로 보낸 두 치수가 한 선에서 만난 것이면 한 치수로 이으세요.");
             if (grids.Count == 0) return;
             var crossed = new List<string>();
             foreach (var (id, dim) in dims)
             {
-                if (moved.Contains(id)) continue;
                 var half = TextWidth(dim) / 2;
                 if (half <= 0) continue;
                 var plane = dim.Plane;
@@ -1411,6 +1441,114 @@ public static class Annotator
                     Line(row, row + new Vector3d(sign * Mm(l.Tick), 0, 0), layer);
                     Text(texts[i], row + new Vector3d(sign * Mm(l.Tick + l.TextGap), 0, 0), l.TextHeight,
                         side == "right" ? TextJustification.MiddleLeft : TextJustification.MiddleRight, layer);
+                }
+            }
+            finally { EndGroup(); }
+        }
+
+        /// <summary>
+        /// 표. at은 표의 왼쪽 위 모서리, rows는 줄마다 칸의 글자다. 모양(선, 글자, 줄 높이, 여백, 제목)은 표준의 table이 정한다.
+        /// 가로선은 줄마다 폭 전체에, 세로선은 칸 사이에만 긋는다. header가 참이면 첫 줄이 머리줄이다(높고, 가운데로 맞춘다).
+        /// 칸의 폭(widths, 종이 mm)을 주지 않으면 그 칸의 가장 긴 글자에 여백을 더한 폭이다.
+        /// </summary>
+        private void AddTable(JsonObject item)
+        {
+            var t = a.Table;
+            var at = Point(item["at"], "at");
+            if (item["rows"] is not JsonArray given || given.Count == 0) throw new ArgumentException("'rows'(줄마다 칸의 글자 목록)가 필요합니다. 예: [[\"대지면적\", \"280.00㎡\"], [\"건축면적\", \"119.56㎡\"]]");
+            var rows = new List<List<string>>();
+            foreach (var row in given)
+            {
+                if (row is not JsonArray cells) throw new ArgumentException("rows의 줄은 칸의 글자 목록입니다. 예: [\"대지면적\", \"280.00㎡\"]");
+                rows.Add(cells.Select(c => c is null ? "" : c is JsonValue v && v.TryGetValue<string>(out var text) ? text.Trim() : c.ToString().Trim()).ToList());
+            }
+            var columns = rows.Max(r => r.Count);
+            if (columns == 0) throw new ArgumentException("rows에 칸이 없습니다.");
+            var header = item.Bool("header") == true;
+            var aligns = new string[columns];
+            for (var c = 0; c < columns; c++) aligns[c] = "left";
+            if (item["align"] is JsonArray alignment)
+            {
+                if (alignment.Count > columns) throw new ArgumentException($"align이 {alignment.Count}개인데 칸은 {columns}개입니다.");
+                for (var c = 0; c < alignment.Count; c++)
+                {
+                    if (alignment[c] is null) continue;
+                    aligns[c] = alignment[c] is JsonValue v && v.TryGetValue<string>(out var name) && name is "left" or "center" or "right" ? name
+                        : throw new ArgumentException("align은 칸마다 left, center, right입니다.");
+                }
+            }
+            else if (item["align"] is not null) throw new ArgumentException("align은 칸마다 left, center, right의 목록입니다.");
+            // 칸의 폭(종이 mm): 준 값, 없으면 가장 긴 글자 + 여백.
+            var widths = new double[columns];
+            var widest = new double[columns];
+            foreach (var row in rows)
+                for (var c = 0; c < row.Count; c++)
+                    if (row[c].Length > 0) widest[c] = Math.Max(widest[c], TextWidth(row[c], t.TextHeight) / S);
+            JsonArray? givenWidths = null;
+            if (item["widths"] is JsonArray array) givenWidths = array;
+            else if (item["widths"] is not null) throw new ArgumentException("widths는 칸마다 종이 mm의 목록입니다(정하지 않을 칸은 null).");
+            if (givenWidths is not null && givenWidths.Count > columns) throw new ArgumentException($"widths가 {givenWidths.Count}개인데 칸은 {columns}개입니다.");
+            var tight = new List<string>();
+            for (var c = 0; c < columns; c++)
+            {
+                if (givenWidths is not null && c < givenWidths.Count && givenWidths[c] is { } node)
+                {
+                    widths[c] = node is JsonValue v && v.TryGetValue<double>(out var mm) && mm > 0 ? mm : throw new ArgumentException("widths는 0보다 큰 종이 mm입니다(정하지 않을 칸은 null).");
+                    if (widest[c] + (aligns[c] == "left" ? t.PadLeft : t.PadRight) + t.PadRight > widths[c] + 1e-6)
+                        tight.Add($"{c + 1}번째 칸({widths[c]:0.#}mm, 글자는 {t.ColumnWidth(widest[c]):0}mm가 필요)");
+                }
+                else widths[c] = t.ColumnWidth(widest[c]);
+            }
+            if (tight.Count > 0) Warnings.Add($"표의 칸보다 긴 글자가 있습니다: {string.Join(", ", tight)}. 그 칸의 widths를 키우거나 빼세요(빼면 글자에 맞춘다).");
+            var title = item.Str("title")?.Trim();
+            double total = widths.Sum(), y = at.Y;
+            BeginGroup();
+            try
+            {
+                if (!string.IsNullOrEmpty(title))
+                {
+                    var middle = at.Y + Mm(t.TitleRise);
+                    if (t.TitleBar is { Length: 2 } bar && bar[0] > 0 && bar[1] > 0)
+                        Fill(new[]
+                        {
+                            new Point3d(at.X, middle - Mm(bar[1]) / 2, 0), new Point3d(at.X + Mm(bar[0]), middle - Mm(bar[1]) / 2, 0),
+                            new Point3d(at.X + Mm(bar[0]), middle + Mm(bar[1]) / 2, 0), new Point3d(at.X, middle + Mm(bar[1]) / 2, 0),
+                        }, LayerOf(item, t.TitleLayer));
+                    Text(title, new Point3d(at.X + Mm(t.TitleInset), middle, 0), t.TitleHeight, TextJustification.MiddleLeft, LayerOf(item, t.TitleLayer));
+                }
+                var lines = LayerOf(item, t.LineLayer);
+                Line(at, at + new Vector3d(Mm(total), 0, 0), lines);
+                for (var r = 0; r < rows.Count; r++)
+                {
+                    var head = header && r == 0;
+                    var height = Mm(head ? t.HeaderHeight : t.RowHeight);
+                    var x = at.X;
+                    for (var c = 0; c < columns; c++)
+                    {
+                        var width = Mm(widths[c]);
+                        var value = c < rows[r].Count ? rows[r][c] : "";
+                        if (value.Length > 0)
+                        {
+                            var align = head ? "center" : aligns[c];
+                            var (point, justification) = align switch
+                            {
+                                "center" => (new Point3d(x + width / 2, y - height / 2, 0), TextJustification.MiddleCenter),
+                                "right" => (new Point3d(x + width - Mm(t.PadRight), y - height / 2, 0), TextJustification.MiddleRight),
+                                _ => (new Point3d(x + Mm(t.PadLeft), y - height / 2, 0), TextJustification.MiddleLeft),
+                            };
+                            Text(value, point, t.TextHeight, justification, LayerOf(item, head ? t.HeaderLayer : t.TextLayer));
+                        }
+                        x += width;
+                    }
+                    y -= height;
+                    Line(new Point3d(at.X, y, 0), new Point3d(at.X + Mm(total), y, 0), lines);
+                }
+                // 세로선은 칸 사이에만(표의 양옆은 열려 있다).
+                var edge = at.X;
+                for (var c = 0; c < columns - 1; c++)
+                {
+                    edge += Mm(widths[c]);
+                    Line(new Point3d(edge, at.Y, 0), new Point3d(edge, y, 0), lines);
                 }
             }
             finally { EndGroup(); }

@@ -196,13 +196,81 @@ public class SchemaTests
     }
 }
 
+public class NumberSpreadTests
+{
+    [Fact]
+    public void 닿지_않는_숫자는_제_구간의_가운데에_있다()
+    {
+        var placed = NumberSpread.Place(new[] { 500.0, 2000, 5000 }, new[] { 300.0, 300, 300 }, 100);
+        Assert.Equal(new[] { 500.0, 2000, 5000 }, placed);
+    }
+
+    [Fact]
+    public void 구간보다_넓어도_이웃과_닿지_않으면_가운데에_있다()
+    {
+        // 60 | 200 | 60 (표준 샘플 도면의 좁은 치수): 숫자의 폭이 구간보다 넓어도 서로 닿지 않는다.
+        var placed = NumberSpread.Place(new[] { 30.0, 160, 290 }, new[] { 90.0, 130, 90 }, 15);
+        Assert.Equal(new[] { 30.0, 160, 290 }, placed);
+    }
+
+    [Fact]
+    public void 닿는_이웃은_닿지_않을_만큼만_양쪽으로_같이_밀린다()
+    {
+        // 가운데가 100 떨어진 두 숫자(폭 300, 간격 100): 400 떨어져야 하므로 150씩 벌어진다.
+        var placed = NumberSpread.Place(new[] { 1000.0, 1100 }, new[] { 300.0, 300 }, 100);
+        Assert.Equal(850, placed[0], 6);
+        Assert.Equal(1250, placed[1], 6);
+    }
+
+    [Fact]
+    public void 좁은_구간이_이어지면_한_묶음으로_벌어지고_멀리_있는_숫자는_그대로다()
+    {
+        var centers = new[] { 1000.0, 1100, 1200, 9000 };
+        var widths = new[] { 300.0, 300, 300, 300 };
+        var placed = NumberSpread.Place(centers, widths, 100);
+        // 세 숫자가 400 간격으로 놓이고 묶음의 가운데(1100)는 그대로다.
+        Assert.Equal(700, placed[0], 6);
+        Assert.Equal(1100, placed[1], 6);
+        Assert.Equal(1500, placed[2], 6);
+        Assert.Equal(9000, placed[3]);
+        for (var i = 1; i < placed.Length; i++)
+            Assert.True(placed[i] - placed[i - 1] >= (widths[i] + widths[i - 1]) / 2 + 100 - 1e-9);
+    }
+
+    [Fact]
+    public void 밀려난_묶음이_옆_숫자에_닿으면_그_숫자도_함께_밀린다()
+    {
+        var centers = new[] { 1000.0, 1100, 1450 };
+        var widths = new[] { 300.0, 300, 300 };
+        var placed = NumberSpread.Place(centers, widths, 100);
+        for (var i = 1; i < placed.Length; i++)
+            Assert.True(placed[i] - placed[i - 1] >= 400 - 1e-9);
+        // 옮긴 거리의 합은 0이다(한쪽으로 쏠리지 않는다).
+        Assert.Equal(0, placed.Zip(centers, (p, c) => p - c).Sum(), 6);
+    }
+
+    [Fact]
+    public void 표의_모양은_표준도의_도면_목록표에서_읽은_값이다()
+    {
+        var table = Standard.LoadBuiltIn().Annotation.Table;
+        Assert.Equal(("J-ANNO-GRA1", "J-ANNO-TEXT1", "J-ANNO-TEXT2"), (table.LineLayer, table.TextLayer, table.HeaderLayer));
+        Assert.Equal((2.0, 6.0, 8.0, 3.0), (table.TextHeight, table.RowHeight, table.HeaderHeight, table.TitleHeight));
+        // 폭을 주지 않은 칸: 가장 긴 글자 + 왼쪽 5.0 + 오른쪽 1.4, 1mm 단위로 올림.
+        Assert.Equal(17, table.ColumnWidth(10.0));
+        Assert.Equal(7, table.ColumnWidth(0));
+    }
+
+    [Fact]
+    public void 표준의_숫자_간격은_1mm다() => Assert.Equal(1.0, Standard.LoadBuiltIn().Annotation.Dimension.NumberGap);
+}
+
 public class M5RuleTests
 {
     private static readonly Standard Std = Standard.LoadBuiltIn();
 
     [Fact]
     public void BackdropClassesAreGroundAndContext() =>
-        Assert.Equal(new[] { "context", "ground", "site-boundary" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
+        Assert.Equal(new[] { "context", "entourage", "ground", "site-boundary" }, Std.Classes.Where(c => c.Backdrop).Select(c => c.Id).OrderBy(id => id).ToArray());
 
     [Fact]
     public void 보이는_선은_분류마다_하나이고_외곽선은_규칙_하나다()
