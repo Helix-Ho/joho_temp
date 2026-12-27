@@ -88,6 +88,17 @@ public static class SectionService
         return SectionStore.Create(doc, rect.Plane, rect.Width, rect.Height, reach, data);
     }
 
+    /// <summary>
+    /// 빈 도면(단면 없는 도면)을 만들고 그 장을 바로 놓는다. 자르는 면이 없으므로 따로 '도면 만들기'를 할 것이 없다:
+    /// 도곽과 표제란이 곧 그 도면이다. 패널, 명령, MCP가 모두 이것을 부른다.
+    /// </summary>
+    public static SectionFrame CreateBlank(RhinoDoc doc, SectionData data)
+    {
+        var frame = SectionStore.CreateBlank(doc, data);
+        DrawingService.Update(doc, frame);
+        return SectionStore.Find(doc, frame.Data.Id);
+    }
+
     /// <summary>모델의 범위(JOHO 레이어 제외).</summary>
     public static BoundingBox ModelBounds(RhinoDoc doc)
     {

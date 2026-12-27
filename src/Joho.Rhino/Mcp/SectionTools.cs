@@ -36,7 +36,8 @@ internal static class SectionTools
             "x_axis = drawing right, y_axis = drawing up, view_direction = what the viewer looks toward. rect_fits_a3 only says whether the rectangle itself " +
             "is within the A3 drawing area at that scale; a larger rectangle is fine as long as what is drawn stays inside (fits_a3 of joho_drawing_update). " +
             "For a section that has a drawing: sheet_origin = lower-left corner of its sheet in model space, model_to_sheet = row-major 4×4 matrix taking a model point " +
-            "to its place on the drawing (for drawing by hand; joho_annotate does this for you), annotation_sets = annotation sets on it with object counts.",
+            "to its place on the drawing (for drawing by hand; joho_annotate does this for you), annotation_sets = annotation sets on it with object counts. " +
+            "An entry with blank = true is a blank drawing (joho_section_create kind=blank): a sheet without a cut plane, so it has no frame, size or depth, only the sheet fields; its scale 0 means no scale (NONE).",
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true,
             args => new JsonObject { ["sections"] = SectionList(CoreTools.Doc(args)) });
 
@@ -51,13 +52,19 @@ internal static class SectionTools
             "X right, Z up), yz from +X (like the Right view: Y right, Z up). " +
             "flip, offset, depth, opposite, outline and stair_fill apply the same way to every section, whatever its orientation. " +
             "Only what lies inside the rectangle and within depth behind it is drawn. joho_context gives model_bounds for choosing points. " +
-            "Does not create the drawing; call joho_drawing_update.",
+            "Does not create the drawing; call joho_drawing_update. " +
+            "kind=blank is a drawing without a section: a sheet with only the frame and the title block, for what is not cut from the model — tables (building summary, " +
+            "area schedule, drawing list), legends, notes. It takes only name and scale, has no rectangle, and its sheet is made at once (has_drawing is true in the result). " +
+            "Everything else works as on any drawing: joho_annotate (give points in paper mm [x, y]; there is no model on it, so model points and grid/level names are refused), " +
+            "joho_sheet_update, joho_export, joho_section_delete. Whether a table gets a sheet of its own or sits beside a drawing is yours to choose.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
-                ["kind"] = McpTool.Enum("How the rectangle is given.", "point", "two_point", "three_point"),
+                ["kind"] = McpTool.Enum("How the rectangle is given. blank = no rectangle (a sheet with only the frame and title block).", "point", "two_point", "three_point", "blank"),
                 ["name"] = Prop("string", "Drawing title, e.g. '1층 평면도'. Default '도면 N'."),
-                ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area."),
+                ["scale"] = Prop("integer", "Scale denominator (100 = 1/100). Default: 200 for kind=point; otherwise the largest common scale at which the rectangle fits the A3 drawing area. " +
+                    "kind=blank: default 0 = no scale: the SCALE cell reads NONE, as the office's drawing list writes it for a cover, a drawing list or a building summary " +
+                    "(the sheet then lies in model space as large as a 1/100 sheet; what prints is in paper mm either way). Give a scale only when things drawn to that scale go on the sheet."),
                 ["plane"] = McpTool.Enum("point, two_point: face of the world axes the rectangle lies on. Default xy.", "xy", "yz", "zx"),
                 ["center"] = Vec("point: centre of the rectangle [x, y, z].", 3),
                 ["corner_a"] = Vec("two_point: one corner [x, y, z]. The rectangle's plane passes through this point.", 3),
@@ -76,6 +83,7 @@ internal static class SectionTools
 
         McpHost.Add("joho_section_update",
             "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, stair fill, title-block fields, move, where it sits on the sheet (sheet_offset), or flip the view direction. " +
+            "A blank drawing (kind=blank) has no cut plane: only name, scale (0 = no scale, NONE in the title block), number, file_number and date apply to it; the others are refused. " +
             "If the drawing already exists and auto-update is on, it is regenerated shortly after. " +
             "The rectangle sits in the middle of the sheet's content area unless sheet_offset says otherwise, so moving or resizing it (or changing the scale) moves the lines on the paper. " +
             "Annotations already placed follow on the next regeneration: every set is re-placed from what was sent " +
@@ -125,7 +133,7 @@ internal static class SectionTools
             }, [], readOnly: false, Preview);
 
         McpHost.Add("joho_drawing_update",
-            "Generate or regenerate the 2D drawing of a section (all sections that already have a drawing when 'section' is omitted). The drawing is " +
+            "Generate or regenerate the 2D drawing of a section (all sections that already have a drawing when 'section' is omitted; a section that has none yet is made only when named). The drawing is " +
             "placed in model space at 1:1 with a title block scaled by the drawing scale, on layers JOHO::도면::J-…. Returns counts per J layer, fills, " +
             "the number of unclassified objects and warnings. fits_a3 = the drawn content stays inside the A3 drawing area at the section's scale " +
             "(the drawing is never scaled down to fit; if false, choose a smaller scale or move the section). User-drawn additions are never touched.",
@@ -145,6 +153,7 @@ internal static class SectionTools
     internal static JsonObject Describe(RhinoDoc doc, SectionFrame frame)
     {
         var paper = JohoDoc.GetStandard(doc).DefaultPaper;
+        if (frame.Blank) return DescribeBlank(doc, frame);
         var item = new JsonObject
         {
             ["id"] = frame.Data.Id,
@@ -168,11 +177,7 @@ internal static class SectionTools
         };
         if (frame.Data.Refs is { } show)
             item["refs"] = new JsonObject { ["show"] = show.Show, ["grid_vertical"] = show.GridVertical, ["grid_horizontal"] = show.GridHorizontal, ["level"] = show.Level };
-        if (frame.Data.Number.Length > 0) item["number"] = frame.Data.Number;
-        if (frame.Data.FileNumber.Length > 0) item["file_number"] = frame.Data.FileNumber;
-        if (frame.Data.Date.Length > 0) item["date"] = frame.Data.Date;
-        if (frame.Data.Revisions.Count > 0)
-            item["revisions"] = new JsonArray(frame.Data.Revisions.Select(r => (JsonNode?)new JsonObject { ["no"] = r.No, ["note"] = r.Note, ["date"] = r.Date, ["app"] = r.App }).ToArray());
+        SheetFields(item, frame);
         if (frame.Data.Origin is { Length: 2 } o)
         {
             item["sheet_origin"] = new JsonArray(Round(o[0]), Round(o[1]));
@@ -183,6 +188,36 @@ internal static class SectionTools
             for (var r = 0; r < 4; r++)
                 for (var c = 0; c < 4; c++) matrix.Add(Math.Round(m[r, c], 9));
             item["model_to_sheet"] = matrix;
+            var sets = Annotator.Sets(doc, frame.Data.Id);
+            if (sets.Count > 0) item["annotation_sets"] = new JsonObject(sets.Select(s => new KeyValuePair<string, JsonNode?>(s.Key, s.Value)));
+        }
+        return item;
+    }
+
+    private static void SheetFields(JsonObject item, SectionFrame frame)
+    {
+        if (frame.Data.Number.Length > 0) item["number"] = frame.Data.Number;
+        if (frame.Data.FileNumber.Length > 0) item["file_number"] = frame.Data.FileNumber;
+        if (frame.Data.Date.Length > 0) item["date"] = frame.Data.Date;
+        if (frame.Data.Revisions.Count > 0)
+            item["revisions"] = new JsonArray(frame.Data.Revisions.Select(r => (JsonNode?)new JsonObject { ["no"] = r.No, ["note"] = r.Note, ["date"] = r.Date, ["app"] = r.App }).ToArray());
+    }
+
+    // 빈 도면에는 자르는 면이 없다. 없는 것(틀, 크기, 깊이, 모델 좌표의 자리)은 적지 않는다.
+    private static JsonObject DescribeBlank(RhinoDoc doc, SectionFrame frame)
+    {
+        var item = new JsonObject
+        {
+            ["id"] = frame.Data.Id,
+            ["name"] = frame.Data.Name,
+            ["scale"] = frame.Data.NoScale ? 0 : frame.Data.Scale,
+            ["blank"] = true,
+            ["has_drawing"] = DrawingService.HasDrawing(frame),
+        };
+        SheetFields(item, frame);
+        if (frame.Data.Origin is { Length: 2 } o)
+        {
+            item["sheet_origin"] = new JsonArray(Round(o[0]), Round(o[1]));
             var sets = Annotator.Sets(doc, frame.Data.Id);
             if (sets.Count > 0) item["annotation_sets"] = new JsonObject(sets.Select(s => new KeyValuePair<string, JsonNode?>(s.Key, s.Value)));
         }
@@ -205,7 +240,17 @@ internal static class SectionTools
         if (args.Num("opposite_depth") is { } od) data.OppositeDepth = od;
         data.Outline = args.Bool("outline") ?? false;
         data.StairFill = args.Bool("stair_fill") ?? false;
-        if (args.Int("scale") is <= 0) throw new ArgumentException("'scale' must be 1 or more.");
+        var blank = args.Str("kind") == "blank";
+        if (args.Int("scale") is { } given && (given < 0 || given == 0 && !blank)) throw new ArgumentException("'scale' must be 1 or more.");
+        if (blank)
+        {
+            // 빈 도면은 자르는 면이 없다. 면에 관한 인자를 받고도 모른 척하지 않는다.
+            foreach (var (key, _) in args)
+                if (key is not ("document_id" or "kind" or "name" or "scale")) throw new ArgumentException($"kind=blank takes only name and scale ('{key}' describes a cut plane, and a blank drawing has none).");
+            var sheet = SectionService.CreateBlank(doc, new SectionData { Name = (args.Str("name") ?? "").Trim(), Scale = args.Int("scale") ?? 0 });
+            doc.Views.Redraw();
+            return Describe(doc, sheet);
+        }
         var depth = args.Num("depth");
         var opposite = args.Bool("opposite");
         static Point3d P(double[] v) => new(v[0], v[1], v[2]);
@@ -236,7 +281,7 @@ internal static class SectionTools
                 rect = SectionService.ByThreePoints(P(o), P(r), P(u)) ?? throw new ArgumentException("origin, right and up are on one line.");
                 break;
             }
-            default: throw new ArgumentException("kind must be point, two_point or three_point.");
+            default: throw new ArgumentException("kind must be point, two_point, three_point or blank.");
         }
         rect = SectionService.Finish(rect, args.Bool("flip") ?? false, args.Num("offset") ?? 0);
         var frame = SectionService.Create(doc, rect, depth, opposite, data);
@@ -248,7 +293,11 @@ internal static class SectionTools
     {
         var doc = CoreTools.Doc(args);
         var frame = SectionStore.Find(doc, args.NeedStr("section"));
-        if (args.Int("scale") is <= 0) throw new ArgumentException("'scale' must be 1 or more.");
+        if (args.Int("scale") is { } given && (given < 0 || given == 0 && !frame.Blank)) throw new ArgumentException("'scale' must be 1 or more.");
+        if (frame.Blank)
+            foreach (var (key, _) in args)
+                if (key is not ("document_id" or "section" or "name" or "scale" or "number" or "file_number" or "date"))
+                    throw new ArgumentException($"'{frame.Data.Name}' is a blank drawing: it has no cut plane, so '{key}' does not apply. It takes name, scale, number, file_number and date.");
         var undo = doc.BeginUndoRecord("JohoSection 수정");
         try
         {
@@ -268,7 +317,12 @@ internal static class SectionTools
                 frame = SectionStore.SetData(doc, frame, d =>
                 {
                     if (args.Str("name") is { } name) d.Name = string.IsNullOrWhiteSpace(name) ? d.Name : name.Trim();
-                    if (args.Int("scale") is { } scale) d.Scale = scale;
+                    if (args.Int("scale") is { } scale)
+                    {
+                        // 빈 도면의 0은 축척 없음이다(SCALE 칸에 NONE).
+                        d.NoScale = d.Blank && scale == 0;
+                        d.Scale = d.NoScale ? PaperFit.BlankScale : scale;
+                    }
                     if (args.Bool("opposite") is { } opposite) d.Opposite = opposite;
                     if (args.Num("opposite_depth") is { } oppositeDepth) d.OppositeDepth = oppositeDepth;
                     if (args.Bool("outline") is { } outline) d.Outline = outline;
@@ -327,6 +381,7 @@ internal static class SectionTools
             return new JsonObject { ["preview"] = null };
         }
         var frame = SectionStore.Find(doc, args.Str("section") ?? throw new ArgumentException("Give 'section' to turn the preview on."));
+        if (frame.Blank) throw new ArgumentException($"'{frame.Data.Name}' is a blank drawing: it has no cut plane to preview.");
         var view = doc.Views.ActiveView ?? throw new InvalidOperationException("활성 뷰가 없습니다.");
         if (view is Rhino.Display.RhinoPageView) throw new InvalidOperationException("레이아웃이 아닌 모델 뷰를 활성화하세요.");
         SectionStore.SetPreview(doc, frame, view.ActiveViewport);

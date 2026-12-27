@@ -236,6 +236,7 @@ public static class RefStore
     public static Line LineOf(RhinoDoc doc, SectionFrame frame, string name)
     {
         name = name.Trim();
+        if (frame.Blank) throw new ArgumentException($"{SectionStore.NoPlane}: 축선·레벨('{name}')과 만나지 않습니다. 점은 종이 위 mm [x, y]로 주세요.");
         var grid = Grids(doc).FirstOrDefault(g => g.Name == name);
         var level = Levels(doc).FirstOrDefault(l => l.Name == name);
         if (grid is not null && level is not null) throw new ArgumentException($"'{name}'은(는) 축선에도 레벨에도 있습니다. 이름을 다르게 하세요.");
@@ -253,7 +254,8 @@ public static class RefStore
     {
         var items = new List<JsonObject>();
         var show = frame.Data.Refs ?? new RefShow();
-        if (!show.Show) return items;
+        // 빈 도면에는 자르는 면이 없으므로 축선·레벨이 나타날 곳이 없다.
+        if (!show.Show || frame.Blank) return items;
         var plane = frame.Plane;
         static JsonArray P(Point3d p) => new(Math.Round(p.X, 3), Math.Round(p.Y, 3), Math.Round(p.Z, 3));
         foreach (var grid in Grids(doc))

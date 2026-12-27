@@ -28,6 +28,7 @@ internal static class AnnotateTools
             "(text heights, symbol sizes and J layers come from the standard: joho_standard_read part=annotation). " +
             "A point is model coordinates [x, y, z] (projected onto the drawing along the view direction), paper millimetres [x, y] from the sheet's lower-left corner, " +
             "or the name of a grid line or level (joho_refs_set): the point where it crosses this drawing, which follows the reference when it moves. " +
+            "On a blank drawing (joho_section_create kind=blank) there is no model, so only paper millimetres [x, y] are taken. " +
             "The objects are ordinary Rhino objects on JOHO::도면::J-… layers: they survive joho_drawing_update and are exported. " +
             "A 'set' is replaced as a whole: send the complete set again to change it (e.g. after the model changed); items=[] removes it. If any item is invalid nothing is placed. " +
             "Item types — " +
@@ -244,6 +245,8 @@ internal static class AnnotateTools
             ["content_bounds_mm"] = new JsonArray(result.Bounds.Select(v => (JsonNode?)JsonValue.Create(v)).ToArray()),
             ["sets"] = new JsonObject(Annotator.Sets(doc, frame.Data.Id).Select(s => new KeyValuePair<string, JsonNode?>(s.Key, s.Value))),
         };
+        // 빈 도면에는 모델에서 그려진 내용이 없다. 없는 범위를 적지 않는다.
+        if (frame.Blank) node.Remove("content_bounds_mm");
         if (result.Warnings.Count > 0) node["warnings"] = new JsonArray(result.Warnings.Select(w => (JsonNode?)JsonValue.Create(w)).ToArray());
         return node;
     }

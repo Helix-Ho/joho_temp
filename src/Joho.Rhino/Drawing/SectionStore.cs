@@ -57,6 +57,10 @@ public static class SectionStore
         {
             if (SectionFrame.From(obj) is { } frame) list.Add(frame);
         }
+        // 빈 도면은 개체가 아니라 문서에 적혀 있다. 같은 id의 단면이 있으면 단면이 이긴다(있을 수 없는 일이지만 둘로 세지 않는다).
+        var ids = list.Select(f => f.Data.Id).ToHashSet();
+        foreach (var data in JohoDoc.GetBlankSheets(doc))
+            if (data.Blank && ids.Add(data.Id)) list.Add(SectionFrame.OfBlank(data));
         return list.OrderBy(f => f.Data.Name, StringComparer.CurrentCulture).ThenBy(f => f.Data.Id, StringComparer.Ordinal).ToList();
     }
 
@@ -122,6 +126,25 @@ public static class SectionStore
         return Find(doc, data.Id);
     }
 
+    /// <summary>빈 도면에 없는 것(자르는 면)을 고치려 할 때의 말.</summary>
+    public const string NoPlane = "빈 도면에는 자르는 면이 없습니다";
+
+    /// <summary>빈 도면(단면 없는 도면)을 만든다. 도곽과 표제란만 있는 장이다.</summary>
+    public static SectionFrame CreateBlank(RhinoDoc doc, SectionData data)
+    {
+        data.Blank = true;
+        if (string.IsNullOrWhiteSpace(data.Id)) data.Id = SectionData.NewId();
+        if (string.IsNullOrWhiteSpace(data.Name)) data.Name = NextName(doc);
+        // 축척을 주지 않은 빈 도면은 축척 없는 장이다(SCALE 칸에 NONE).
+        data.NoScale = data.Scale <= 0;
+        if (data.NoScale) data.Scale = PaperFit.BlankScale;
+        var undo = doc.BeginUndoRecord("JohoSheet");
+        try { JohoDoc.SetBlankSheet(doc, data.Id, data); }
+        finally { doc.EndUndoRecord(undo); }
+        JohoDoc.RaiseChanged(doc, JohoChange.Sections);
+        return Find(doc, data.Id);
+    }
+
     // ---- 고치기
 
     private static ClippingPlaneObject Object(RhinoDoc doc, SectionFrame frame) =>
@@ -130,6 +153,16 @@ public static class SectionStore
     /// <summary>데이터(도면명, 축척, 반대편, 표제란 항목 등)를 고친다.</summary>
     public static SectionFrame SetData(RhinoDoc doc, SectionFrame frame, Action<SectionData> edit, bool raise = true)
     {
+        if (frame.Blank)
+        {
+            var sheet = JohoDoc.GetBlankSheets(doc).FirstOrDefault(d => d.Id == frame.Data.Id) ?? throw new InvalidOperationException("빈 도면이 없습니다(지워졌을 수 있습니다).");
+            edit(sheet);
+            if (sheet.Scale <= 0) throw new ArgumentException("축척은 1 이상이어야 합니다.");
+            sheet.Blank = true;
+            JohoDoc.SetBlankSheet(doc, sheet.Id, sheet);
+            if (raise) JohoDoc.RaiseChanged(doc, JohoChange.Sections);
+            return Find(doc, sheet.Id);
+        }
         var clip = Object(doc, frame);
         var data = SectionData.Parse(clip.Attributes.GetUserString(JohoKeys.Section)) ?? frame.Data;
         edit(data);
@@ -145,6 +178,7 @@ public static class SectionStore
     /// <summary>사각형 크기와 깊이를 고친다. 왼쪽 아래 모서리는 그대로 둔다. null은 그대로.</summary>
     public static SectionFrame SetSize(RhinoDoc doc, SectionFrame frame, double? width, double? height, double? depth)
     {
+        if (frame.Blank) throw new ArgumentException(NoPlane + ": 크기와 깊이를 정할 수 없습니다.");
         var clip = Object(doc, frame);
         var surface = clip.ClippingPlaneGeometry;
         if (width is { } w)
@@ -173,6 +207,7 @@ public static class SectionStore
     /// <summary>보는 방향을 뒤집는다(같은 사각형을 반대쪽에서 본다).</summary>
     public static SectionFrame Flip(RhinoDoc doc, SectionFrame frame)
     {
+        if (frame.Blank) throw new ArgumentException(NoPlane + ": 뒤집을 수 없습니다.");
         var axis = frame.Plane.YAxis;
         var xform = Transform.Rotation(Math.PI, axis, frame.Center);
         doc.Objects.Transform(frame.ObjectId, xform, true);
@@ -215,6 +250,8 @@ public static class SectionStore
         var undo = doc.BeginUndoRecord("JohoSection 삭제");
         try
         {
+            // 실행 취소로 돌아오면 도면을 다시 만들어야 한다(만든 선은 실행 취소 기록에 없다). 같은 도면이라고 건너뛰지 않게 잊는다.
+            DrawingService.Forget(doc, frame.Data.Id);
             if (deleteDrawing)
             {
                 (removed, var objects) = Belongings(doc, frame);
@@ -224,7 +261,8 @@ public static class SectionStore
                 foreach (var obj in objects) doc.Objects.Delete(obj, true, true);
             }
             SheetLayout.Delete(doc, frame);
-            doc.Objects.Delete(frame.ObjectId, true);
+            if (frame.Blank) JohoDoc.SetBlankSheet(doc, frame.Data.Id, null);
+            else doc.Objects.Delete(frame.ObjectId, true);
         }
         finally { doc.EndUndoRecord(undo); }
         JohoDoc.RaiseChanged(doc, JohoChange.Sections | JohoChange.Drawings);

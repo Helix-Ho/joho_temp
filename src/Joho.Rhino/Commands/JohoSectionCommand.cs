@@ -21,6 +21,7 @@ namespace Joho.Commands;
 /// Above = 반대편(보는 사람 쪽)으로 읽는 거리(0 = 끔), Outline = 외곽선(배경이 아닌 것을 합친 덩어리의 바깥선)을 그린다,
 /// StairFill = 잘린 계단을 구조체처럼 채운다(계단을 자르는 단면도에서 켠다).
 /// 그리는 동안의 미리보기는 완성된 단면과 같은 모습이다.
+/// Blank = 단면 없는 빈 도면(도곽과 표제란만 있는 장. 표·범례·주기를 놓는다). 점을 찍지 않고 이름만 묻는다.
 /// </summary>
 public sealed class JohoSectionCommand : Command
 {
@@ -30,6 +31,7 @@ public sealed class JohoSectionCommand : Command
 
     private static readonly string[] ModeNames = { "Point", "TwoPoint", "ThreePoint" };
     private static readonly string[] PlaneNames = { "XY", "YZ", "ZX" };
+    private const string BlankName = "Blank";
 
     // 마지막으로 쓴 값(Rhino를 끌 때까지 기억한다)
     private static Mode mode = Mode.Point;
@@ -53,6 +55,8 @@ public sealed class JohoSectionCommand : Command
         public OptionToggle Outline = new(outline, "No", "Yes");
         public OptionToggle StairFill = new(stairFill, "No", "Yes");
         private int planeOption = -1;
+        /// <summary>빈 도면을 골랐다(점을 받지 않는다).</summary>
+        public bool Blank;
 
         public void AddTo(GetPoint get)
         {
@@ -67,6 +71,7 @@ public sealed class JohoSectionCommand : Command
             get.AddOptionDouble("Above", ref Above, "절단면 반대편(보는 사람 쪽. 평면도라면 위쪽)으로 읽는 거리 mm (0 = 끔)");
             get.AddOptionToggle("Outline", ref Outline);
             get.AddOptionToggle("StairFill", ref StairFill);
+            get.AddOption(BlankName);
         }
 
         /// <summary>옵션을 골랐을 때. 그리기 방식이 바뀌었으면 true.</summary>
@@ -75,6 +80,7 @@ public sealed class JohoSectionCommand : Command
             var option = get.Option();
             if (option is null) return false;
             if (option.Index == planeOption) planeIndex = option.CurrentListOptionIndex;
+            if (option.EnglishName == BlankName) { Blank = true; return true; }
             var chosen = Array.IndexOf(ModeNames, option.EnglishName);
             if (chosen < 0) return false;
             mode = (Mode)chosen;
@@ -119,6 +125,7 @@ public sealed class JohoSectionCommand : Command
                     Mode.TwoPoint => ByTwoPoints(out rect),
                     _ => ByThreePoints(out rect),
                 };
+                if (options.Blank) return CreateBlank();
                 if (result == Result.Nothing) continue; // 방식을 바꿨다
                 options.Remember();
                 if (result != Result.Success) return result;
@@ -145,6 +152,34 @@ public sealed class JohoSectionCommand : Command
         UI.JohoPanel.RequestSelect(doc, frame.Data.Id);
         RhinoApp.WriteLine($"JOHO: '{frame.Data.Name}' ({frame.Width:0}×{frame.Height:0}mm, 깊이 {frame.Depth:0}mm{(frame.Opposite ? $", 반대편 {frame.Data.OppositeDepth:0}mm" : "")}{(frame.Data.Outline ? ", 외곽선" : "")}{(frame.Data.StairFill ? ", 계단 채움" : "")}, {PaperFit.ScaleText(frame.Data.Scale)}) 을 만들었습니다. 패널의 도면 탭에서 도면을 만드세요.");
         doc.Views.Redraw();
+        return Result.Success;
+    }
+
+    // ---- 빈 도면: 자르는 면이 없다. 이름만 묻고 그 장을 바로 놓는다(MCP의 kind=blank와 같다).
+
+    private Result CreateBlank()
+    {
+        var blankScale = new OptionInteger(0, 0, 100_000);
+        string name;
+        while (true)
+        {
+            var ask = new GetString();
+            ask.SetCommandPrompt("빈 도면의 이름 (Enter = 자동)");
+            ask.AcceptNothing(true);
+            ask.AddOptionInteger("Scale", ref blankScale, "축척의 분모 (0 = 축척 없음: 표제란의 SCALE 칸에 NONE. 축척대로 그린 것을 놓는 장에만 준다)");
+            var got = ask.GetLiteralString();
+            if (got == GetResult.Option) continue;
+            if (got is not (GetResult.String or GetResult.Nothing)) return Result.Cancel;
+            name = got == GetResult.String ? ask.StringResult().Trim() : "";
+            break;
+        }
+        SectionFrame frame;
+        try { frame = SectionService.CreateBlank(doc, new SectionData { Name = name, Scale = blankScale.CurrentValue }); }
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException) { RhinoApp.WriteLine("JOHO: " + error.Message); return Result.Failure; }
+        Rhino.UI.Panels.OpenPanel(UI.JohoPanel.PanelId);
+        UI.JohoPanel.RequestSelect(doc, frame.Data.Id);
+        DrawingService.ZoomToSheet(doc, frame);
+        RhinoApp.WriteLine($"JOHO: 빈 도면 '{frame.Data.Name}' (축척 {frame.Data.ScaleLabel}). 표와 기호는 JohoTable, JohoSymbol 등으로 이 장의 도곽 안에 놓습니다.");
         return Result.Success;
     }
 

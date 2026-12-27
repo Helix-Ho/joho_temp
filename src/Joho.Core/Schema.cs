@@ -12,6 +12,8 @@ public static class JohoKeys
     public const string Standard = "standard";
     public const string Project = "project";
     public const string Settings = "settings";
+    /// <summary>빈 도면(단면 없는 도면)들의 데이터(JSON 배열). 자르는 면이 없으므로 3D에 놓이는 개체도 없다.</summary>
+    public const string Sheets = "sheets";
 
     // 모델 레이어의 사용자 문자열
     public const string LayerClass = "joho.class";
@@ -152,6 +154,19 @@ public sealed class SectionData
     public string Name { get; set; } = "";
     /// <summary>축척의 분모(100 = 1/100).</summary>
     public int Scale { get; set; } = 100;
+    /// <summary>
+    /// 빈 도면: 자르는 면이 없고 도곽과 표제란만 있다(표, 범례, 주기만 놓는 장). 모델에서 나오는 선이 없으므로
+    /// 놓는 것의 자리는 모두 종이 위 mm다.
+    /// </summary>
+    public bool Blank { get; set; }
+    /// <summary>
+    /// 축척이 없는 장(빈 도면의 기본). 표제란의 SCALE 칸에 NONE을 적는다. 이때 Scale은 도곽이 모델 공간에서 놓이는 크기일 뿐이다(PaperFit.BlankScale).
+    /// 빈 도면에 축척을 주면(축척대로 그린 것을 놓는 장: 면적산출표 등) 꺼지고 SCALE 칸에 그 축척을 적는다. 단면이 있는 도면에는 쓰이지 않는다.
+    /// </summary>
+    public bool NoScale { get; set; }
+    /// <summary>표제란의 SCALE 칸과 목록에 적는 축척: "1/100" 또는 축척이 없으면 "NONE".</summary>
+    [JsonIgnore]
+    public string ScaleLabel => Blank && NoScale ? PaperFit.NoScaleText : PaperFit.ScaleText(Scale);
     /// <summary>절단면 반대편도 그린다(예: 평면에서 위쪽의 선).</summary>
     public bool Opposite { get; set; }
     /// <summary>반대편 깊이(mm).</summary>
@@ -203,6 +218,18 @@ public sealed class SectionData
     }
 
     public static string NewId() => Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>빈 도면들의 목록을 글(JSON 배열)로. 없으면 null.</summary>
+    public static string? FormatList(IReadOnlyCollection<SectionData> sheets) =>
+        sheets.Count == 0 ? null : JsonSerializer.Serialize(sheets, Standard.Json);
+
+    /// <summary>FormatList의 반대. 읽지 못하면 빈 목록(빈 도면이 없는 것과 같다).</summary>
+    public static List<SectionData> ParseList(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return new List<SectionData>();
+        try { return (JsonSerializer.Deserialize<List<SectionData>>(json, Standard.Json) ?? new()).Where(d => d is { Id.Length: > 0 }).ToList(); }
+        catch (JsonException) { return new List<SectionData>(); }
+    }
 
     /// <summary>표제란 날짜. 비어 있으면 주어진 날의 "yyyy.MM".</summary>
     public string DateText(DateTime today) =>

@@ -19,6 +19,7 @@
 1. `joho_context` — 열린 문서와 모델 범위를 본다. 문서가 둘 이상이면 이후 모든 호출에 `document_id`를 준다(주지 않으면 활성 문서에 적용된다).
 2. `joho_layers_read` → `joho_layers_update` — Rhino 레이어를 도면 분류에 연결한다. 개체에는 아무것도 붙이지 않는다. → `layers` 주제
 3. `joho_section_create` — 도면 하나에 단면(자르는 사각형) 하나. 평면·입면·단면의 구분은 사각형을 놓는 방향뿐이다. → `sections` 주제
+   모델을 자르지 않는 장(건축개요·면적표·도면 목록 같은 표, 범례, 주기만 있는 장)은 kind=blank의 **빈 도면**으로 만든다. 도곽과 표제란만 있는 장이고, 다른 도면과 똑같이 번호를 받고 내보내진다.
 4. `joho_refs_set` — 축선과 레벨(설계의 기준선과 기준 높이)을 한 번 정한다. 어디에 둘지는 설계를 보고 정한다. → `annotation` 주제
 5. `joho_drawing_update` → `joho_drawing_image` — 만들고, 그림으로 확인한다. 고칠 것이 있으면 단면이나 분류를 고치고 다시 만든다.
 6. `joho_sheet_update` — 표제란(공사명 세 줄, 도면 번호, 도면을 고쳐 다시 낼 때의 개정 줄 `revisions`).

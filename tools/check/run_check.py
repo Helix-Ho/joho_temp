@@ -1009,6 +1009,70 @@ def main():
     names = [x["name"] for x in must("joho_section_list")["sections"]]
     check("지운 단면은 목록에 없음", "지울 평면" not in names, names)
 
+    print("빈 도면(단면 없는 도면)")
+    before = len(must("joho_section_list")["sections"])
+    blank = must("joho_section_create", {"kind": "blank", "name": "건축개요"})
+    check("빈 도면: 만들면 장이 바로 놓이고 자르는 면에 관한 것은 없다", blank.get("blank") is True and blank.get("has_drawing") is True and blank.get("scale") == 0
+          and "sheet_origin" in blank and not any(k in blank for k in ("origin", "width", "height", "depth", "model_to_sheet", "outline")), blank)
+    _, failed = call("joho_section_create", {"kind": "blank", "name": "거절", "depth": 3000})
+    check("빈 도면에 자르는 면의 인자는 거절", failed and len(must("joho_section_list")["sections"]) == before + 1)
+    rows = [["대지면적", "280.00㎡"], ["건축면적", "119.56㎡"], ["연면적", "358.68㎡"]]
+    placed = must("joho_annotate", {"section": blank["id"], "set": "표", "items": [
+        {"type": "table", "at": [60, 250], "title": "건축개요", "rows": rows},
+        {"type": "text", "at": [60, 262], "text": "JBLANK-NOTE", "style": "note", "align": "left"}]})
+    check("빈 도면에 종이 좌표로 표와 글자를 놓는다", placed["placed"] == {"table": 1, "text": 1} and not placed.get("warnings"), placed)
+    _, failed = call("joho_annotate", {"section": blank["id"], "set": "모델", "items": [{"type": "text", "at": [1000, 2000, 0], "text": "x", "style": "note"}]})
+    check("빈 도면에 모델 좌표는 거절", failed)
+    must("joho_refs_set", {"grids": [{"name": "X9", "from": [3000, -1000], "to": [3000, 9000]}]})
+    _, failed = call("joho_annotate", {"section": blank["id"], "set": "모델", "items": [{"type": "text", "at": "X9", "text": "x", "style": "note"}]})
+    check("빈 도면에 축선 이름은 거절", failed)
+    sets = must("joho_section_list")["sections"]
+    mine = next(x for x in sets if x["id"] == blank["id"])
+    check("빈 도면에는 축선·레벨이 나타나지 않는다(묶음은 놓은 것 하나)", list(mine.get("annotation_sets", {})) == ["표"], mine.get("annotation_sets"))
+    must("joho_refs_set", {"remove": ["X9"]})
+    for key, value in (("width", 5000), ("flip", True), ("outline", True), ("move", [0, 0, 100]), ("sheet_offset", [10, 0])):
+        _, failed = call("joho_section_update", {"section": blank["id"], key: value})
+        check("빈 도면에 %s는 거절" % key, failed)
+    _, failed = call("joho_section_preview", {"section": blank["id"]})
+    check("빈 도면은 미리 볼 것이 없다(거절)", failed)
+    sheet = must("joho_sheet_update", {"section": blank["id"], "number": "A-001", "revisions": [{"no": "1", "note": "면적 수정", "date": "JBLANK-D1"}]})
+    check("빈 도면의 표제란: 번호와 개정", sheet["sheet"].get("number") == "A-001" and sheet["sheet"].get("revisions", [{}])[0].get("date") == "JBLANK-D1" and sheet["sheet"].get("blank") is True, sheet.get("sheet"))
+    redone = must("joho_drawing_update", {"section": blank["id"]})["drawings"][0]
+    check("빈 도면을 갱신하면 선은 없고 경고도 없다", redone["lines"] == 0 and redone["fills"] == 0 and redone["fits_a3"] and not redone.get("warnings"), redone)
+    out = tempfile.mkdtemp(prefix="joho_check_")
+    files = must("joho_export", {"sections": [blank["id"]], "formats": ["dxf", "dwg", "pdf"], "folder": out})["files"]
+    check("빈 도면도 내보내지고 되읽은 수가 같다", len(files) == 3 and all(os.path.getsize(f["path"]) > 0 for f in files)
+          and all(f.get("check", {}).get("ok") for f in files if f["path"].lower().endswith((".dxf", ".dwg"))), [(os.path.basename(f["path"]), f.get("check")) for f in files])
+    with open(next(f["path"] for f in files if f["path"].lower().endswith(".dxf")), encoding="utf-8", errors="replace") as dxf:
+        text = dxf.read()
+    check("내보낸 빈 도면에 표·글자·개정·도면 번호가 있다", all(t in text for t in ("JBLANK-NOTE", "JBLANK-D1", "A-001", "280.00")), [t for t in ("JBLANK-NOTE", "JBLANK-D1", "A-001", "280.00") if t not in text])
+
+    def scale_cell(folder):
+        """내보낸 DXF의 글자 가운데 축척 칸에 올 수 있는 것(NONE, 1/n)."""
+        path = [f["path"] for f in must("joho_export", {"sections": [blank["id"]], "formats": ["dxf"], "folder": folder})["files"]][0]
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            lines = [line.strip() for line in handle.read().splitlines()]
+        return sorted({line for line in lines if line == "NONE" or (line.startswith("1/") and line[2:].isdigit())})
+    check("축척을 주지 않은 빈 도면은 SCALE 칸에 NONE", scale_cell(out) == ["NONE"], scale_cell(out))
+    _, failed = call("joho_section_update", {"section": "1층 평면도", "scale": 0})
+    check("단면이 있는 도면에 축척 0은 거절", failed)
+    scaled = must("joho_section_update", {"section": blank["id"], "scale": 50, "name": "건축개요 및 면적표"})
+    must("joho_drawing_update", {"section": blank["id"]})
+    check("축척을 준 빈 도면은 SCALE 칸에 그 축척", scale_cell(out) == ["1/50"], scale_cell(out))
+    none = must("joho_section_update", {"section": blank["id"], "scale": 0})
+    must("joho_drawing_update", {"section": blank["id"]})
+    check("축척 0으로 되돌리면 다시 NONE", none["scale"] == 0 and scale_cell(out) == ["NONE"], [none["scale"], scale_cell(out)])
+    scaled = must("joho_section_update", {"section": blank["id"], "scale": 50})
+    must("joho_drawing_update", {"section": blank["id"]})
+    shutil.rmtree(out, ignore_errors=True)
+    back = must("joho_annotate_read", {"section": blank["id"], "set": "표"})["sets"][0]
+    check("빈 도면의 이름과 축척을 바꿔도 놓은 것은 그대로 읽힌다", scaled["scale"] == 50 and scaled["name"] == "건축개요 및 면적표"
+          and [i.get("type") for i in back["items"]] == ["table", "text"] and back["items"][0].get("at") == [60, 250], back)
+    every = must("joho_drawing_update")["drawings"]
+    check("모든 도면 갱신에 빈 도면도 든다", any(d["section"] == blank["id"] for d in every), [d["name"] for d in every])
+    gone = must("joho_section_delete", {"section": blank["id"]})
+    check("빈 도면을 지우면 놓은 것도 함께 지워진다", gone["annotation_sets_removed"].get("표", 0) > 0 and gone["sections"] == before, gone)
+
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")
     return 1 if failures else 0

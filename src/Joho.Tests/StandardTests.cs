@@ -281,6 +281,33 @@ public class NumberSpreadTests
     }
 
     [Fact]
+    public void 빈_도면은_목록으로_적고_읽으며_옛_자료는_빈_도면이_아니다()
+    {
+        var sheets = new List<SectionData>
+        {
+            new() { Id = "a1", Name = "건축개요", Scale = PaperFit.BlankScale, Blank = true, NoScale = true, Number = "A-001" },
+            new() { Id = "b2", Name = "도면 목록표", Scale = 1, Blank = true, Revisions = { new RevisionRow { No = "1", Date = "26.12.27" } } },
+        };
+        var read = SectionData.ParseList(SectionData.FormatList(sheets));
+        Assert.Equal(new[] { "a1", "b2" }, read.Select(d => d.Id));
+        Assert.All(read, d => Assert.True(d.Blank));
+        Assert.Equal(("건축개요", 100, "A-001"), (read[0].Name, read[0].Scale, read[0].Number));
+        Assert.Equal("26.12.27", read[1].Revisions.Single().Date);
+        // 없으면 적지 않고, 읽지 못하는 글은 빈 도면이 없는 것과 같다.
+        Assert.Null(SectionData.FormatList(new List<SectionData>()));
+        Assert.Empty(SectionData.ParseList(null));
+        Assert.Empty(SectionData.ParseList("{ 깨진 글"));
+        // 옛 파일의 단면 자료에는 이 항목이 없다: 단면이다.
+        Assert.False(SectionData.Parse("{\"id\":\"a\",\"name\":\"n\"}")!.Blank);
+        // 축척 없는 빈 도면: SCALE 칸에는 NONE(표준도의 도면 목록표), 모델 공간에서는 표준도의 시트(1/100 A3)와 같은 크기.
+        Assert.True(read[0].NoScale);
+        Assert.Equal(("NONE", "1/1"), (read[0].ScaleLabel, read[1].ScaleLabel));
+        Assert.Equal(100, PaperFit.BlankScale);
+        // 단면이 있는 도면은 언제나 제 축척을 적는다.
+        Assert.Equal("1/200", new SectionData { Scale = 200, NoScale = true }.ScaleLabel);
+    }
+
+    [Fact]
     public void 표의_모양은_표준도의_도면_목록표에서_읽은_값이다()
     {
         var table = Standard.LoadBuiltIn().Annotation.Table;

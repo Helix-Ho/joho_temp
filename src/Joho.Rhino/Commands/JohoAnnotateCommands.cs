@@ -177,7 +177,8 @@ public sealed class JohoSymbolCommand : Command
             item["type"] = "level_mark";
             item.Remove("name");
             if (!symbol.Equals(mark, StringComparison.OrdinalIgnoreCase)) item["symbol"] = symbol;
-            var z = AnnotateCommand.ModelPoint(frame, place, at)[2]!.GetValue<double>();
+            // 빈 도면에는 모델의 높이가 없다. 적을 높이는 묻는 값 그대로다.
+            var z = frame.Blank ? 0 : AnnotateCommand.ModelPoint(frame, place, at)[2]!.GetValue<double>();
             var height = new GetNumber();
             height.SetCommandPrompt("높이 (모델 Z, mm. 평면에서는 그 바닥의 높이를 적는다)");
             height.SetDefaultNumber(z);
@@ -185,6 +186,7 @@ public sealed class JohoSymbolCommand : Command
             var answered = height.Get();
             if (answered == GetResult.Number) item["value"] = height.Number();
             else if (answered != GetResult.Nothing) return Result.Cancel;
+            else if (frame.Blank) item["value"] = z;
             var label = new GetString();
             label.SetCommandPrompt("이름 (Enter면 높이만 적는다)");
             label.AcceptNothing(true);
@@ -428,9 +430,11 @@ internal static class AnnotateCommand
         return null;
     }
 
-    /// <summary>도면 위의 점 → 그 점이 가리키는 절단면 위의 모델 좌표 [x, y, z].</summary>
+    /// <summary>도면 위의 점 → 그 점이 가리키는 절단면 위의 모델 좌표 [x, y, z]. 빈 도면에서는 종이 위 mm [x, y].</summary>
     public static JsonArray ModelPoint(SectionFrame frame, SheetPlace place, Point3d onSheet)
     {
+        if (frame.Blank)
+            return new JsonArray(Math.Round((onSheet.X - place.Origin.X) / place.Scale, 3), Math.Round((onSheet.Y - place.Origin.Y) / place.Scale, 3));
         var corner = DrawingWriter.ToSheet(frame, place) * Point3d.Origin;
         var p = frame.Plane.PointAt(onSheet.X - corner.X, onSheet.Y - corner.Y);
         return new JsonArray(Math.Round(p.X, 3), Math.Round(p.Y, 3), Math.Round(p.Z, 3));

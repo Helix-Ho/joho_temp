@@ -346,7 +346,7 @@ public static class DrawingWriter
             var values = new Dictionary<string, string>
             {
                 ["project1"] = project.Project1, ["project2"] = project.Project2, ["project3"] = project.Project3,
-                ["title"] = frame.Data.Name, ["date"] = frame.Data.DateText(DateTime.Now), ["scale"] = PaperFit.ScaleText(place.Scale),
+                ["title"] = frame.Data.Name, ["date"] = frame.Data.DateText(DateTime.Now), ["scale"] = frame.Blank && frame.Data.NoScale ? PaperFit.NoScaleText : PaperFit.ScaleText(place.Scale),
                 ["number"] = frame.Data.Number, ["fileNumber"] = frame.Data.FileNumber,
                 [TitleLines.Contact] = string.Join("\n", JohoDoc.GetContact(doc)),
             };

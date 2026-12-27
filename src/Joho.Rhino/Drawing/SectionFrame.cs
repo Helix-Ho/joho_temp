@@ -23,6 +23,8 @@ public sealed class SectionFrame
     /// <summary>미리보기로 자르고 있는 뷰포트들.</summary>
     public Guid[] PreviewViewports { get; init; } = Array.Empty<Guid>();
 
+    /// <summary>빈 도면인가(SectionData.Blank). 자르는 면이 없다.</summary>
+    public bool Blank => Data.Blank;
     public Vector3d ViewDir => -Plane.ZAxis;
     public bool Opposite => Data.Opposite && Data.OppositeDepth > 0;
     public Point3d Center => Plane.PointAt(Width / 2, Height / 2);
@@ -44,6 +46,13 @@ public sealed class SectionFrame
     // 클리핑 평면은 법선 쪽을 남기고, 깊이도 법선 쪽으로 잰다. 그래서 법선 = 보는 방향이다.
     // 도면 좌표계는 (X, Y, 보는 사람 쪽)이 오른손 좌표계여야 하므로 X = −(평면 X), Y = 평면 Y 이고,
     // 도면의 왼쪽 아래는 평면 좌표로 (u 최대, v 최소)다.
+
+    /// <summary>
+    /// 빈 도면(단면 없는 도면). 자르는 면도 3D의 개체도 없다: 사각형의 크기는 0이고 ObjectId는 비어 있다.
+    /// 도면 목록, 도곽·표제란, 주기, 내보내기, 지우기는 단면이 있는 도면과 같은 길을 간다.
+    /// </summary>
+    public static SectionFrame OfBlank(SectionData data) =>
+        new() { ObjectId = Guid.Empty, Data = data, Plane = Plane.WorldXY, Width = 0, Height = 0, Depth = UnlimitedDepth };
 
     public static SectionFrame? From(RhinoObject? obj)
     {

@@ -72,6 +72,13 @@ public static class DrawingService
     internal static bool IsCurrent(RhinoDoc doc, SectionFrame frame, EngineInput input) =>
         Signatures.TryGetValue((doc.RuntimeSerialNumber, frame.Data.Id), out var last) && last == Signature(doc, frame, input);
 
+    /// <summary>이 도면을 만든 기억을 지운다. 다음에 자동 갱신이 볼 때 다시 만든다.</summary>
+    internal static void Forget(RhinoDoc doc, string sectionId)
+    {
+        Results.Remove((doc.RuntimeSerialNumber, sectionId));
+        Signatures.Remove((doc.RuntimeSerialNumber, sectionId));
+    }
+
     internal static void Forget(uint docSerial)
     {
         foreach (var key in Results.Keys.Where(k => k.Doc == docSerial).ToList()) Results.Remove(key);

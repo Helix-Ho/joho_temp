@@ -74,7 +74,7 @@ public sealed class PreviewConduit : DisplayConduit
         var changed = false;
         if (cache.Stale)
         {
-            cache.Frames = SectionStore.All(doc);
+            cache.Frames = SectionStore.All(doc).Where(f => !f.Blank).ToList();
             var previewed = cache.Frames.FirstOrDefault(f => f.PreviewViewports.Length > 0);
             if (previewed?.Data.Id != cache.PreviewId) cache.CutStale = true;
             cache.PreviewId = previewed?.Data.Id;
@@ -196,7 +196,7 @@ public sealed class PreviewConduit : DisplayConduit
         // 사각형의 위치는 싸게 읽을 수 있으니 그릴 때 맞춘다(검볼로 옮기는 즉시 따라온다). 채움은 Idle에서 다시 계산한다.
         if (cache.Stale && !e.Display.IsDynamicDisplay)
         {
-            cache.Frames = SectionStore.All(doc);
+            cache.Frames = SectionStore.All(doc).Where(f => !f.Blank).ToList();
             var previewed = cache.Frames.FirstOrDefault(f => f.PreviewViewports.Length > 0);
             if (previewed?.Data.Id != cache.PreviewId) { cache.CutStale = true; cache.Fills = new(); cache.Cuts = new(); }
             cache.PreviewId = previewed?.Data.Id;

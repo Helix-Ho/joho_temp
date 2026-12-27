@@ -411,6 +411,8 @@ public static class Annotator
             {
                 var v = array.Select(n => n!.GetValue<double>()).ToArray();
                 if (v.Length == 2) return Place.At(v[0], v[1]);
+                // 빈 도면에는 모델이 놓인 자리가 없다. 짐작해서 놓지 않는다.
+                if (frame.Blank) throw new ArgumentException($"'{what}': {SectionStore.NoPlane}. 점은 종이 위 mm [x, y]로 주세요.");
                 var p = toSheet * new Point3d(v[0], v[1], v[2]);
                 return new Point3d(p.X, p.Y, 0);
             }
@@ -510,6 +512,8 @@ public static class Annotator
             {
                 if (texts is not null && texts.TryGetValue(slot, out var given)) return given.Trim().Length > 0 ? given.Trim() : null;
                 var fallback = def.Parts.FirstOrDefault(p => p.Text == slot)?.Value;
+                // 축척 없는 장(빈 도면)에서는 "1/{scale}" 자리에 NONE을 적는다.
+                if (frame.Blank && frame.Data.NoScale) fallback = fallback?.Replace("1/{scale}", PaperFit.NoScaleText);
                 return fallback?.Replace("{scale}", Place.Scale.ToString(System.Globalization.CultureInfo.InvariantCulture)).Replace("{paper}", PaperDef.DefaultId);
             }
             Curve ArcOf(double[] v, bool still)
@@ -1171,6 +1175,8 @@ public static class Annotator
             if (item.Str("section") is { Length: > 0 } key)
             {
                 var other = SectionStore.Find(doc, key);
+                if (frame.Blank || other.Blank)
+                    throw new ArgumentException($"{SectionStore.NoPlane}('{(other.Blank ? other : frame).Data.Name}'). 'from', 'to', 'look'으로 직접 주세요.");
                 if (Math.Abs(other.Plane.ZAxis * frame.Plane.ZAxis) > 0.02)
                     throw new ArgumentException($"'{other.Data.Name}'의 절단면이 이 도면과 직각이 아닙니다. 'from', 'to', 'look'으로 직접 주세요.");
                 var corners = other.Corners().Select(c => { var p = toSheet * c; return new Point3d(p.X, p.Y, 0); }).ToList();

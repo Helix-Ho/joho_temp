@@ -2,6 +2,7 @@ using Eto.Drawing;
 using Eto.Forms;
 using Joho.Data;
 using Joho.Drawing;
+using Joho.Services;
 using Rhino;
 
 namespace Joho.UI;
@@ -25,6 +26,7 @@ internal sealed class DrawingTab : Panel
     private readonly uint docSerial;
     private readonly GridView grid = new() { ShowHeader = true, AllowMultipleSelection = false, Height = 130 };
     private readonly Button newButton = new() { Text = "새 단면…" };
+    private readonly Button blankButton = new() { Text = "빈 도면", ToolTip = "단면 없는 도면: 도곽과 표제란만 있는 장을 만듭니다. 건축개요·면적표·도면 목록 같은 표나 범례, 주기를 놓습니다(JohoSection의 Blank 옵션과 같습니다)." };
     private readonly Button deleteButton = new() { Text = "삭제" };
     private readonly TextBox nameBox = new();
     private readonly ComboBox scaleBox = new();
@@ -75,6 +77,17 @@ internal sealed class DrawingTab : Panel
         foreach (var scale in PaperFit.CommonScales) scaleBox.Items.Add(PaperFit.ScaleText(scale));
 
         newButton.Click += (_, _) => RhinoApp.RunScript("_JohoSection", false);
+        blankButton.Click += (_, _) =>
+        {
+            if (Doc is not { } doc) return;
+            Guard(() =>
+            {
+                var frame = SectionService.CreateBlank(doc, new SectionData());
+                selectedId = frame.Data.Id;
+                DrawingService.ZoomToSheet(doc, frame);
+                Reload(JohoChange.Sections);
+            });
+        };
         deleteButton.Click += (_, _) => WithSelected((doc, frame) =>
         {
             var (belongs, _) = SectionStore.Belongings(doc, frame);
@@ -82,7 +95,7 @@ internal sealed class DrawingTab : Panel
             if (belongs.Sets.Count > 0) parts.Add($"주기 묶음 {belongs.Sets.Count}개(개체 {belongs.Sets.Values.Sum()}개)");
             if (belongs.Drawn > 0) parts.Add($"도곽 안에 덧그린 것 {belongs.Drawn}개");
             var notes = parts.Count == 0 ? "" : $" 이 도면의 {string.Join("와 ", parts)}도 함께 지웁니다.";
-            var answer = MessageBox.Show(this, $"'{frame.Data.Name}' 단면과 그 도면을 지웁니다.{notes} 실행 취소로 되돌릴 수 있습니다.", "JOHO", MessageBoxButtons.OKCancel, MessageBoxType.Question);
+            var answer = MessageBox.Show(this, $"'{frame.Data.Name}' {(frame.Blank ? "빈 도면을" : "단면과 그 도면을")} 지웁니다.{notes} 실행 취소로 되돌릴 수 있습니다.", "JOHO", MessageBoxButtons.OKCancel, MessageBoxType.Question);
             if (answer == DialogResult.Ok) SectionStore.Delete(doc, frame, deleteDrawing: true);
         });
         flipButton.Click += (_, _) => WithSelected((doc, frame) => SectionStore.Flip(doc, frame));
@@ -219,7 +232,7 @@ internal sealed class DrawingTab : Panel
             Spacing = new Size(0, 8),
             Rows =
             {
-                new TableRow(new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(newButton, new TableCell(null, true), deleteButton) } }),
+                new TableRow(new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(newButton, blankButton, new TableCell(null, true), deleteButton) } }),
                 new TableRow(grid),
                 new TableRow(detail),
                 new TableRow(new Label { Text = "공사명 (모든 도면 공통)", Font = SystemFonts.Bold() }),
@@ -294,10 +307,18 @@ internal sealed class DrawingTab : Panel
         if (slash >= 0) text = text[(slash + 1)..];
         var colon = text.LastIndexOf(':');
         if (colon >= 0) text = text[(colon + 1)..];
-        if (!int.TryParse(text.Trim(), out var scale) || scale <= 0) { FillDetail(); return; }
+        // 빈 도면은 축척이 없을 수 있다: NONE(또는 0, 빈 칸)이면 축척 없는 장이 된다.
+        var none = text.Trim().Length == 0 || text.Trim() == "0" || text.Trim().Equals(PaperFit.NoScaleText, StringComparison.OrdinalIgnoreCase);
+        var scale = 0;
+        if (!none && (!int.TryParse(text.Trim(), out scale) || scale <= 0)) { FillDetail(); return; }
         WithSelected((doc, frame) =>
         {
-            if (scale != frame.Data.Scale) SectionStore.SetData(doc, frame, d => d.Scale = scale);
+            if (none)
+            {
+                if (frame.Blank && !frame.Data.NoScale) SectionStore.SetData(doc, frame, d => { d.NoScale = true; d.Scale = PaperFit.BlankScale; });
+                else FillDetail();
+            }
+            else if (scale != frame.Data.Scale || frame.Data.NoScale) SectionStore.SetData(doc, frame, d => { d.Scale = scale; d.NoScale = false; });
         });
     }
 
@@ -333,7 +354,8 @@ internal sealed class DrawingTab : Panel
     {
         if (Doc is not { } doc || SectionStore.TryFind(doc, selectedId) is not { } frame) return;
         doc.Objects.UnselectAll();
-        doc.Objects.Select(frame.ObjectId);
+        // 빈 도면은 3D에 고를 개체가 없다.
+        if (!frame.Blank) doc.Objects.Select(frame.ObjectId);
         doc.Views.Redraw();
     }
 
@@ -351,7 +373,7 @@ internal sealed class DrawingTab : Panel
             {
                 Id = f.Data.Id,
                 Name = f.Data.Name,
-                Scale = PaperFit.ScaleText(f.Data.Scale),
+                Scale = f.Data.ScaleLabel,
                 State = (f.PreviewViewports.Length > 0 ? "미리보기 · " : "") + (!DrawingService.HasDrawing(f) ? "도면 없음" : busy ? "갱신 중…" : stale ? "갱신 필요" : "도면 있음"),
             }).ToList();
             grid.DataStore = rows;
@@ -392,11 +414,14 @@ internal sealed class DrawingTab : Panel
                 return;
             }
             if (!nameBox.HasFocus) nameBox.Text = frame.Data.Name;
-            if (!scaleBox.HasFocus) scaleBox.Text = PaperFit.ScaleText(frame.Data.Scale);
+            if (!scaleBox.HasFocus) scaleBox.Text = frame.Data.ScaleLabel;
+            // 빈 도면에는 자르는 면이 없다. 면에 관한 칸은 쓰지 않는다.
+            foreach (var control in new Control[] { depthBox, oppositeBox, outlineBox, stairFillBox, offsetXBox, offsetYBox, previewBox, flipButton })
+                control.Enabled = !frame.Blank;
             if (!depthBox.HasFocus) depthBox.Value = Math.Min(frame.Depth, 1e7);
             oppositeBox.Checked = frame.Data.Opposite;
             if (!oppositeDepthBox.HasFocus) oppositeDepthBox.Value = frame.Data.OppositeDepth;
-            oppositeDepthBox.Enabled = frame.Data.Opposite;
+            oppositeDepthBox.Enabled = frame.Data.Opposite && !frame.Blank;
             outlineBox.Checked = frame.Data.Outline;
             stairFillBox.Checked = frame.Data.StairFill;
             if (!offsetXBox.HasFocus) offsetXBox.Value = frame.Data.OffsetX;
@@ -411,7 +436,9 @@ internal sealed class DrawingTab : Panel
             var paper = JohoDoc.GetStandard(doc).DefaultPaper;
             var rectFits = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01);
             var (w, h) = PaperFit.ModelSize(paper, frame.Data.Scale);
-            info.Text = $"{frame.Width:0} × {frame.Height:0} mm"
+            info.Text = frame.Blank
+                ? "빈 도면 (단면 없음). 도곽과 표제란만 있는 장입니다. 표·범례·주기를 도곽 안에 놓습니다."
+                : $"{frame.Width:0} × {frame.Height:0} mm"
                 + (rectFits ? "" : $"\n사각형이 A3 {PaperFit.ScaleText(frame.Data.Scale)}의 도면 칸({w:0} × {h:0} mm)보다 큽니다. 그려진 내용이 칸 안에 들어가면 괜찮습니다.");
 
             var has = DrawingService.HasDrawing(frame);
@@ -422,10 +449,10 @@ internal sealed class DrawingTab : Panel
             if (last is null) result.Text = "";
             else
             {
-                var text = $"선 {last.Lines}개, 채움 {last.Fills}개 · {last.Seconds:0.0}초";
+                var text = frame.Blank ? "" : $"선 {last.Lines}개, 채움 {last.Fills}개 · {last.Seconds:0.0}초";
                 if (last.Unclassified > 0) text += $"\n미분류 레이어의 개체 {last.Unclassified}개";
                 foreach (var warning in DrawingService.Warnings(doc, frame)) text += "\n" + warning;
-                result.Text = text;
+                result.Text = text.TrimStart('\n');
             }
         }
         finally { filling = false; }

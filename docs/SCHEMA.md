@@ -13,6 +13,7 @@ JOHO는 외부 파일을 만들지 않는다. 모든 데이터는 3dm 안에 있
 | | `JOHO\standard` | 이 파일에서 고친 표준 전체(JSON). 없으면 플러그인에 내장된 사내 표준을 쓴다 |
 | | `JOHO\project` | 표제란 공통 항목 `{project1, project2, project3, contact}`. `contact`는 회사 연락처 줄 목록(위→아래). 없으면 아직 정하지 않은 것이고, 도면을 처음 만들 때 그때 쓰인 값이 적힌다 |
 | | `JOHO\settings` | `{preset, autoUpdate, unclassified, showAdditions}` |
+| | `JOHO\sheets` | 빈 도면(단면 없는 도면)들의 SectionData 목록(JSON 배열). 자르는 면이 없어 지닐 개체가 없으므로 여기에 둔다. 없으면 빈 도면이 없는 것 |
 | 모델 레이어의 사용자 문자열 | `joho.class` | 연결된 도면 분류 id. 없으면 가장 가까운 상위 레이어의 분류를 물려받는다 |
 | | `joho.note` | 짧은 메모 |
 | 단면 개체(클리핑 평면)의 사용자 문자열 | `joho.section` | 아래 SectionData(JSON) |
@@ -47,6 +48,8 @@ Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아
 | `opposite`, `oppositeDepth` | 절단면 반대편도 그리는지, 그 깊이(mm) |
 | `number`, `fileNumber`, `date` | DWG NO., DWG FILE NO., DATE(비면 도면을 만든 달 `yyyy.MM`) |
 | `revisions` | 표제란 REVISION 칸의 줄 `[{no, note, date, app}]`, 오래된 것부터. 없으면 빈 목록 |
+| `blank` | 빈 도면(단면 없는 도면)이다. 도곽과 표제란만 있는 장이고, 클리핑 평면 개체가 없다(`JOHO\sheets`에 적힌다). 놓는 것의 자리는 종이 위 mm뿐이다 |
+| `noScale` | 빈 도면에서만: 축척 없는 장이다(표제란의 SCALE 칸에 `NONE`). 이때 `scale`은 도곽이 모델 공간에서 놓이는 크기(100)일 뿐이다. 빈 도면에 축척을 주면 꺼진다 |
 | `origin` | 모델 공간에서 이 도면 도곽의 왼쪽 아래 `[x, y]`. 없으면 아직 도면을 만들지 않은 것 |
 | `sheetScale` | 도면을 마지막으로 쓴 때의 축척(축척이 바뀌면 덧그린 것을 함께 옮긴다) |
 | `layout` | 이 도면의 레이아웃(A3 한 장) id |

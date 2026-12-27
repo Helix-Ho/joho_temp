@@ -122,6 +122,8 @@ public static class DrawingEngine
             Frame = frame, Standard = std, Mode = settings.Unclassified,
             Tolerance = Math.Max(doc.ModelAbsoluteTolerance, 1e-4), CutOnly = cutOnly,
         };
+        // 빈 도면에는 자르는 면이 없다. 모델에서 모을 것이 없다.
+        if (frame.Blank) return input;
         var classes = JohoDoc.ClassByLayerIndex(doc, std);
         var johoLayers = doc.Layers.Where(l => l is { IsDeleted: false } && JohoDoc.IsJohoLayer(doc, l)).Select(l => l.Index).ToHashSet();
         var tol = input.Tolerance;
@@ -208,6 +210,7 @@ public static class DrawingEngine
         var watch = Stopwatch.StartNew();
         var output = new EngineOutput { Objects = input.Items.Count, UnclassifiedObjects = input.UnclassifiedObjects };
         var frame = input.Frame;
+        if (frame.Blank) return output;
         var rect = new Rectangle3d(Plane.WorldXY, new Interval(0, frame.Width), new Interval(0, frame.Height)).ToNurbsCurve();
         input.Materialize();
         foreach (var item in input.Items) item.Box = item.Geometry.GetBoundingBox(frame.Plane);

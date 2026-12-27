@@ -89,6 +89,47 @@ public static class JohoDoc
         RaiseChanged(doc, JohoChange.Project);
     }
 
+    // ---- 빈 도면(단면 없는 도면)
+    //
+    // 단면은 3D에 놓인 클리핑 평면 개체가 데이터를 지닌다. 빈 도면에는 자르는 면이 없으므로 지닐 개체도 없다.
+    // 그래서 문서 사용자 텍스트에 목록으로 둔다(3D에 뜻 없는 개체를 두지 않는다).
+    // 문서 사용자 텍스트는 Rhino의 실행 취소에 들지 않으므로, 실행 취소 기록이 열려 있을 때는 되돌리는 일을 함께 적어 둔다.
+
+    public static List<SectionData> GetBlankSheets(RhinoDoc doc) => SectionData.ParseList(Read(doc, JohoKeys.Sheets));
+
+    /// <summary>빈 도면 하나를 적는다(같은 id가 있으면 바꾼다). data가 null이면 지운다.</summary>
+    public static void SetBlankSheet(RhinoDoc doc, string id, SectionData? data)
+    {
+        var sheets = GetBlankSheets(doc);
+        var before = sheets.FirstOrDefault(d => d.Id == id)?.ToJson();
+        var after = data?.ToJson();
+        if (before == after) return;
+        WriteBlankSheet(doc, sheets, id, data);
+        if (doc.UndoRecordingEnabled) doc.AddCustomUndoEvent("JOHO 빈 도면", UndoBlankSheet, new SheetUndo(id, before));
+    }
+
+    private sealed record SheetUndo(string Id, string? Json);
+
+    private static void WriteBlankSheet(RhinoDoc doc, List<SectionData> sheets, string id, SectionData? data)
+    {
+        var at = sheets.FindIndex(d => d.Id == id);
+        if (at >= 0) sheets.RemoveAt(at);
+        if (data is not null) sheets.Insert(at >= 0 ? at : sheets.Count, data);
+        Write(doc, JohoKeys.Sheets, SectionData.FormatList(sheets));
+    }
+
+    // 되돌리기와 다시 실행: 그 도면 하나만 앞의 상태로 바꾸고, 반대 방향의 일을 다시 적어 둔다.
+    private static void UndoBlankSheet(object? sender, Rhino.Commands.CustomUndoEventArgs e)
+    {
+        if (e.Tag is not SheetUndo undo) return;
+        var doc = e.Document;
+        var sheets = GetBlankSheets(doc);
+        var now = sheets.FirstOrDefault(d => d.Id == undo.Id)?.ToJson();
+        WriteBlankSheet(doc, sheets, undo.Id, SectionData.Parse(undo.Json));
+        doc.AddCustomUndoEvent("JOHO 빈 도면", UndoBlankSheet, new SheetUndo(undo.Id, now));
+        RaiseChanged(doc, JohoChange.Sections);
+    }
+
     // ---- 표제란의 회사 연락처
 
     private static FieldDef? ContactField(RhinoDoc doc) =>

@@ -141,6 +141,17 @@ public static class NumberSpread
 /// <summary>축척과 종이.</summary>
 public static class PaperFit
 {
+    /// <summary>
+    /// 축척 없는 빈 도면이 모델 공간에서 놓이는 크기의 축척. 표준도의 시트는 1/100 A3이다: 다른 도면과 같은 크기로 나란히 놓인다.
+    /// 종이에 찍히는 것(글자 높이, 표의 치수)은 축척과 상관없이 종이 mm 그대로다.
+    /// </summary>
+    public const int BlankScale = 100;
+
+    /// <summary>
+    /// 축척이 없는 장의 SCALE 칸에 적는 글. 표준도의 도면 목록표가 표지, 도면목록표, 건축개요, 재료마감표 같은 장의 축척을 이렇게 적는다.
+    /// </summary>
+    public const string NoScaleText = "NONE";
+
     /// <summary>1:scale에서 종이의 도면 칸이 담을 수 있는 실제 크기(모델 단위 mm).</summary>
     public static (double Width, double Height) ModelSize(PaperDef paper, int scale) =>
         (paper.AreaWidth * scale, paper.AreaHeight * scale);

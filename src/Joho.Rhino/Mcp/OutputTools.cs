@@ -313,7 +313,7 @@ internal static class OutputTools
         var png = Exporter.Image(doc, frame, dpi, out var warnings);
         var result = new JsonObject
         {
-            ["section"] = frame.Data.Id, ["name"] = frame.Data.Name, ["scale"] = PaperFit.ScaleText(frame.Data.Scale), ["paper"] = PaperDef.DefaultId,
+            ["section"] = frame.Data.Id, ["name"] = frame.Data.Name, ["scale"] = frame.Data.ScaleLabel, ["paper"] = PaperDef.DefaultId,
             [McpProtocol.ImageKey] = Convert.ToBase64String(png),
         };
         if (warnings.Count > 0) result["warnings"] = new JsonArray(warnings.Distinct().Select(w => (JsonNode?)JsonValue.Create(w)).ToArray());
