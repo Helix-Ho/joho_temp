@@ -98,9 +98,9 @@ internal static class OutputTools
                     ["properties"] = new JsonObject
                     {
                         ["no"] = Prop("string", "NO."), ["note"] = Prop("string", "NOTE: what changed, short (the cell is 17 mm wide)."),
-                        ["date"] = Prop("string", "DATE, as it should read (e.g. 2026.12.27)."), ["app"] = Prop("string", "APP.: who approved."),
+                        ["date"] = Prop("string", "DATE, as it should read. The office writes a two-digit year: 26.11.30."), ["app"] = Prop("string", "APP.: who approved."),
                     },
-                }, "The sheet's REVISION rows, oldest first; replaces the whole list (an empty array clears it). The title block has 5 rows, the first right above the " +
+                }, "The sheet's REVISION rows, oldest first; replaces the whole list (an empty array clears it). The title block has 5 rows, filled from the top one down toward the " +
                    "NO./NOTE/DATE/APP. header; with more, only the last 5 are written. A row without a date keeps the diagonal stroke in its DATE cell, which marks the cell as empty."),
             }, [], readOnly: false, SheetUpdate);
 

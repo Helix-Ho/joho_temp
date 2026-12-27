@@ -370,7 +370,7 @@ public static class DrawingWriter
                     if (width > contactRoom) warnings.Add($"회사 연락처의 '{rows[i]}' 줄이 표제란 칸보다 깁니다.");
                 }
             }
-            // REVISION 칸. 줄은 머리줄 바로 위가 첫 줄이고 위로 쌓인다. 칸보다 많으면 뒤의 것(새것)만 적는다.
+            // REVISION 칸. 줄은 맨 위 칸부터 아래로 채운다. 칸보다 많으면 뒤의 것(새것)만 적는다.
             // DATE 칸의 대각선은 빈 칸 표시다: 날짜가 없는 줄에만 긋는다.
             if (paper.Revision is { } revision)
             {

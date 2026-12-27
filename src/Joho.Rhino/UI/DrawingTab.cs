@@ -44,7 +44,7 @@ internal sealed class DrawingTab : Panel
     private readonly TextBox numberBox = new();
     private readonly TextBox fileNumberBox = new();
     private readonly TextBox dateBox = new() { PlaceholderText = "비우면 자동" };
-    private readonly TextArea revisionBox = new() { Height = 62, Wrap = false, AcceptsReturn = true, AcceptsTab = false, ToolTip = "표제란의 REVISION. 한 줄에 하나: 번호 | 내용 | 날짜 | 승인. 오래된 것부터 적습니다. 날짜가 없는 줄은 날짜 칸에 빈 칸 표시(대각선)가 남습니다." };
+    private readonly TextArea revisionBox = new() { Height = 62, Wrap = false, AcceptsReturn = true, AcceptsTab = false, ToolTip = "표제란의 REVISION. 한 줄에 하나: 번호 | 내용 | 날짜 | 승인 (예: 1 | 창호 변경 | 26.11.30 | HJ). 오래된 것부터 적습니다. 맨 위 칸부터 채워집니다. 날짜가 없는 줄은 날짜 칸에 빈 칸 표시(대각선)가 남습니다." };
     private readonly TextBox project1Box = new();
     private readonly TextBox project2Box = new();
     private readonly TextBox project3Box = new();

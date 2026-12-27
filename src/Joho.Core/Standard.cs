@@ -426,7 +426,7 @@ public sealed class BandDef
 
 /// <summary>표제란의 글자 칸 하나.</summary>
 /// <summary>
-/// 표제란의 REVISION 칸(도곽 블록에서 잰 자리, 종이 mm). 칸마다 [왼쪽, 오른쪽]. 줄은 머리줄(NO. NOTE DATE APP.) 바로 위가 첫 줄이고 위로 쌓인다.
+/// 표제란의 REVISION 칸(도곽 블록에서 잰 자리, 종이 mm). 칸마다 [왼쪽, 오른쪽]. 줄은 맨 위 칸이 첫 줄이고 아래로(머리줄 NO. NOTE DATE APP. 쪽으로) 채운다(사용자의 결정).
 /// 도곽 블록은 DATE 칸마다 대각선을 긋는다: 빈 칸 표시다(사용자의 확인). 날짜가 적힌 칸에는 긋지 않는다.
 /// </summary>
 public sealed class TitleRevisionDef
@@ -435,7 +435,7 @@ public sealed class TitleRevisionDef
     public double[] Note { get; set; } = Array.Empty<double>();
     public double[] Date { get; set; } = Array.Empty<double>();
     public double[] App { get; set; } = Array.Empty<double>();
-    /// <summary>첫 줄의 아래 끝(y).</summary>
+    /// <summary>줄들의 아래 끝(y): 머리줄의 윗선.</summary>
     public double RowsFrom { get; set; }
     public double RowHeight { get; set; }
     public int Rows { get; set; }
@@ -445,14 +445,14 @@ public sealed class TitleRevisionDef
     public double Pad { get; set; }
 
     /// <summary>줄(0 = 첫 줄)의 가운데 높이.</summary>
-    public double RowMiddle(int row) => RowsFrom + (row + 0.5) * RowHeight;
+    public double RowMiddle(int row) => RowsFrom + (Rows - 1 - row + 0.5) * RowHeight;
 
     /// <summary>점이 DATE 칸 안에 있으면 그 줄(0부터), 아니면 -1.</summary>
     public int DateRowAt(double x, double y)
     {
         if (Date.Length != 2 || RowHeight <= 0 || x <= Date[0] || x >= Date[1]) return -1;
-        var row = (int)Math.Floor((y - RowsFrom) / RowHeight);
-        return y > RowsFrom && row >= 0 && row < Rows ? row : -1;
+        var fromBottom = (int)Math.Floor((y - RowsFrom) / RowHeight);
+        return y > RowsFrom && fromBottom >= 0 && fromBottom < Rows ? Rows - 1 - fromBottom : -1;
     }
 }
 

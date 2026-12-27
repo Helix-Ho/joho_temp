@@ -250,15 +250,15 @@ public class NumberSpreadTests
     }
 
     [Fact]
-    public void 표제란의_개정_칸은_다섯_줄이고_첫_줄이_머리줄_바로_위다()
+    public void 표제란의_개정_칸은_다섯_줄이고_맨_위_칸이_첫_줄이다()
     {
         var revision = Standard.LoadBuiltIn().Paper[PaperDef.DefaultId].Revision!;
         Assert.Equal((5, 87.0, 5.0), (revision.Rows, revision.RowsFrom, revision.RowHeight));
-        Assert.Equal(89.5, revision.RowMiddle(0));
-        Assert.Equal(109.5, revision.RowMiddle(4));
+        Assert.Equal(109.5, revision.RowMiddle(0));
+        Assert.Equal(89.5, revision.RowMiddle(4));
         // DATE 칸 안의 점만 줄을 가진다.
-        Assert.Equal(0, revision.DateRowAt(396.5, 89.5));
-        Assert.Equal(4, revision.DateRowAt(396.5, 111.0));
+        Assert.Equal(4, revision.DateRowAt(396.5, 89.5));
+        Assert.Equal(0, revision.DateRowAt(396.5, 111.0));
         Assert.Equal(-1, revision.DateRowAt(396.5, 84.0));
         Assert.Equal(-1, revision.DateRowAt(396.5, 113.0));
         Assert.Equal(-1, revision.DateRowAt(385.0, 89.5));
@@ -267,11 +267,11 @@ public class NumberSpreadTests
     [Fact]
     public void 개정_줄은_글로_적고_읽으며_칸보다_많으면_뒤의_것만_적는다()
     {
-        var rows = RevisionLines.Parse("1 | 창호 변경 | 2026.12.27 | HJ\n\n2 | 계단 수정\n | | | ");
+        var rows = RevisionLines.Parse("1 | 창호 변경 | 26.12.27 | HJ\n\n2 | 계단 수정\n | | | ");
         Assert.Equal(2, rows.Count);
-        Assert.Equal(("1", "창호 변경", "2026.12.27", "HJ"), (rows[0].No, rows[0].Note, rows[0].Date, rows[0].App));
+        Assert.Equal(("1", "창호 변경", "26.12.27", "HJ"), (rows[0].No, rows[0].Note, rows[0].Date, rows[0].App));
         Assert.Equal(("2", "계단 수정", "", ""), (rows[1].No, rows[1].Note, rows[1].Date, rows[1].App));
-        Assert.Equal("1 | 창호 변경 | 2026.12.27 | HJ\n2 | 계단 수정", RevisionLines.Format(rows));
+        Assert.Equal("1 | 창호 변경 | 26.12.27 | HJ\n2 | 계단 수정", RevisionLines.Format(rows));
         Assert.True(RevisionLines.Parse(RevisionLines.Format(rows)).Zip(rows).All(p => p.First.Same(p.Second)));
         var many = Enumerable.Range(1, 7).Select(i => new RevisionRow { No = i.ToString() }).ToList();
         Assert.Equal(new[] { "3", "4", "5", "6", "7" }, RevisionLines.Shown(many, 5).Select(r => r.No));

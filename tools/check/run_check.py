@@ -421,7 +421,7 @@ def main():
         dxf = open(files[0]["path"], encoding="utf-8", errors="replace").read()
         check("기본 연락처가 DXF에", "02)6257-9101" in dxf and "JOHO-CHECK-TEL" not in dxf)
 
-        # REVISION 칸: 줄은 머리줄 바로 위부터 쌓인다. DATE 칸의 대각선은 빈 칸 표시라 날짜가 없는 줄에만 남는다.
+        # REVISION 칸: 줄은 맨 위 칸부터 아래로 채운다(아래의 번호는 맨 위 칸이 0). DATE 칸의 대각선은 빈 칸 표시라 날짜가 없는 줄에만 남는다.
         def date_marks(text):
             rows = text.split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
             found, entity = [], None
@@ -430,19 +430,19 @@ def main():
                     if entity and entity["0"] == "LINE" and all(k in entity for k in ("10", "20", "11", "21")):
                         x0, y0, x1, y1 = (entity[k] / 100 for k in ("10", "20", "11", "21"))
                         if 392.3 < min(x0, x1) and max(x0, x1) < 400.7 and abs(x1 - x0) > 0.5 and abs(y1 - y0) > 0.5 and 87 <= min(y0, y1) and max(y0, y1) <= 112.01:
-                            found.append(int((min(y0, y1) + max(y0, y1)) / 2 - 87) // 5)
+                            found.append(4 - int((min(y0, y1) + max(y0, y1)) / 2 - 87) // 5)
                     entity = {"0": value}
                 elif entity is not None and code in ("10", "20", "11", "21"):
                     entity.setdefault(code, float(value))
             return sorted(found)
         check("개정이 없으면 DATE 칸 다섯에 빈 칸 표시", date_marks(dxf) == [0, 1, 2, 3, 4] and "revisions" not in sheet.get("sheet", {}), date_marks(dxf))
         revised = must("joho_sheet_update", {"section": "1층 평면도", "revisions": [
-            {"no": "1", "note": "JOHO-REV-A", "date": "2026.12.27", "app": "HJ"}, {"no": "2", "note": "JOHO-REV-B"}, {}]})
+            {"no": "1", "note": "JOHO-REV-A", "date": "26.12.27", "app": "HJ"}, {"no": "2", "note": "JOHO-REV-B"}, {}]})
         check("개정 두 줄(빈 줄은 버린다)", revised["sheet"].get("revisions") == [
-            {"no": "1", "note": "JOHO-REV-A", "date": "2026.12.27", "app": "HJ"}, {"no": "2", "note": "JOHO-REV-B", "date": "", "app": ""}], revised["sheet"].get("revisions"))
+            {"no": "1", "note": "JOHO-REV-A", "date": "26.12.27", "app": "HJ"}, {"no": "2", "note": "JOHO-REV-B", "date": "", "app": ""}], revised["sheet"].get("revisions"))
         files = must("joho_export", {"folder": folder, "formats": ["dxf", "dwg"], "sections": ["1층 평면도"]})["files"]
         dxf = open(files[0]["path"], encoding="utf-8", errors="replace").read()
-        check("날짜를 적은 줄만 빈 칸 표시가 빠지고 글자가 DXF에", date_marks(dxf) == [1, 2, 3, 4] and all(t in dxf for t in ("JOHO-REV-A", "JOHO-REV-B", "2026.12.27")), date_marks(dxf))
+        check("날짜를 적은 줄만 빈 칸 표시가 빠지고 글자가 DXF에", date_marks(dxf) == [1, 2, 3, 4] and all(t in dxf for t in ("JOHO-REV-A", "JOHO-REV-B", "26.12.27")), date_marks(dxf))
         check("개정이 있는 도면도 되읽은 수가 같다", all(f.get("check", {}).get("ok") for f in files), [f.get("check") for f in files])
         _, failed = call("joho_sheet_update", {"section": "1층 평면도", "revisions": [{"number": "1"}]})
         check("개정 줄에 없는 칸은 거절", failed)
