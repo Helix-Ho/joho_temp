@@ -13,5 +13,6 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Site/fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Site/Engine/fixtures/*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

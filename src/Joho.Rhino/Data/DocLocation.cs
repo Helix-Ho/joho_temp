@@ -3,8 +3,8 @@ using Rhino;
 namespace Joho.Data;
 
 /// <summary>
-/// 문서의 위치: 위도·경도(도)와 북쪽(모델 +Y에서 시계 방향으로 잰 도). Rhino가 3dm에 두는 값을 읽기만 한다.
-/// JOHO의 도구들이 문서에서 만나는 자리 가운데 하나다.
+/// 문서의 위치: 위도·경도(도)와 북쪽(모델 +Y에서 시계 방향으로 잰 도). Rhino가 3dm에 두는 값이다.
+/// JOHO의 도구들이 문서에서 만나는 자리 가운데 하나다. 적는 것은 대지 도구뿐이다(정하지 않은 문서에 대지를 만들 때).
 /// </summary>
 public sealed record DocLocation(double Latitude, double Longitude, double North)
 {
@@ -23,6 +23,57 @@ public sealed record DocLocation(double Latitude, double Longitude, double North
         var sun = doc.RenderSettings.Sun;
         var fromSun = Of(sun.Latitude, sun.Longitude, 90 - sun.North);
         return (fromAnchor ?? fromSun, fromSun);
+    }
+
+    /// <summary>
+    /// 위치를 두 자리에 모두 적는다: 모델의 0,0,0이 그 위도·경도다. 해 설정의 시간대는 UTC+9로 둔다.
+    /// Rhino의 되돌리기는 이 값들을 기억하지 않으므로 직접 넣는다.
+    /// </summary>
+    public static void Write(RhinoDoc doc, DocLocation location)
+    {
+        var before = Snapshot.Of(doc);
+        // 해 설정을 바꾸면 기준점도 바뀐다. 그래서 기준점을 나중에 적는다.
+        var angle = location.North * Math.PI / 180;
+        using var anchor = new Rhino.DocObjects.EarthAnchorPoint
+        {
+            EarthBasepointLatitude = location.Latitude,
+            EarthBasepointLongitude = location.Longitude,
+            EarthBasepointElevation = 0,
+            ModelBasePoint = Rhino.Geometry.Point3d.Origin,
+            ModelNorth = new(Math.Sin(angle), Math.Cos(angle), 0),
+            ModelEast = new(Math.Cos(angle), -Math.Sin(angle), 0),
+        };
+        new Snapshot(anchor, location.Latitude, location.Longitude, 90 - location.North, KoreaTimeZone).Apply(doc);
+        if (doc.UndoRecordingEnabled) doc.AddCustomUndoEvent("JOHO 문서의 위치", Undo, before);
+    }
+
+    private const double KoreaTimeZone = 9;
+
+    private sealed record Snapshot(Rhino.DocObjects.EarthAnchorPoint Anchor, double Latitude, double Longitude, double North, double TimeZone)
+    {
+        public static Snapshot Of(RhinoDoc doc)
+        {
+            var sun = doc.RenderSettings.Sun;
+            return new(doc.EarthAnchorPoint, sun.Latitude, sun.Longitude, sun.North, sun.TimeZone);
+        }
+
+        public void Apply(RhinoDoc doc)
+        {
+            var sun = doc.RenderSettings.Sun;
+            sun.Latitude = Latitude;
+            sun.Longitude = Longitude;
+            sun.North = North;
+            sun.TimeZone = TimeZone;
+            doc.EarthAnchorPoint = Anchor;
+        }
+    }
+
+    private static void Undo(object? sender, Rhino.Commands.CustomUndoEventArgs e)
+    {
+        if (e.Tag is not Snapshot before) return;
+        var now = Snapshot.Of(e.Document);
+        before.Apply(e.Document);
+        e.Document.AddCustomUndoEvent("JOHO 문서의 위치", Undo, now);
     }
 
     private static DocLocation? Of(double latitude, double longitude, double north)

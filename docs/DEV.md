@@ -14,7 +14,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 
 ## 도구 모음의 구조
 
-JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다. 대지 도구는 읽기(주소, 필지, 토지이용계획)까지만 있다.
+JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다. 대지 도구에 아직 없는 것은 지도 화면이다.
 
 - **만나는 자리는 Rhino 문서뿐이다.** 도구끼리 부르는 코드는 두지 않는다. 만나는 것은 셋: 평범한 레이어의 모델, 문서의 위치(위도·경도·북쪽), 문서 사용자 텍스트 `JOHO\…`(도구마다 자기 것만 쓴다).
 - **패널·명령과 MCP는 같은 서비스 코드를 부른다.**
@@ -70,22 +70,69 @@ MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`). 키를 읽는
 
 데이터가 어디서 오고 무엇을 돌려주는지, 주의와 이용 조건은 `SITE.md`. `src/Joho.Core/Site/`의 파일은 AHA 0.1.1(`initial_src/Tools/AHA_0.1.1/src/`)에서 옮긴 것이다. 이름공간만 `Joho.Site`로 바꾸고, 고친 곳은 아래가 전부다.
 
+**데이터** — `src/Joho.Core/Site/`
+
 | JOHO | AHA | 고친 곳 |
 |---|---|---|
 | `VWorldClient.cs` | `topo/api/rhino/Core/` | 필지가 없을 때의 예외를 `ParcelNotFoundException`(원본의 `InvalidOperationException`을 잇는다)으로. 후보에 지번 주소·도로명 주소·건물 이름을 따로 담는다 |
 | `VWorldDataCollection.cs`, `VWorldBuildingClassification.cs`, `Terrain.cs` | `topo/api/rhino/Core/` | 없음 |
 | `Geo.cs` | `topo/shared/Core/` | `AddressCandidate`에 칸 셋(위) |
 | `TerrainData.cs`, `ParcelLandCategory.cs` | `topo/shared/Core/` | 없음 |
-| `BuildingRules.cs` | `topo/shared/Core/` | 지상·지하 구분 둘만 옮겼다. 나머지(`ModelOptions`, 높이, 면적)는 Clipper2를 쓰므로 엔진과 함께 옮긴다(그때 이 파일을 원본으로 바꾼다) |
 | `EumClient.cs` | `eum-crawl/shared/` | `LookupAsync`의 몸을 `Candidates`로 떼고 `ReadAllAsync`를 더했다: 다섯 쪽을 한 번 읽어 후보와 원문을 함께 낸다 |
-| `EumParser.cs` | `eum-crawl/shared/` | 글 하나: '미확인 · 기존값 유지' → '미확인'(JOHO에는 기존값이 없다) |
+| `EumParser.cs` | `eum-crawl/shared/` | 글 하나: '미확인 · 기존값 유지' → '미확인'(JOHO에는 기존값이 없다). 필지 화면이 아닐 때 화면의 `var errMsg = "…"`에 글이 있으면 그것을 알림에 옮긴다(`SiteMessage`) |
 | `EumEvidence.cs` | `eum-crawl/shared/` | 없음 |
 | `HttpsTransport.cs` | `aha/shared/` | 없음 |
 | `SiteData.cs`, `SiteResults.cs` | (JOHO에서 새로) | 패널과 MCP가 함께 쓰는 서비스(실패를 상태와 알림으로)와 JSON의 모양 |
 
-- 아직 옮기지 않은 것: `topo/shared/Core/`의 나머지(`TerrainField`부터는 `EditRegion`과 Clipper2에 기댄다), `topo/shared/Rhino/`, `TopoService`. 가져오지 않는 것: `EumApply`(AHA의 개체 정보용).
+**엔진** — `src/Joho.Core/Site/Engine/`과 `src/Joho.Rhino/Site/Engine/`
+
+`topo/shared/Core/`의 나머지 전부와 `topo/shared/Rhino/`의 `BuildingPlacement`·`PlanarPartition`·`PlanarTriangulation`(Rhino를 쓰지 않는다)은 Core에, `topo/shared/Rhino/`의 나머지는 `Joho.Rhino`에 있다. 줄바꿈(LF)과 이름공간만 바꿨고, 그 밖에 고친 파일은 아래가 전부다. 모양을 계산하는 코드는 고치지 않았다.
+
+| 파일 | 고친 곳 |
+|---|---|
+| `ModelPart.cs` | 새 파일. 개체가 모델에서 무엇인지(역할, 영역, 높이의 근거)를 메모리에만 든다. 원본의 `AHA.*` 사용자 문자열과 `aha.info`(`TopoObjectInfo.cs`) 자리다 |
+| `RhinoModel.cs`, `PlanarReferences.cs`, `XYModel.cs` | 꼬리표 사전 대신 `ModelPart`. 개체의 이름은 `SiteNames`에서. 알림 하나의 글(“개체에 상태를 기록했다”는 말을 뺐다) |
+| `PreparedModel.cs` | `Commit`에 '같은 되돌리기 안에서 더 할 일'(기록과 위치)을 받는 겹침 하나 |
+| `ModelDocumentWriter.cs` | 레이어 이름을 `SiteNames`로 바꿔 적는다(색은 원본 이름으로 고른다), 뿌리 이름의 번호, 되돌리기 이름 `JOHO 대지`. 레이어·개체에 문자열을 적지 않는다 |
+| `NearTerrainSolid.cs` | 계산하는 동안만 쓰는 면 표식의 이름 |
+
+**서비스** — 패널과 MCP가 함께 쓴다(JOHO에서 새로. 자료를 읽는 차례와 범위, 연산과 생성을 나누는 것은 원본의 `TopoService`·`TopoWorkflow`를 따랐다)
+
+| 파일 | 하는 일 |
+|---|---|
+| `Joho.Core/Site/SiteRequest.cs` | 부탁(필지, 범위, 레벨, 옵션)과 JSON 이름, 검사 |
+| `Joho.Core/Site/SiteReader.cs` | 자료 읽기(`ISiteSource`). 빠진 것은 `Missing`과 알림으로 |
+| `Joho.Core/Site/SiteNames.cs`, `SiteRecords.cs` | 레이어와 개체의 이름, `JOHO\site`의 모양 |
+| `Joho.Rhino/Site/SiteBuilder.cs` | 연산(`ComputeAsync`) → `SitePlan` → 생성(`Create`) |
+| `Joho.Rhino/Site/SiteBuildResults.cs`, `SiteTools.cs` | MCP 결과의 모양, MCP 도구 |
+
+패널에서 부르는 법:
+
+```csharp
+var context = ModelContext.Capture(doc);                 // UI 스레드. 단위가 없는 문서면 InvalidOperationException
+var request = new SiteRequest(pnus) { WidthMetres = 400, DepthMetres = 400, Options = options };   // 지도에서 받은 필지가 있으면 Parcels = …(다시 읽지 않는다)
+var answer = await SiteTools.Builder.ComputeAsync(context, request, new Progress<string>(ShowStage), cancel.Token);
+if (answer.Value is { } plan)                            // 없으면 answer.Status와 answer.Notice
+{
+    // plan.SiteArea, plan.SiteElevation(), plan.ObjectCount, plan.Warnings를 보이고, '생성'을 누르면(UI 스레드):
+    var made = SiteBuilder.Create(doc, plan);            // 레이어·개체·기록·위치. 되돌리기 한 번
+}
+// 다시 연산하거나 닫을 때 plan.Dispose()
+```
+
+- `ComputeAsync`는 문서를 건드리지 않는다. 취소하면 `OperationCanceledException`, 잘못 준 값이면 `ArgumentException`, 그 밖의 실패는 모두 상태와 알림이다. 형상 계산은 한 번에 하나만 돌고 나머지는 기다린다.
+- 진행 알림(`IProgress<string>`)은 사람에게 보일 한국어 글이다. 계산하는 스레드에서 온다.
+- `Create`는 문서의 단위나 허용오차가 계산한 때와 다르거나 Rhino 명령이 도는 중이면 만들지 않고 알린다. 같은 `plan`으로 두 번 부르면 처음 만든 것을 그대로 돌려준다(되돌린 뒤에도. 원본과 같다). 다시 만들려면 다시 연산한다.
+- 만들거나 되돌리면 `JohoDoc`의 변경 알림(`JohoChange.Site`)이 온다.
+- 문서 사용자 텍스트와 지구 기준점·해는 Rhino의 되돌리기에 들지 않으므로 `AddCustomUndoEvent`로 함께 되돌린다(`JohoDoc.SetSite`, `DocLocation.Write`).
+
+**패키지**: `Clipper2` 2.0.0, `NetTopologySuite` 2.6.0(`Joho.Core.csproj`. 원본과 같은 버전). 따라오는 패키지는 없다. DLL은 `Joho.rhp` 옆에 놓이고 Rhino(Mac)가 거기서 올린다. Rhino 8.38에는 같은 이름의 어셈블리가 없었다.
+
+- 가져오지 않은 것: `TopoObjectInfo`, `EumApply`(AHA의 개체 정보), 작업 대기열(`TopoService`), `TopoPanel`·`TopoMap.html`·`WindowsMapView`(지도 화면).
 - net7.0과 LangVersion 12에서 원본 그대로 빌드된다. EUC-KR(CP949)은 .NET에 들어 있는 `CodePagesEncodingProvider`로 읽는다(새 패키지 없음). Rhino 8.38 안에서도 된다.
-- 시험: `src/Joho.Tests/Site/`. AHA의 `DataChecks`·`TerrainChecks`(데이터 부분)·`BuildingSourceChecks`·`BuildingClassificationChecks`·EumCrawl의 검사를 옮겼고, 응답은 모두 꾸민 것이다. 네트워크를 쓰지 않는다.
+- 시험: `src/Joho.Tests/Site/`. AHA의 `DataChecks`·`TerrainChecks`(데이터 부분)·`BuildingSourceChecks`·`BuildingClassificationChecks`·EumCrawl의 검사를 옮겼고, 응답은 모두 꾸민 것이다. 네트워크를 쓰지 않는다. 엔진의 Rhino 없는 검사(`topo/checks/core/`)는 `Site/Engine/`에 원본의 묶음 그대로 있고 `EngineTests`가 부른다. 서비스의 읽기는 `SiteReaderTests`.
+- Rhino 안의 시험: `src/Joho.SiteChecks`. `topo/checks/native/`를 옮긴 것과 서비스 시험(`SiteBuilderChecks`)이다. 꾸민 자료로 창 없는 문서에서 돈다. 돌리는 법은 `tools/check/site_check.py`(`run_python`으로 부른다. 전부에 5분쯤, 그동안 Rhino 화면이 자주 멈춘다). `run_check.py`에는 들지 않는다.
+  꼬리표를 읽던 검사는 만들 때의 `ModelPart`를 개체 id로 찾아 읽는다(`Parts.cs`). 옮기지 않은 것 둘: `RecordedContourGeometryChecks`와 `RegionalFixtures`. 저장소에 없는 기록 자료가 있어야 돈다.
 - `McpHost.AddAsync`로 등록한 도구가 도는 동안 `joho_context`가 바로 답한다(가장 늦은 답 0.024초, 토지이음을 읽는 0.34초 사이에 11번).
 
 ## 도면 도구를 쓰는 순서
@@ -207,6 +254,7 @@ MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`). 키를 읽는
 ```
 dotnet test Joho.sln                                    Rhino 없이 도는 단위 테스트
 python3 tools/check/run_check.py                        Rhino 안의 JOHO를 MCP로 검사(시험 모델 + MCP 서버 켜기)
+tools/check/site_check.py                               대지 도구의 엔진과 서비스를 Rhino 안에서 시험(run_python으로 부른다, 네트워크 없음)
 tools/verify/.venv/bin/python tools/verify/verify_export.py <내보낸 폴더> --preset standard --ctb <J_CTB_100.ctb>
 ```
 

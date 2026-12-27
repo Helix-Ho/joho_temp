@@ -67,7 +67,7 @@ public static class SiteResults
         return result;
     }
 
-    private static JsonObject Begin(SiteStatus status, string? notice)
+    internal static JsonObject Begin(SiteStatus status, string? notice)
     {
         var result = new JsonObject
         {
@@ -80,5 +80,5 @@ public static class SiteResults
         return result;
     }
 
-    private static string? Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
+    internal static string? Text(string value) => string.IsNullOrWhiteSpace(value) ? null : value;
 }

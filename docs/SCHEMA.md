@@ -16,6 +16,7 @@ JOHO는 외부 파일을 만들지 않는다. 모든 데이터는 3dm 안에 있
 | | `JOHO\sheets` | 빈 도면(단면 없는 도면)들의 SectionData 목록(JSON 배열). 자르는 면이 없어 지닐 개체가 없으므로 여기에 둔다. 없으면 빈 도면이 없는 것 |
 | | `JOHO\drawings` | 도면을 마지막으로 만든 때의 지문 `{단면 id: 지문}`(JSON). 범위 안의 개체(id, 형상, 분류), 단면, 표준, 설정, 표제란의 공통 항목에서 낸다. 검사가 지금의 값과 견주어 뒤처진 도면을 안다. 빈 도면의 것은 적지 않는다. 단면을 지우면 함께 지운다 |
 | | `JOHO\exports` | 마지막으로 내보낸 장의 지문 `{단면 id: 지문}`(JSON). 지문은 만든 선과 보이는 덧그린 것(주기 포함)의 레이어·모양·글자에서 낸 SHA-256의 앞 32자리다. 도곽과 표제란은 들지 않는다. 내보낼 때마다 적는다. 단면을 지워도 남는다(지우기를 되돌리면 다시 쓴다). 검사(`joho_drawing_check`)가 지금의 내용과 견준다 |
+| | `JOHO\site` | 대지 도구가 만든 대지의 기록(JSON 배열, 만든 차례). 아래 '대지의 기록'. 없으면 만든 대지가 없는 것 |
 | 모델 레이어의 사용자 문자열 | `joho.class` | 연결된 도면 분류 id. 없으면 가장 가까운 상위 레이어의 분류를 물려받는다 |
 | | `joho.note` | 짧은 메모 |
 | 단면 개체(클리핑 평면)의 사용자 문자열 | `joho.section` | 아래 SectionData(JSON) |
@@ -29,7 +30,7 @@ JOHO는 외부 파일을 만들지 않는다. 모든 데이터는 3dm 안에 있
 
 Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아님): MCP 서버 켬/끔, 사용자가 고친 회사 연락처(`TitleContact`, 새 파일의 기본값으로만 쓴다), 레이어 탭의 정렬(`LayerSort`: `Class`·`Name`, 없으면 레이어 순서).
 사용자의 VWorld 키(`VWorldKey`)도 이 설정에만 있다. 평문이고, 3dm에는 적지 않는다(`DEV.md`의 'VWorld 키').
-문서의 위치(위도·경도·북쪽)는 JOHO의 데이터가 아니라 Rhino의 값(지구 기준점, 해 설정)이고, `joho_context`가 읽어 알린다.
+문서의 위치(위도·경도·북쪽)는 JOHO의 데이터가 아니라 Rhino의 값(지구 기준점, 해 설정)이고, `joho_context`가 읽어 알린다. 대지를 만들 때 위치가 비어 있으면 대지의 원점을 적는다.
 회사 연락처가 정해지는 순서: 이 파일의 `contact` → 이 컴퓨터가 기억한 값 → 표준의 기본값.
 
 ## 설정 (`JOHO\settings`)
@@ -40,6 +41,24 @@ Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아
 | `autoUpdate` | 모델이 바뀌면 도면을 다시 만든다 | `true` |
 | `unclassified` | `Thin`(가는 중립선) · `Exclude`(그리지 않음) · `Highlight`(한 가지 강조색) | `Thin` |
 | `showAdditions` | 덧그린 것을 보인다 | `true` |
+
+## 대지의 기록 (`JOHO\site`)
+
+`joho_site_create`가 대지를 만들 때마다 하나씩 뒤에 붙인다. 되돌리면 함께 사라진다. 대지의 개체와 레이어에는 아무것도 적지 않는다.
+
+| 항목 | 값 |
+|---|---|
+| `id` | 여덟 자리 |
+| `created_at` | 만든 때(이 컴퓨터의 시각과 시차) |
+| `layer`, `layer_id` | 뿌리 레이어의 이름과 id. id로 찾고, 없으면 이름으로 찾는다 |
+| `mode` | `model`, 원본 선만이면 `xy` |
+| `origin` | `{latitude, longitude}`. 모델의 0,0 |
+| `parcels` | `[{pnu, address, jibun}]`. 받지 못한 글은 null |
+| `width_m`, `depth_m` | 범위 |
+| `terrain_level` | 지형 타일의 레벨. `xy`이면 null |
+| `options` | 쓰인 옵션(`SITE.md`의 표). `xy`이면 쓰인 둘만 |
+| `sources` | 쓴 자료의 이름 |
+| `missing` | 읽지 못한 자료: `buildings`, `parcels`, `terrain` |
 
 ## 단면 (`joho.section`)
 

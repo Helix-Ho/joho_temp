@@ -85,7 +85,7 @@ public sealed class SiteData(Func<string?> readKey, Func<HttpMessageHandler>? tr
     }
 
     /// <summary>사람에게 보일 실패의 글. 데이터 코드가 직접 쓴 글만 그대로 쓴다: 다른 예외의 글에는 주소(URL)와 키가 들어 있을 수 있다.</summary>
-    private static string Explain(Exception error, string service, string? key)
+    internal static string Explain(Exception error, string service, string? key)
     {
         var text = error switch
         {

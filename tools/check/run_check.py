@@ -1205,6 +1205,17 @@ def main():
     listed = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
     site = [listed.get("joho_site_" + n) for n in ("search", "parcel", "regulation")]
     check("대지 도구 셋은 읽기 전용이고 인터넷을 쓴다고 알림", all(t and t["annotations"]["readOnlyHint"] and t["annotations"]["openWorldHint"] for t in site), site)
+    create, read = listed.get("joho_site_create"), listed.get("joho_site_read")
+    check("만들기는 쓰는 도구이고 인터넷을 쓴다고 알림", create and not create["annotations"]["readOnlyHint"] and create["annotations"]["openWorldHint"], create)
+    check("대지 읽기는 읽기 전용이고 문서만 본다고 알림", read and read["annotations"]["readOnlyHint"] and not read["annotations"]["openWorldHint"], read)
+    check("대지를 만들지 않은 문서는 빈 목록", must("joho_site_read") == {"sites": []})
+    before = must("joho_context")["documents"]
+    # 형식이 틀린 인자는 키를 읽기 전에 거절한다: 키가 있어도 부르지 않는다.
+    pnu = "9900000000100010000"
+    wrong = [{}, {"pnus": []}, {"pnus": ["123"]}, {"pnus": [pnu, pnu]}, {"pnus": [pnu], "width_m": 49}, {"pnus": [pnu], "depth_m": 3001},
+             {"pnus": [pnu], "terrain_level": 16}, {"pnus": [pnu], "near_ratio": 1.4}]
+    check("만들기: 틀린 PNU, 범위, 레벨, 배율은 거절", all(call("joho_site_create", w)[1] for w in wrong), [call("joho_site_create", w) for w in wrong])
+    check("거절한 만들기는 문서를 바꾸지 않는다", must("joho_context")["documents"] == before)
     groups = {g["tool"]: g for g in must("joho_guide")["tools"]}
     check("안내서 목록에 대지 묶음", [t["topic"] for t in groups.get("site", {}).get("topics", [])] == ["site"], groups.get("site"))
     check("규제: PNU 형식이 틀리면 거절", call("joho_site_regulation", {"pnu": "123"})[1])
@@ -1212,7 +1223,7 @@ def main():
     if must("joho_context")["vworld_key"]:
         print("  건너뜀  키가 없을 때의 결과(이 컴퓨터에 VWorld 키가 있다)")
     else:
-        asked = [call("joho_site_search", {"query": "서울"}), call("joho_site_parcel", {"longitude": 127, "latitude": 37.5})]
+        asked = [call("joho_site_search", {"query": "서울"}), call("joho_site_parcel", {"longitude": 127, "latitude": 37.5}), call("joho_site_create", {"pnus": [pnu]})]
         check("키가 없으면 오류가 아니라 no_key와 넣는 길", all(not failed and r["status"] == "no_key" and "JohoSiteKey" in r["notice"] for r, failed in asked), asked)
 
     print()

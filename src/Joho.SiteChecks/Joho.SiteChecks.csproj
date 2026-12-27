@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Rhino 안에서만 도는 시험. tools/check/site_check.py가 떠 있는 Rhino에 올려 돌린다. 플러그인에는 들지 않는다. -->
+    <RootNamespace>Joho.Site.Checks</RootNamespace>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="RhinoCommon" Version="$(RhinoCommonVersion)" ExcludeAssets="runtime" />
+    <!-- 플러그인과 그 라이브러리는 이미 Rhino에 올라와 있는 것을 쓴다. -->
+    <ProjectReference Include="../Joho.Rhino/Joho.Rhino.csproj" Private="false" ExcludeAssets="runtime" />
+    <Compile Include="../Joho.Tests/Site/Engine/HullChecks.cs" Link="Shared/HullChecks.cs" />
+    <Compile Include="../Joho.Tests/Site/Engine/ModelPlanFixtures.cs" Link="Shared/ModelPlanFixtures.cs" />
+    <Compile Include="../Joho.Tests/Site/Engine/ParapetProfileChecks.cs" Link="Shared/ParapetProfileChecks.cs" />
+    <None Include="fixtures/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="../Joho.Tests/Site/Engine/fixtures/witnesses.json" Link="fixtures/witnesses.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

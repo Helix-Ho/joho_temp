@@ -6,6 +6,14 @@
   </PropertyGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Joho.Tests" />
+    <!-- 대지 도구의 엔진은 Rhino 없는 부분과 Rhino 부분으로 나뉘어 있고, 둘은 안쪽 형식을 함께 쓴다. -->
+    <InternalsVisibleTo Include="Joho" />
+    <InternalsVisibleTo Include="Joho.SiteChecks" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- 대지 도구의 평면 연산(THIRD_PARTY.md). -->
+    <PackageReference Include="Clipper2" Version="2.0.0" />
+    <PackageReference Include="NetTopologySuite" Version="2.6.0" />
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../standard/joho-standard.json" LogicalName="Joho.Standard.joho-standard.json" />

@@ -1,8 +1,8 @@
-# 대지 도구: 데이터
+# 대지 도구: 데이터와 만들기
 
-실제 주소의 필지와 규제를 읽는 부분. 코드는 `src/Joho.Core/Site/`(Rhino 없이 돈다)와 `src/Joho.Rhino/Site/SiteTools.cs`(MCP).
-AHA 0.1.1(MIT)의 Topo·EumCrawl에서 옮겼다. 어느 파일이 어디서 왔고 무엇을 고쳤는지는 `DEV.md`의 '대지 도구의 코드'.
-지금은 읽기만 한다. 지형을 계산하고 문서에 만드는 부분과 지도는 아직 없다.
+실제 주소의 필지와 규제를 읽고, 그 자리의 지형·도로·주변 건물·필지선을 Rhino 문서에 만든다. 코드는 `src/Joho.Core/Site/`(Rhino 없이 돈다)와 `src/Joho.Rhino/Site/`.
+AHA 0.1.1(MIT)의 Topo·EumCrawl에서 옮겼다. 어느 파일이 어디서 왔고 무엇을 고쳤는지, 패널이 서비스를 부르는 법은 `DEV.md`의 '대지 도구의 코드'.
+지도 화면은 아직 없다. 만들기는 MCP(`joho_site_create`)로 한다.
 
 ## 어디서 무엇을 받는가
 
@@ -10,34 +10,117 @@ AHA 0.1.1(MIT)의 Topo·EumCrawl에서 옮겼다. 어느 파일이 어디서 왔
 |---|---|---|---|
 | 주소 찾기 | `api.vworld.kr/req/search` (`type=ADDRESS`, `category=ROAD`·`PARCEL`, `key={key}`) | 주소 후보, 좌표, PNU | `joho_site_search` |
 | 필지 하나 | `api.vworld.kr/req/data` (`data=LP_PA_CBND_BUBUN`, `key={key}`) | 점 또는 PNU의 필지 도형, 주소, 지번 | `joho_site_parcel` |
-| 범위 안의 필지 | `api.vworld.kr/ned/wfs/getCtnlgsSpceWFS` (`dt_d002`, `key={key}`) | 연속지적도 도형, PNU, 지번·지목 | 코드만(아직 쓰는 도구 없음) |
-| 건물 | `api.vworld.kr/req/data` (`LT_C_SPBD`, `key={key}`) | 건물 도형, 관리번호, 층수, 이름, 도로명 | 코드만 |
-| 건물의 지상·지하 | `api.vworld.kr/req/wfs` (`lt_c_spbd`, `key={key}`) | 도형 번호마다의 구분 | 코드만 |
-| 지도 그림 | `api.vworld.kr/req/wmts/1.0.0/{key}/Base/{z}/{y}/{x}.png` | PNG | 코드만 |
-| 지형 인증 | `map.vworld.kr/dtkmap/selectApiKeyJson.do` (`apiKey={key}`) | 지형 요청에 쓸 인증값 | 코드만 |
-| 지형 높이 | `xdworld.vworld.kr/XDServer/3DData` (`Layer=dem`, `Level`·`IDX`·`IDY`, `Key={인증값}`) | 65×65 float32(16,900바이트)의 표고 | 코드만 |
+| 범위 안의 필지 | `api.vworld.kr/ned/wfs/getCtnlgsSpceWFS` (`dt_d002`, `key={key}`) | 연속지적도 도형, PNU, 지번·지목 | `joho_site_create` |
+| 건물 | `api.vworld.kr/req/data` (`LT_C_SPBD`, `key={key}`) | 건물 도형, 관리번호, 층수, 이름, 도로명 | `joho_site_create` |
+| 건물의 지상·지하 | `api.vworld.kr/req/wfs` (`lt_c_spbd`, `key={key}`) | 도형 번호마다의 구분 | `joho_site_create` |
+| 지도 그림 | `api.vworld.kr/req/wmts/1.0.0/{key}/Base/{z}/{y}/{x}.png` | PNG | 코드만(지도 화면이 쓴다) |
+| 지형 인증 | `map.vworld.kr/dtkmap/selectApiKeyJson.do` (`apiKey={key}`) | 지형 요청에 쓸 인증값 | `joho_site_create` |
+| 지형 높이 | `xdworld.vworld.kr/XDServer/3DData` (`Layer=dem`, `Level`·`IDX`·`IDY`, `Key={인증값}`) | 65×65 float32(16,900바이트)의 표고 | `joho_site_create` |
 | 토지이용계획 | `www.eum.go.kr/web/ar/lu/` 의 `luLandDet.jsp`, `luLandDetUseGYAjax.jsp`, `luLandDetUseCAjax.jsp`, `luLandDetUseKDAjax.jsp`(두 번) | 필지 정보, 건폐율·용적률, 층수·높이제한, 건축선, 대지 안의 공지(HTML) | `joho_site_regulation` |
 
 - 요청은 이 컴퓨터에서 바로 간다. 쿠키와 자동 리다이렉트를 쓰지 않는다. 위의 두 곳(`*.vworld.kr`, `www.eum.go.kr`) 말고는 부르지 않는다.
 - 토지이음에는 키가 필요 없다. VWorld의 키는 사용자마다 자기 것을 넣는다(`JohoSite` 패널, `JohoSiteKey` 명령. `DEV.md`의 'VWorld 키').
 - 키가 든 주소(URL)와 키는 예외 글, 결과, 로그에 넣지 않는다. 시험(`SiteDataTests`)이 이것을 지킨다: 서버의 답이나 통신 예외가 키를 되풀이해도 나오지 않는다.
 
+받은 자료는 메모리에만 두고 디스크에 남기지 않는다.
+
 ## 무엇을 돌려주는가
 
-세 도구 모두 `status`가 있고, `ok`가 아니면 `notice`가 무엇이 없었는지 말한다. 잘못 준 인자(PNU의 자리수 등)만 도구 오류다.
+`joho_site_read` 말고는 모두 `status`가 있고, `ok`가 아니면 `notice`가 무엇이 없었는지 말한다. 잘못 준 인자(PNU의 자리수 등)만 도구 오류다.
 
 | `status` | 뜻 |
 |---|---|
 | `ok` | 읽었다 |
-| `partial` | 토지이음의 일부 구역을 읽지 못했거나 본문이 없다(`warnings`). 규제가 없다는 뜻이 아니다 |
+| `partial` | 토지이음의 일부 구역을 읽지 못했거나 본문이 없다(`warnings`). 규제가 없다는 뜻이 아니다. 만들기에서는 읽지 못한 자료(`missing`)를 빼고 만들었다 |
 | `not_found` | 서비스는 답했고, 그런 주소나 필지가 없다 |
 | `no_key` | VWorld 키가 없다 |
-| `failed` | 연결 실패, 거절된 키, 기대와 다른 응답 |
+| `failed` | 연결 실패, 거절된 키, 기대와 다른 응답. 토지이음이 필지 화면 대신 안내를 보냈으면 `notice`에 그 안내를 그대로 옮긴다. 만들기에서는 모자란 범위, 계산할 수 없는 형상도 여기다 |
 
 - **필지**: 경계는 WGS84 경도·위도, `polygons` → 고리(첫째가 바깥, 나머지는 구멍) → `[경도, 위도]`. `area_m2`는 이 경계로 계산한 값이다(`area_method`: `calculated_from_boundary`).
   필지의 중심을 원점으로 한 지역 근사 좌표로 잰다. 정식 측량 좌표계 변환이나 지적측량 성과가 아니다.
 - **주소 찾기**: 도로명과 지번으로 각각 최대 100개를 받아 PNU가 같은 것은 하나로 합친다. 전국의 주소를 다 늘어놓는 것이 아니다.
 - **지번 표기**(`jibun`)는 원문 그대로다. 주소나 지목을 PNU에서 짐작하지 않는다.
+
+## 만들기 (`joho_site_create`)
+
+두 걸음이다: 자료를 읽고 형상을 계산한다(문서를 건드리지 않는다) → 문서에 만든다(되돌리기 한 번). 자료를 읽는 차례와 범위는 AHA와 같다: 고른 필지 → 범위 안의 건물 → 가까운 영역의 건물을 덮도록 넓힌 범위의 필지와 지형.
+
+### 옵션과 기본값
+
+기본값은 AHA의 `ModelOptions`와 같다. 범위의 기본 400 m, 지형 레벨의 기본 12도 AHA와 같다.
+
+| 옵션 | 기본 | 뜻 (AHA의 이름) |
+|---|---|---|
+| `width_m`, `depth_m` | 400 | 동서, 남북(50~3000 m). 비웠을 때 필지와 가까운 영역이 400에 들어가지 않으면 필요한 만큼 넓힌다. 준 값이 모자라면 만들지 않고 필요한 크기를 말한다 |
+| `terrain_level` | 12 | 지형 타일의 레벨(3~15) |
+| `xy_only` | false | 원본 선만 만든다. `roads`와 `min_building_area_m2`만 쓴다 |
+| `near_region` | true | 가까운 영역과 먼 영역을 나눈다(`UseNearRegion`). 끄면 등고선 판과 파라펫도 없다 |
+| `near_ratio` | 2 | 가까운 영역의 반지름은 대지를 감싸는 원의 몇 배인가(1.5 이상) (`NearRatio`) |
+| `near_depth_m` | 30 | 가까운 땅 솔리드의 깊이. 상면의 가장 낮은 곳에서 잰다 (`NearDepthMetres`) |
+| `contour`, `contour_interval_m` | false, 1 | 가까운 땅을 등고선 판으로 쌓는다, 판의 두께 (`Contour`, `ContourIntervalMetres`) |
+| `terrain_nurbs`, `buildings_nurbs` | false, false | 먼 영역의 지형, 건물을 메시 대신 NURBS로 (`TerrainAsNurbs`, `BuildingsAsNurbs`) |
+| `roads` | true | 지적도의 도로 부지를 쓴다 (`IncludeRoads`) |
+| `separate_roads`, `lower_roads`, `road_drop_m` | true, true, 0.2 | 도로를 따로 나눈다, 낮춘다, 낮추는 깊이 (`SeparateRoads`, `LowerRoads`, `RoadDropMetres`) |
+| `separate_foundations` | false | 건물을 평균 지반고에서 기초와 건물로 나눈다 (`SeparateFoundations`) |
+| `parapets`, `parapet_width_m`, `parapet_height_m` | true, 0.3, 0.3 | 가까운 건물의 파라펫 (`Parapets`, `ParapetWidthMetres`, `ParapetHeightMetres`) |
+| `unknown_height_m` | 6 | 높이도 층수도 없는 건물의 높이 (`UnknownHeight`) |
+| `floor_height_m` | 3 | 층수만 있을 때의 한 층 (`FloorHeight`) |
+| `min_building_area_m2` | 10 | 이보다 작은 건물은 뺀다 (`MinArea`) |
+
+### 레이어
+
+뿌리는 `대지 <지번>`이다. 여러 필지면 `대지 31 외 2필지`, 같은 이름이 있으면 `대지 31 (2)`. 지도의 지번 표기에서 지목 글자를 뺀 것이고, 표기가 없으면 주소의 마지막 칸, 그것도 없으면 PNU다. `JOHO::` 아래가 아니다.
+색과 차례는 AHA 그대로다. 레이어와 개체에 사용자 문자열을 적지 않는다.
+
+| JOHO | AHA | 무엇 |
+|---|---|---|
+| `대지경계선` | `TargetBoundary` | 지형에 얹은 고른 필지의 경계(등고선 판이 아닐 때), `XY 원본` 아래에서는 평면의 경계 |
+| `대지` | `Site` | 등고선 판일 때 대지의 솔리드. `대지경계선` 대신 있다 |
+| `가까운 영역` / `먼 영역` | `Near` / `Far` | `near_region`을 끄면 이 단계가 없다 |
+| `지면` | `Surfaces` | |
+| `등고선 판` | `Near::Surfaces` (Contour) | 등고선 판을 켰을 때의 가까운 영역의 `지면` |
+| `지형`, `도로`, `도로 옆면` | `Terrain`, `Roads`, `RoadSides` | 도로 옆면은 낮춘 도로의 가장자리 |
+| `기단`, `외벽` | `Base`, `Connections` | 등고선 판 아래의 두꺼운 판, 판의 바깥 둘레를 막는 벽 |
+| `주변 건물` | `Buildings` | |
+| `높이 자료`, `층수로 추정`, `기본 높이` | `SourceHeight`, `FloorEstimate`, `DefaultEstimate` | 건물의 높이가 나온 곳 |
+| `기초`, `파라펫` | `Foundations`, `Parapets` | |
+| `XY 원본` | `XY` | 받은 그대로의 선. Z=0. 꺼 둔다(`xy_only`이면 켠다) |
+| `필지선`, `도로 필지선`, `건물 윤곽` | `ParcelBoundary`, `RoadBoundary`, `BuildingFootprints` | `XY 원본` 아래 |
+
+개체의 이름은 필지면 지번 표기(`31대`, 합친 대지는 이어 적는다), 건물이면 건물 이름과 동 이름, 없으면 도로명주소다. 받은 것이 없으면 비운다.
+
+### 좌표와 원점, 문서의 위치
+
+- 원점은 고른 필지 모두를 감싸는 경도·위도 상자의 가운데다. +X 동, +Y 북. Z는 받은 표고 그대로이고 0으로 내리지 않는다. 문서의 단위로 만든다.
+- 평면은 원점 둘레의 지역 근사 좌표다. 정식 측량 좌표계가 아니다.
+- 문서에 위치가 없으면(지구 기준점과 해가 모두 0,0) 원점의 위도·경도, 북쪽(+Y), 시간대 UTC+9를 적는다. 이미 있으면 바꾸지 않는다. 다르면 `warnings`에 적는다.
+- 원점이 다른 대지를 한 문서에 더 만들면 둘 다 0,0에 놓인다. 만들고 `warnings`에 적는다.
+
+### 기록과 되돌리기
+
+만든 대지마다 `JOHO\site`에 하나씩 적는다(모양은 `SCHEMA.md`). `joho_site_read`가 이것과 레이어의 지금 개체 수를 준다. 레이어를 지워도 기록은 남고 `layer_exists`가 false다.
+되돌리기 한 번에 레이어, 개체, 기록, 만들 때 적은 위치가 모두 사라지고, 다시 실행하면 모두 돌아온다. 레이어 이름의 번호는 문서에 있는 이름만 보고 정한다.
+
+### 잰 시간
+
+2026-12-28, Mac, MCP로 부른 때부터 답까지. 네트워크와 컴퓨터에 따라 다르다. 따로 적지 않으면 기본 옵션이고 한 번씩 쟀다.
+
+| 대지 | 범위, 옵션 | 걸린 시간 | 읽기 / 계산 / 만들기 | 개체 |
+|---|---|---|---|---|
+| 서울특별시청 12,739 m² | 400 m | 6.9초, 7.2초, 13.9초 | 0.7 / 5.9 / 0.3 (첫째) | 730 |
+| | 800 m | 12.2초 | 1.6 / 10.3 / 0.3 | 2,847 |
+| | 1600 m | 25.7초 | 7.2 / 18.1 / 0.4 | 15,045 |
+| | 3000 m | 184.9초 | 33.4 / 145.1 / 6.2 | 65,961 |
+| | 400 m, `contour` | 8.9초 | 0.8 / 5.3 / 2.6 | 862 |
+| | 400 m, `terrain_nurbs`·`buildings_nurbs` | 38.0초 | 0.6 / 35.2 / 2.2 | 793 |
+| 서울특별시청과 붙은 도로 필지 19,540 m² | 807×870 m(비워 두어 넓어진 것) | 218.3초, 216.9초 | 2.7 / 212.8 / 2.5 | 3,357 |
+| | 같은 범위, `contour` | 147.9초 | 2.3 / 143 / 2.5 | 4,284 |
+| 부산광역시청 70,394 m² | 813×836 m(비워 두어 넓어진 것) | 약 306초 | | 6,492 |
+| | 같은 범위, `near_region` 끔 | 14.7초 | 3.1 / 9.1 / 2.3 | 5,552 |
+
+- 대지가 커지면 가까운 영역이 함께 커지고 시간은 그보다 빨리 는다. 오래 걸리는 동안 본 것은 가까운 땅 솔리드의 옆면을 상면에 붙이는 곳(`NearTerrainSolid`의 `Brep.JoinEdges`)이다. Rhino가 부를 때마다 Brep 전체를 복사한다. 빌드의 최적화를 켜도 줄지 않았다.
+- 계산하는 동안 `joho_context`는 바로 답했다(중간값 0.1초 아래가 보통). 문서에 만드는 동안(표의 '만들기')은 Rhino 화면이 멈춘다. 가장 늦은 답은 3000 m의 7초였다.
+- 부산광역시청은 `tools/mcp_call.py`의 300초를 넘겨 부르는 쪽이 끊었다. 계산은 이어졌고 대지와 기록은 만들어졌다. 부르는 쪽이 끊어도 취소되지 않는다(취소는 MCP 서버를 끌 때뿐).
 
 ## 토지이용계획의 후보값
 
@@ -69,4 +152,6 @@ AHA 0.1.1(MIT)의 Topo·EumCrawl에서 옮겼다. 어느 파일이 어디서 왔
 | 날짜 | 무엇을 | 결과 |
 |---|---|---|
 | 2026-12-28 새벽(02:37 KST까지) | 토지이음, 서울특별시청(PNU `1114010300100310000`)과 부산광역시청(PNU `2647010200110000000`)의 필지 화면을 원문으로 한 번씩, 그 뒤 서울특별시청을 `joho_site_regulation`으로 한 번 | **필지 정보를 받지 못했다.** 원문 둘은 HTTP 200, EUC-KR이고 한글은 깨지지 않았다. 그러나 필지 정보의 칸(`present_class`, `present_area`, `present_mark1`~`3`)과 소재지가 없는 빈 검색 화면이었고, 화면의 스크립트에 "해당 시ㆍ군ㆍ구와의 지적관련정보 전송이 원활하지 않습니다. 잠시 후에 다시 이용하여주십시요. (코드:-1)"이 들어 있었다. 서비스가 잠시 안 되는 것인지, 요청에 필요한 것이 바뀐 것인지는 가리지 못했다. 도구는 `failed`와 알림, 필지 화면의 주소를 돌려주었다. 규제 구역 네 쪽의 실제 응답은 보지 못했다 |
-| — | VWorld | 키가 없어 아직 부르지 않았다(주소, 필지, 지형 타일 모두) |
+| 2026-12-28 03:05 KST | 토지이음, 서울특별시청을 `joho_site_regulation`으로 한 번 | 앞과 같은 안내가 왔다. 도구는 `failed`이고 `notice`에 그 안내가 그대로 들어 있다. 낮 시간에는 읽어 보지 못했다 |
+| 2026-12-28 새벽 | VWorld, 서울특별시청: 주소 찾기, 필지, 범위 안의 필지·건물·지상 지하 구분, 지형(레벨 12) | 모두 원본이 기대하는 모양이었다. 필지 `31대`, 경계로 계산한 면적 12,738.97 m²(필지 읽기와 만들기의 값이 같다), 대지의 땅 높이 27.82~30.12 m. 지형 타일은 65×65 float32, 16,900바이트(다르면 거절하는데 거절이 없었다). 같은 부탁을 두 번 하면 개체 수, 레이어마다의 수, 모델의 상자가 같았다. 건물 자료에는 높이가 없어 모두 층수나 기본값으로 정해졌다 |
+| 2026-12-28 새벽 | VWorld, 부산광역시청(PNU `2647010200110000000`)과 서울특별시청에 붙은 도로 필지(PNU `1114010300100610029`) | 만들어졌다. 붙은 두 필지는 경계 하나로 합쳐졌다. 위치가 이미 있는 문서에 원점이 다른 대지를 만들면 위치는 그대로였고 알림이 왔다 |

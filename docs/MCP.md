@@ -359,3 +359,42 @@ Read the land-use plan (토지이용계획) of one parcel from the public pages 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
 | `pnu` | string | 예 | 19-digit parcel code, e.g. from joho_site_search. |
+
+## `joho_site_create`
+
+Build the real site of one or more parcels in the Rhino document from VWorld data: terrain, roads (cadastral road parcels), neighbouring buildings as solids, the site boundary and the source parcel lines. Touching parcels become one site. Everything goes on new layers under '대지 <지번>' (numbered if the name exists); objects get a name (jibun, building name) and no other data. The centre of the parcels is the model origin, +Y north, Z the source elevation (not lowered to 0), in document units. Existing objects are not touched. One undo removes it all. The document's location (anchor point and sun, UTC+9) is written only if none is set (location_written). Returns layer, objects {total, by_layer}, origin, parcels and site_area_m2 (calculated from the boundary), site_elevation_m [min, max] of the ground inside the parcels, model_bounds in document units, buildings (how each height was decided), options, warnings, seconds. Building heights come from floor counts or a default where the source has none (layers 층수로 추정, 기본 높이): not measured. Waits until it is done; Rhino stays usable meanwhile. Time grows with the range and faster with the size of the site (the near region follows it). Measured with default options: a 12,700 m2 site at 400 m 7-14 s, 800 m 12 s, 1600 m 26 s, 3000 m 185 s; a 19,500 m2 site (807 x 870 m) 218 s; a 70,400 m2 site (813 x 836 m) about 306 s, with near_region=false 15 s. If your call times out, the work goes on and the site still appears: look at joho_site_read before calling again. status: ok | partial (built from what could be read; 'missing' and warnings say what is absent) | not_found (a PNU is not on the map; nothing built) | no_key (the user must enter a VWorld key) | failed (nothing built; see notice).
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `pnus` | array of string | 예 | 1-100 different 19-digit parcel codes. |
+| `width_m` | number |  | East-west size of the model in metres, 50-3000. Default 400, or as much more as the parcels and the near region need. |
+| `depth_m` | number |  | North-south size in metres, same rule. |
+| `xy_only` | boolean |  | true: only the source lines (site, parcels, roads, building footprints) as flat curves at Z=0, no terrain or buildings. Uses only the options roads and min_building_area_m2. Default false. |
+| `terrain_level` | integer |  | Terrain tile level 3-15; each step halves the sample spacing and takes more tiles. Default 12. |
+| `near_region` | boolean |  | Split into a near region around the site (closed editable solids) and a far region (meshes). Default true. |
+| `near_ratio` | number |  | Near region radius as a multiple of the site radius, at least 1.5. Default 2. |
+| `near_depth_m` | number |  | Depth of the near ground solid below its lowest point, metres. Default 30. |
+| `contour` | boolean |  | Build the near ground as stacked contour plates instead of a smooth solid (needs near_region). Default false. |
+| `contour_interval_m` | number |  | Plate thickness in metres; near_depth_m must be more than twice this. Default 1. |
+| `terrain_nurbs` | boolean |  | Far terrain as NURBS surfaces instead of meshes. Default false. |
+| `buildings_nurbs` | boolean |  | Far buildings as NURBS solids instead of meshes. Default false. |
+| `roads` | boolean |  | Take roads from the cadastral road parcels. Default true. |
+| `separate_roads` | boolean |  | Roads as their own surfaces instead of part of the terrain. Default true. |
+| `lower_roads` | boolean |  | Lower separated roads by road_drop_m. Default true. |
+| `road_drop_m` | number |  | Default 0.2. |
+| `separate_foundations` | boolean |  | Split each building at the mean ground height into foundation and building. Default false. |
+| `parapets` | boolean |  | Parapets on near buildings. Default true. |
+| `parapet_width_m` | number |  | Default 0.3. |
+| `parapet_height_m` | number |  | Default 0.3. |
+| `unknown_height_m` | number |  | Height of buildings with neither a height nor a floor count. Default 6. |
+| `floor_height_m` | number |  | Metres per floor when only the floor count is known. Default 3. |
+| `min_building_area_m2` | number |  | Leave out smaller building footprints. Default 10. |
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_site_read`
+
+List the sites joho_site_create built in the document: sites [{id, created_at, layer, mode, origin, parcels, width_m, depth_m, terrain_level, options, sources, missing, layer_exists, objects {total, by_layer}}], oldest first. objects counts what is on those layers now, including anything added since; layer_exists is false if the layer was deleted. Empty list if none. Reads only the document.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |

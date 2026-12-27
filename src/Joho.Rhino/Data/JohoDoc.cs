@@ -130,6 +130,31 @@ public static class JohoDoc
         RaiseChanged(doc, JohoChange.Sections);
     }
 
+    // ---- 대지의 기록
+
+    public static List<System.Text.Json.Nodes.JsonObject> GetSites(RhinoDoc doc) => Site.SiteRecords.Parse(Read(doc, JohoKeys.Site));
+
+    /// <summary>대지의 기록 하나를 뒤에 붙인다. record가 null이면 그 id의 기록을 지운다. 되돌리기에 함께 들어간다.</summary>
+    public static void SetSite(RhinoDoc doc, string id, System.Text.Json.Nodes.JsonObject? record)
+    {
+        var sites = GetSites(doc);
+        var at = sites.FindIndex(s => Site.SiteRecords.Text(s, "id") == id);
+        var before = at >= 0 ? sites[at] : null;
+        if (at >= 0) sites.RemoveAt(at);
+        if (record is not null) sites.Insert(at >= 0 ? at : sites.Count, record);
+        Write(doc, JohoKeys.Site, Site.SiteRecords.Format(sites));
+        if (doc.UndoRecordingEnabled) doc.AddCustomUndoEvent("JOHO 대지", UndoSite, new SiteUndo(id, before));
+    }
+
+    private sealed record SiteUndo(string Id, System.Text.Json.Nodes.JsonObject? Record);
+
+    private static void UndoSite(object? sender, Rhino.Commands.CustomUndoEventArgs e)
+    {
+        if (e.Tag is not SiteUndo undo) return;
+        SetSite(e.Document, undo.Id, undo.Record);
+        RaiseChanged(e.Document, JohoChange.Site);
+    }
+
     // ---- 장마다의 지문 (JohoKeys.Drawings = 만든 때, JohoKeys.Exports = 마지막으로 내보낸 때)
 
     public static Dictionary<string, string> GetPrints(RhinoDoc doc, string entry)
@@ -279,4 +304,6 @@ public enum JohoChange
     Drawings = 32,
     /// <summary>미리보기를 켜거나 껐다. 도면을 다시 만들 일은 아니다.</summary>
     Preview = 64,
+    /// <summary>대지의 기록이 바뀌었다.</summary>
+    Site = 128,
 }

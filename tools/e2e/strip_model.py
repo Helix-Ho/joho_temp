@@ -2,8 +2,9 @@
 
     이 파일을 exec 한 뒤 strip(doc)을 부른다(doc = 모델을 불러온 문서).
 
-빼는 것: JOHO::… 레이어의 개체(단면, 도면)와 그 레이어, 레이아웃, 문서의 JOHO\\… 사용자 텍스트,
+빼는 것: JOHO::… 레이어의 개체(단면, 도면)와 그 레이어, 레이아웃, 문서의 JOHO\\… 사용자 텍스트(JOHO\\site는 남긴다),
 모델 레이어의 joho.* 사용자 문자열(분류 연결, 메모). 모델 개체와 레이어 구조는 그대로 둔다.
+JOHO\\site는 모델에 든 대지(지형, 주변 건물)가 어디서 왔는지의 기록이라 모델과 함께 간다.
 """
 import Rhino, System
 
@@ -24,7 +25,7 @@ def strip(doc):
     strings = doc.Strings
     for i in reversed(range(strings.Count)):
         key = strings.GetKey(i)
-        if key is not None and key.upper().startswith("JOHO"):
+        if key is not None and key.upper().startswith("JOHO") and key.upper() != "JOHO\\SITE":
             strings.Delete(key); n["doc_keys"] += 1
     for layer in doc.Layers:
         if layer.IsDeleted: continue

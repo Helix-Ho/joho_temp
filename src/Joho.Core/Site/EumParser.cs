@@ -124,7 +124,19 @@ public static class EumParser
     {
         if (Input(html, "pnu") != pnu || string.IsNullOrWhiteSpace(ParcelAddress(html)) ||
             !html.Contains("present_class", StringComparison.Ordinal))
+        {
+            if (SiteMessage(html) is { } said)
+                throw new InvalidDataException($"토지이음이 이 필지의 화면 대신 안내를 보냈습니다. 토지이음의 안내: \"{said}\"");
             throw new InvalidDataException("토지이음에서 해당 필지를 확인하지 못했습니다. PNU 또는 서비스 응답을 확인하세요.");
+        }
+    }
+
+    /// <summary>필지를 보여 주지 못할 때 토지이음이 화면의 스크립트에 담는 글(var errMsg = "…"). 없거나 비어 있으면 null.</summary>
+    public static string? SiteMessage(string html)
+    {
+        var found = Matches(html, "\\bvar\\s+errMsg\\s*=\\s*\"([^\"\\r\\n]*)\"");
+        var text = found.Count == 0 ? "" : found[0].Groups[1].Value.Trim();
+        return text.Length is 0 or > 500 ? null : text;
     }
 
     public static JsonObject ParseFields(string gy, string height, string line, string space)

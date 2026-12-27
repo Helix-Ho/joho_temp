@@ -18,6 +18,8 @@ public static class JohoKeys
     public const string Exports = "exports";
     /// <summary>도면을 마지막으로 만든 때의 지문(JSON 객체: 단면 id → 지문). 파일을 다시 연 뒤에도 모델이나 설정이 그 뒤로 바뀌었는지 안다.</summary>
     public const string Drawings = "drawings";
+    /// <summary>대지 도구가 만든 대지들의 기록(JSON 배열). 모양은 SiteRecords.</summary>
+    public const string Site = "site";
 
     // 모델 레이어의 사용자 문자열
     public const string LayerClass = "joho.class";

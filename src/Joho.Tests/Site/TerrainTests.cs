@@ -193,6 +193,10 @@ public class TerrainTests
             last.Bounds.East - 2 * cell, last.Bounds.North - 2 * cell);
         Equal(TerrainClient.Plan(bounds, 12).TileCount, TerrainGrid.MaximumTiles);
         Throws<ArgumentException>(() => TerrainClient.Plan(bounds with { East = bounds.East + 4 * cell }, 12));
+        var projection = new LocalProjection(new GeoPoint(127, 37.5));
+        var field = TerrainField.FromSamples(projection.Bounds(500), projection, 999, 999, new double[1_000_000]);
+        Equal(field.Heights.Length, 1_000_000);
+        Throws<ArgumentException>(() => TerrainField.FromSamples(projection.Bounds(500), projection, 1000, 999, Array.Empty<double>()));
     }
 
     [Fact]
