@@ -14,7 +14,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 
 ## 도구 모음의 구조
 
-JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다. 대지 도구에 아직 없는 것은 지도 화면이다.
+JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다.
 
 - **만나는 자리는 Rhino 문서뿐이다.** 도구끼리 부르는 코드는 두지 않는다. 만나는 것은 셋: 평범한 레이어의 모델, 문서의 위치(위도·경도·북쪽), 문서 사용자 텍스트 `JOHO\…`(도구마다 자기 것만 쓴다).
 - **패널·명령과 MCP는 같은 서비스 코드를 부른다.**
@@ -56,15 +56,16 @@ MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`). 키를 읽는
 - Mac의 설정 파일: `~/Library/Application Support/McNeel/Rhinoceros/8.0/Plug-ins/Joho (9ab9d2ac-a494-40f5-8616-c4f02e85ce5c)/settings/settings-Scheme__Default.xml`
 - **평문으로 저장된다.** 이 컴퓨터의 같은 사용자로 도는 프로그램과 Rhino 안의 스크립트는 읽을 수 있다. 설정 파일을 남에게 줄 때는 키가 들어 있는지 본다.
 
-넣는 길 둘. 넣으면 Rhino를 다시 켜도 남고, 다시 넣으면 바뀐다. 지우기도 같은 자리에서 한다.
+넣는 길 둘. 넣으면 Rhino를 다시 켜도 남는다. 저장된 키는 점으로 보이고 'KEY 보기'를 켜면 실제 키가 보인다. 바꾸려면 'KEY 삭제' 뒤에 새로 넣는다(원본과 같다). 'KEY 검증'은 그 키로 서울특별시청의 필지를 한 번 읽어 본다.
 
-1. `JohoSite` 명령 → `JOHO 대지` 패널의 'VWorld 키'.
-2. `JohoSiteKey` 명령 → 같은 내용의 대화상자. 명령줄로는 키를 받지 않는다(`-JohoSiteKey`는 상태만 적는다).
+1. `JohoSite` 명령 → `JOHO 대지` 패널의 'Setting'.
+2. `JohoSiteKey` 명령 → 같은 창. 명령줄로는 키를 받지 않는다(`-JohoSiteKey`는 상태만 적는다).
 
-시험은 사용자의 키와 같은 자리에 쓰게 된다. **시험 값을 넣기 전에 매번 키가 없는지 보고, 있으면 하지 않는다. 지울 때는 넣은 시험 값과 같을 때만 지운다.**
+화면(`KeySection`)은 저장소(`KeyAccess`: 읽기·쓰기·지우기 함수)와 검증 함수를 밖에서 받는다. 사용자의 저장소는 `VWorldKey.Keys` 하나다. **화면의 시험은 메모리 저장소를 준 `KeySection`으로 한다**(`Joho.SiteChecks`의 `SitePanelChecks`).
+`VWorldKey.Save`를 바로 부르는 시험은 사용자의 키와 같은 자리에 쓰게 된다. **시험 값을 넣기 전에 매번 키가 없는지 보고, 있으면 하지 않는다. 지울 때는 넣은 시험 값과 같을 때만 지운다.**
 
 확인한 것(Rhino 8.38, Mac, 꾸민 값 `TEST-0000`, 2026-12-28): 넣으면 `vworld_key`가 true, Rhino를 껐다 켜도 남고, 지우면 설정 파일에서 사라진다. 넣은 동안 값이 있던 곳은 위의 설정 파일 하나다(Rhino 설정 폴더 전체, `joho_context`의 답, 명령 기록, 문서 사용자 텍스트, 저장한 3dm을 찾아보았다).
-패널과 대화상자에 직접 넣는 것은 이번에 눌러 보지 않았다(같은 `Save`·`Delete`를 부른다).
+사용자의 키가 있는 상태에서 확인한 것(같은 날): 창에 점으로 보이고, 검증이 성공하고, 패널의 상태 글이 '검증 성공'으로 바뀐다. 넣기, 보기, 지우기는 메모리 저장소로 확인했다.
 
 ### 대지 도구의 코드
 
@@ -126,12 +127,34 @@ if (answer.Value is { } plan)                            // 없으면 answer.Sta
 - 만들거나 되돌리면 `JohoDoc`의 변경 알림(`JohoChange.Site`)이 온다.
 - 문서 사용자 텍스트와 지구 기준점·해는 Rhino의 되돌리기에 들지 않으므로 `AddCustomUndoEvent`로 함께 되돌린다(`JohoDoc.SetSite`, `DocLocation.Write`).
 
+**패널** — `src/Joho.Rhino/Site/`(화면)와 `src/Joho.Core/Site/`(Rhino 없이 시험하는 부분). 화면에서 달라진 곳은 `SITE.md`의 '패널'.
+
+| JOHO | AHA | 고친 곳 |
+|---|---|---|
+| `SitePanel.cs` | `topo/api/rhino/TopoPanel.cs` | 구성, 글, 조건은 그대로. 읽기는 `SiteData`, 연산과 생성은 `SiteWork` |
+| `TopoMap.html` | `topo/api/rhino/TopoMap.html` | 줄바꿈(LF)만. 플러그인에 심는다(`Joho.Site.TopoMap.html`). 밖을 부르지 않는다(CSP `default-src 'none'`) |
+| `ModelRangeInput.cs` | 같은 이름 | 범위의 상수를 `SiteRequest`에서 |
+| `SiteMapView.cs` | `WindowsMapView.cs`(WebView2) | Eto의 `WebView`로 새로 |
+| `SiteWork.cs` | `aha/`의 `Jobs`, `TopoService` | 새로. 문서마다 연산 하나의 상태(연산 → 준비 → 생성). 대기열과 `job_id`가 없다. 계산과 만들기는 `SiteBuilder`를 부르기만 한다 |
+| `RegulationSection.cs`, Core의 `RegulationView.cs` | `eum-crawl/rhino/EumPanel.cs` | 조회만. 구역별 표를 더했다 |
+| `KeySection.cs`, Core의 `VWorldKeyState.cs` | `setting/rhino/`의 `SettingPanel`(키 부분), `KeyControlState`, `VWorldKeyState`, `CredentialAccess`(→ `KeyAccess`) | 운영체제의 저장소를 쓰는 부분을 뺐다 |
+| Core의 `SitePanelText.cs` | `TopoPanel.cs`의 글 | 요약, 준비, 완료, 키 상태의 글만 떼었다 |
+
+지도 창의 통로(Rhino 8.38, Mac에서 확인. Windows에서는 돌려 보지 않았다):
+
+- JS → C#: `window.eto.postMessage(글)` → `WebView.MessageReceived`. C# → JS: `ExecuteScriptAsync(본문)`. Eto가 본문을 함수로 싸므로 값을 받으려면 `return`이 있어야 한다. 메시지(`ready`·`tiles`·`pick`·`remove`와 `generation`)와 함수(`aha.center`·`fit`·`overlay`·`tile`·`refresh`)는 원본 그대로다.
+- 네트워크는 C#만 쓴다. 지도 조각은 `SiteData.TileAsync`가 받아 `data:` 그림으로 넘긴다. 키와 키가 든 주소는 HTML과 JS에 없다. 조각은 메모리에만 있다.
+- `LoadHtml`은 `about:blank`로 가는 것으로 보인다. 넣은 화면 하나에 한 번만 허락하고(`DocumentLoading`) 새로 고침, 다른 주소, 새 창은 막는다. 15초 안에 `ready`가 없으면 알림을 보이고, 늦게라도 오면 지도로 돌아온다.
+- 연산하는 동안 온 `tiles`는 버린다. 그래서 끝나면 `aha.refresh()`로 다시 부르게 한다. 빠뜨리면 조각이 빈 채로 남는다.
+- 패널의 Label에 직접 준 글꼴은 화면에 올라올 때 Rhino의 기본 모양으로 돌아간다. 이름 붙인 모양(`Label.Style`)은 남는다. 글꼴은 `UiFix`의 이름으로 준다.
+- 되돌리기의 시험에는 `doc.Undo()`를 쓴다. 타이머에서 부른 `RhinoApp.RunScript("_Undo")`는 아무 일도 하지 않았다.
+
 **패키지**: `Clipper2` 2.0.0, `NetTopologySuite` 2.6.0(`Joho.Core.csproj`. 원본과 같은 버전). 따라오는 패키지는 없다. DLL은 `Joho.rhp` 옆에 놓이고 Rhino(Mac)가 거기서 올린다. Rhino 8.38에는 같은 이름의 어셈블리가 없었다.
 
-- 가져오지 않은 것: `TopoObjectInfo`, `EumApply`(AHA의 개체 정보), 작업 대기열(`TopoService`), `TopoPanel`·`TopoMap.html`·`WindowsMapView`(지도 화면).
+- 가져오지 않은 것: `TopoObjectInfo`, `EumApply`(AHA의 개체 정보), 작업 대기열(`Jobs`, `TopoService`), Setting의 Info와 MCP 부분, 운영체제의 키 저장소.
 - net7.0과 LangVersion 12에서 원본 그대로 빌드된다. EUC-KR(CP949)은 .NET에 들어 있는 `CodePagesEncodingProvider`로 읽는다(새 패키지 없음). Rhino 8.38 안에서도 된다.
 - 시험: `src/Joho.Tests/Site/`. AHA의 `DataChecks`·`TerrainChecks`(데이터 부분)·`BuildingSourceChecks`·`BuildingClassificationChecks`·EumCrawl의 검사를 옮겼고, 응답은 모두 꾸민 것이다. 네트워크를 쓰지 않는다. 엔진의 Rhino 없는 검사(`topo/checks/core/`)는 `Site/Engine/`에 원본의 묶음 그대로 있고 `EngineTests`가 부른다. 서비스의 읽기는 `SiteReaderTests`.
-- Rhino 안의 시험: `src/Joho.SiteChecks`. `topo/checks/native/`를 옮긴 것과 서비스 시험(`SiteBuilderChecks`)이다. 꾸민 자료로 창 없는 문서에서 돈다. 돌리는 법은 `tools/check/site_check.py`(`run_python`으로 부른다. 전부에 5분쯤, 그동안 Rhino 화면이 자주 멈춘다). `run_check.py`에는 들지 않는다.
+- Rhino 안의 시험: `src/Joho.SiteChecks`. `topo/checks/native/`를 옮긴 것과 서비스 시험(`SiteBuilderChecks`), 패널 시험(`SitePanelChecks`, 이름 "Panel". 원본의 `TopoPanelChecks`·`SettingNativeChecks`·`EumPanelChecks`에서 남은 것)이다. 꾸민 자료로 창 없는 문서에서 돈다. 돌리는 법은 `tools/check/site_check.py`(`run_python`으로 부른다. 전부에 5분쯤, 그동안 Rhino 화면이 자주 멈춘다). `run_check.py`에는 들지 않는다.
   꼬리표를 읽던 검사는 만들 때의 `ModelPart`를 개체 id로 찾아 읽는다(`Parts.cs`). 옮기지 않은 것 둘: `RecordedContourGeometryChecks`와 `RegionalFixtures`. 저장소에 없는 기록 자료가 있어야 돈다.
 - `McpHost.AddAsync`로 등록한 도구가 도는 동안 `joho_context`가 바로 답한다(가장 늦은 답 0.024초, 토지이음을 읽는 0.34초 사이에 11번).
 
@@ -254,6 +277,7 @@ if (answer.Value is { } plan)                            // 없으면 answer.Sta
 ```
 dotnet test Joho.sln                                    Rhino 없이 도는 단위 테스트
 python3 tools/check/run_check.py                        Rhino 안의 JOHO를 MCP로 검사(시험 모델 + MCP 서버 켜기)
+tools/check/site_map_check.cjs                          대지 패널의 지도 화면만 시험(node로 부른다, Rhino 없음)
 tools/check/site_check.py                               대지 도구의 엔진과 서비스를 Rhino 안에서 시험(run_python으로 부른다, 네트워크 없음)
 tools/verify/.venv/bin/python tools/verify/verify_export.py <내보낸 폴더> --preset standard --ctb <J_CTB_100.ctb>
 ```

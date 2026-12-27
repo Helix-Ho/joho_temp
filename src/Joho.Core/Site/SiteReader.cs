@@ -148,11 +148,18 @@ public static class SiteReader
         return new(sw.Lon, sw.Lat, ne.Lon, ne.Lat);
     }
 
+    /// <summary>고른 필지가 모두 들어가는 가장 작은 범위(m). 가까운 영역은 셈하지 않는다.</summary>
+    public static (double Width, double Depth) ParcelRange(SiteSelection selection, LocalProjection projection)
+    {
+        var points = selection.Parcels.SelectMany(p => p.Polygons).SelectMany(p => p).SelectMany(r => r).Select(projection.ToLocal).ToArray();
+        static double Needed(double half) => Math.Ceiling(2 * half * 10) / 10;
+        return (Needed(points.Max(p => Math.Abs(p.X))), Needed(points.Max(p => Math.Abs(p.Y))));
+    }
+
     /// <summary>쓸 범위(m). 준 값이 모자라면 얼마가 필요한지 말하고, 비워 둔 값은 필요한 만큼 넓힌다.</summary>
     private static (double Width, double Depth) Range(SiteRequest request, SiteSelection selection, LocalProjection projection)
     {
-        var points = selection.Parcels.SelectMany(p => p.Polygons).SelectMany(p => p).SelectMany(r => r).Select(projection.ToLocal).ToArray();
-        double width = Needed(points.Max(p => Math.Abs(p.X))), depth = Needed(points.Max(p => Math.Abs(p.Y)));
+        var (width, depth) = ParcelRange(selection, projection);
         if (!request.XYOnly && request.Options.UseNearRegion)
         {
             var circles = EditRegion.CreateUnbounded(selection, projection, request.Options.NearRatio).Circles;
@@ -165,7 +172,6 @@ public static class SiteReader
             throw new ArgumentException($"모델 범위가 모자랍니다. 최소 {Math.Max(SiteRequest.MinimumRange, width):0.#} × {Math.Max(SiteRequest.MinimumRange, depth):0.#} m가 필요합니다." + NearHint(request));
         return (request.WidthMetres ?? Math.Max(SiteRequest.DefaultRange, width), request.DepthMetres ?? Math.Max(SiteRequest.DefaultRange, depth));
 
-        static double Needed(double half) => Math.Ceiling(2 * half * 10) / 10;
         static string NearHint(SiteRequest request) => !request.XYOnly && request.Options.UseNearRegion
             ? $" 가까운 영역(배수 {request.Options.NearRatio:0.##})이 들어가는 크기입니다." : "";
     }

@@ -13,10 +13,10 @@ namespace Joho.Site.Checks;
 /// </summary>
 internal static class SiteBuilderChecks
 {
-    private const string A = "9900000000100010000", B = "9900000000100020000", Absent = "9900000000100990000";
-    private static readonly GeoPoint Centre = new(127, 37.5);
+    internal const string A = "9900000000100010000", B = "9900000000100020000", Absent = "9900000000100990000";
+    internal static readonly GeoPoint Centre = new(127, 37.5);
 
-    private sealed class Source(double shift = 0) : ISiteSource
+    internal sealed class Source(double shift = 0) : ISiteSource
     {
         public bool NoTerrain, NoBuildings, NoParcels;
         public Func<Task>? BeforeParcels;

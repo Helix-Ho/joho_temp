@@ -59,6 +59,17 @@ public sealed class SiteData(Func<string?> readKey, Func<HttpMessageHandler>? tr
         }, "토지이음", null, cancel);
     }
 
+    /// <summary>배경 지도의 조각 하나(PNG). 키가 든 주소는 여기서만 만들어진다. 디스크에 남기지 않는다.</summary>
+    public Task<SiteAnswer<byte[]>> TileAsync(int z, int x, int y, CancellationToken cancel = default) =>
+        VWorldAsync<byte[]>(async client => new(SiteStatus.Ok, await client.TileAsync(z, x, y, cancel).ConfigureAwait(false)), cancel);
+
+    /// <summary>
+    /// 이 키로 필지 하나(서울특별시청)를 읽어 본다. 성공하면 true. 저장된 키를 쓰지 않고, 모든 서비스와 지역에서 쓸 수 있다는 뜻은 아니다.
+    /// 원본(AHA의 Setting)이 검증에 쓴 것과 같은 요청이다.
+    /// </summary>
+    public static async Task<bool> CheckKeyAsync(string key, CancellationToken cancel = default, Func<HttpMessageHandler>? transport = null) =>
+        (await new SiteData(() => key, transport).ParcelAsync("1114010300100310000", cancel).ConfigureAwait(false)).Status == SiteStatus.Ok;
+
     private Task<SiteAnswer<GeoFeature>> ParcelAsync(Func<VWorldClient, Task<GeoFeature>> read, string missing, CancellationToken cancel) =>
         VWorldAsync<GeoFeature>(async client =>
         {

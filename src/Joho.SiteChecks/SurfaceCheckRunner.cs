@@ -43,7 +43,7 @@ public static class SurfaceCheckRunner
         try
         {
             Save();
-            var tests=selection is "All" or "Synthetic"?new[]{"Service","NearRoadCleanup","Coverage","Contour","Parapets","XY","Transaction","HullGeometry","Helpers","BuildingClassification","MeshEfficiency","Synthetic-m","Synthetic-mm","Synthetic-disabled-unused-settings",
+            var tests=selection is "All" or "Synthetic"?new[]{"Service","Panel","NearRoadCleanup","Coverage","Contour","Parapets","XY","Transaction","HullGeometry","Helpers","BuildingClassification","MeshEfficiency","Synthetic-m","Synthetic-mm","Synthetic-disabled-unused-settings",
                 "Synthetic-ratio-below-minimum","Synthetic-near-overrun","Synthetic-noninteger-grid-m","Synthetic-noninteger-grid-mm",
                 "Synthetic-multi-site-m","Synthetic-multi-site-mm"}:Array.Empty<string>();
             if(tests.Length>0||selection=="Matrix")
@@ -60,7 +60,7 @@ public static class SurfaceCheckRunner
                     "Synthetic-on-contour-Overlay-m","Synthetic-on-contour-NurbsTerrain-mm",
                     "Synthetic-on-roads-disabled-m","Synthetic-off-roads-disabled-mm"}).ToArray();
             }
-            bool singleSynthetic=selection is "Service" or "NearRoadCleanup" or "Coverage" or "Contour" or "Parapets" or "RecordedContour" or "BoundaryModes" or "XY" or "Transaction" or "Helpers" or "HullGeometry" or "BuildingClassification" or "MeshEfficiency"||selection.StartsWith("Synthetic-",StringComparison.Ordinal);
+            bool singleSynthetic=selection is "Service" or "Panel" or "NearRoadCleanup" or "Coverage" or "Contour" or "Parapets" or "RecordedContour" or "BoundaryModes" or "XY" or "Transaction" or "Helpers" or "HullGeometry" or "BuildingClassification" or "MeshEfficiency"||selection.StartsWith("Synthetic-",StringComparison.Ordinal);
             if(singleSynthetic)tests=new[]{selection};
             if(selection=="TargetBoundaries")tests=new[]{"Synthetic-on-target-adjacent-m","Synthetic-on-target-adjacent-mm",
                 "Synthetic-on-target-disjoint-m","Synthetic-on-target-disjoint-mm","Synthetic-multi-site-m","Synthetic-multi-site-mm"};
@@ -74,7 +74,7 @@ public static class SurfaceCheckRunner
                 var timer = Stopwatch.StartNew();
                 try
                 {
-                    var result=name=="Service"?await SiteBuilderChecks.RunAsync():await OnUi(()=>name=="NearRoadCleanup"?NearRoadCleanupChecks.Run():name=="Coverage"?CoverageGeometryChecks.Run():name=="Contour"?ContourGeometryChecks.Run():name=="XY"?XYChecks.Run():name=="Transaction"?TransactionChecks.Run():name=="HullGeometry"?HullGeometryChecks.Run():name=="Helpers"?SurfaceHelperChecks.Run(directory)
+                    var result=name=="Service"?await SiteBuilderChecks.RunAsync():name=="Panel"?await SitePanelChecks.RunAsync():await OnUi(()=>name=="NearRoadCleanup"?NearRoadCleanupChecks.Run():name=="Coverage"?CoverageGeometryChecks.Run():name=="Contour"?ContourGeometryChecks.Run():name=="XY"?XYChecks.Run():name=="Transaction"?TransactionChecks.Run():name=="HullGeometry"?HullGeometryChecks.Run():name=="Helpers"?SurfaceHelperChecks.Run(directory)
                         :name=="BuildingClassification"?BuildingClassificationChecks.Run(directory)
                         :name=="MeshEfficiency"?MeshEfficiencyChecks.Check():name=="Parapets"?ParapetGeometryChecks.Run()
                         :name.StartsWith("Synthetic",StringComparison.Ordinal)?Synthetic(name,directory):throw new ArgumentException("모르는 시험: "+name));

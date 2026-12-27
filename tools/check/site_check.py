@@ -6,7 +6,7 @@
     exec(open("/Users/helix/Desktop/AX_mvp/tools/check/site_check.py").read(), {"SELECT": "All", "OUT": "/…/폴더"})
 
 시작만 하고 돌아온다. 진행은 OUT 아래 latest.txt가 가리키는 폴더의 progress.log, 결과는 report.json(status가 passed여야 한다).
-SELECT에는 "Service", "XY", "Contour"처럼 묶음 하나를 줄 수도 있다. 한 번 올린 어셈블리는 Rhino를 껐다 켜야 바뀐다.
+SELECT에는 "Service", "Panel", "XY", "Contour"처럼 묶음 하나를 줄 수도 있다. 한 번 올린 어셈블리는 Rhino를 껐다 켜야 바뀐다.
 """
 import os
 import System
