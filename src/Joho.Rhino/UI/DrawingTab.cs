@@ -33,6 +33,8 @@ internal sealed class DrawingTab : Panel
     private readonly CheckBox outlineBox = new() { Text = "외곽선 그리기", ToolTip = "배경(지형·주변)이 아닌 것을 모두 합친 덩어리의 바깥선을 외곽선 레이어로 그립니다. 입면도와 배치도에 켭니다." };
     private readonly CheckBox stairFillBox = new() { Text = "계단 채움", ToolTip = "잘린 계단을 구조체처럼(굵은 절단선과 채움, 슬래브와 한 덩어리) 그립니다. 계단을 자르는 단면도에 켭니다. 계단 레이어를 '계단' 분류에 연결해 두어야 합니다." };
     private readonly NumericStepper oppositeDepthBox = new() { MinValue = 0, MaxValue = 1e7, Increment = 100, DecimalPlaces = 0 };
+    private readonly NumericStepper offsetXBox = new() { MinValue = -500, MaxValue = 500, Increment = 5, DecimalPlaces = 1, ToolTip = "종이에서 도면을 오른쪽(+)·왼쪽(−)으로 옮기는 거리(mm). 0이면 가운데." };
+    private readonly NumericStepper offsetYBox = new() { MinValue = -500, MaxValue = 500, Increment = 5, DecimalPlaces = 1, ToolTip = "종이에서 도면을 위(+)·아래(−)로 옮기는 거리(mm). 0이면 가운데." };
     private readonly Button flipButton = new() { Text = "보는 방향 뒤집기" };
     private readonly CheckBox previewBox = new() { Text = "3D 미리보기 (현재 뷰)" };
     private readonly Button updateButton = new() { Text = "도면 만들기" };
@@ -130,6 +132,14 @@ internal sealed class DrawingTab : Panel
         }));
         Commit(scaleBox, ApplyScale);
         scaleBox.SelectedIndexChanged += (_, _) => { if (!filling && scaleBox.SelectedIndex >= 0) ApplyScale(); };
+        void ApplyOffset() => WithSelected((doc, frame) =>
+        {
+            double x = offsetXBox.Value, y = offsetYBox.Value;
+            if (Math.Abs(x - frame.Data.OffsetX) < 0.05 && Math.Abs(y - frame.Data.OffsetY) < 0.05) return;
+            SectionStore.SetData(doc, frame, d => d.SheetOffset = Math.Abs(x) < 0.05 && Math.Abs(y) < 0.05 ? null : new[] { x, y });
+        });
+        Commit(offsetXBox, ApplyOffset);
+        Commit(offsetYBox, ApplyOffset);
         Commit(depthBox, () => WithSelected((doc, frame) =>
         {
             if (Math.Abs(depthBox.Value - frame.Depth) > 0.5) SectionStore.SetSize(doc, frame, null, null, depthBox.Value);
@@ -174,6 +184,7 @@ internal sealed class DrawingTab : Panel
                 Line("반대편 깊이", oppositeDepthBox),
                 Line("", outlineBox),
                 Line("", stairFillBox),
+                Line("종이에서 옮기기", new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(offsetXBox, true), new TableCell(offsetYBox, true)) } }),
                 Line("", info),
                 Line("", previewBox),
                 Line("", new TableLayout { Spacing = new Size(6, 0), Rows = { new TableRow(new TableCell(updateButton, true), zoomButton, flipButton) } }),
@@ -277,7 +288,11 @@ internal sealed class DrawingTab : Panel
         if (Doc is not { } doc) return;
         var current = JohoDoc.GetProject(doc);
         if (current.Project1 == project1Box.Text && current.Project2 == project2Box.Text && current.Project3 == project3Box.Text) return;
-        JohoDoc.SetProject(doc, new ProjectInfo { Project1 = (project1Box.Text ?? "").Trim(), Project2 = (project2Box.Text ?? "").Trim(), Project3 = (project3Box.Text ?? "").Trim() });
+        // 공사명 세 줄만 바꾼다. 같은 곳에 있는 다른 항목(연락처, 북쪽)은 그대로 둔다.
+        current.Project1 = (project1Box.Text ?? "").Trim();
+        current.Project2 = (project2Box.Text ?? "").Trim();
+        current.Project3 = (project3Box.Text ?? "").Trim();
+        JohoDoc.SetProject(doc, current);
     }
 
     private void ApplyContact()
@@ -366,6 +381,8 @@ internal sealed class DrawingTab : Panel
             oppositeDepthBox.Enabled = frame.Data.Opposite;
             outlineBox.Checked = frame.Data.Outline;
             stairFillBox.Checked = frame.Data.StairFill;
+            if (!offsetXBox.HasFocus) offsetXBox.Value = frame.Data.OffsetX;
+            if (!offsetYBox.HasFocus) offsetYBox.Value = frame.Data.OffsetY;
             previewBox.Checked = frame.PreviewViewports.Length > 0;
             if (!numberBox.HasFocus) numberBox.Text = frame.Data.Number;
             if (!fileNumberBox.HasFocus) fileNumberBox.Text = frame.Data.FileNumber;

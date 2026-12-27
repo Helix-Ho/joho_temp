@@ -76,6 +76,18 @@ public sealed class ProjectInfo
     /// 그 컴퓨터가 기억한 값이나 표준 기본값을 쓰고, 도면을 처음 만들 때 여기에 적어 둔다.
     /// </summary>
     public List<string>? Contact { get; set; }
+    /// <summary>
+    /// 북쪽의 방향: 모델의 +Y에서 시계 방향으로 잰 각도(도). 0이면 +Y가 북쪽, 90이면 +X가 북쪽이다.
+    /// 대지의 방위는 설계의 사실이라 JOHO가 정하지 않는다. 정하지 않은 파일은 0이다.
+    /// </summary>
+    public double North { get; set; }
+
+    /// <summary>북쪽을 가리키는 단위 벡터(모델의 평면 좌표).</summary>
+    public (double X, double Y) NorthVector()
+    {
+        var radians = North * Math.PI / 180;
+        return (Math.Sin(radians), Math.Cos(radians));
+    }
 
     public string ToJson() => JsonSerializer.Serialize(this, Standard.Json);
     public static ProjectInfo Parse(string? json) =>
@@ -135,6 +147,15 @@ public sealed class SectionData
     /// 단면 사각형을 옮기거나 크기를 바꾸면 선이 종이에서 움직인다. 그만큼 덧그린 것을 옮기고 주기를 다시 놓는 데 쓴다.
     /// </summary>
     public double[]? Placed { get; set; }
+    /// <summary>
+    /// 종이에서 도면을 옮긴 거리 [dx, dy] (종이 mm, +는 오른쪽·위). 없으면 단면 사각형이 내용 칸의 가운데에 놓인다.
+    /// 종이의 어디에 둘지는 판단이다(개요 표나 범례의 자리를 비울 때 등).
+    /// </summary>
+    public double[]? SheetOffset { get; set; }
+    [JsonIgnore]
+    public double OffsetX => SheetOffset is { Length: 2 } o ? o[0] : 0;
+    [JsonIgnore]
+    public double OffsetY => SheetOffset is { Length: 2 } o ? o[1] : 0;
     /// <summary>이 도면의 레이아웃(종이) id. 없으면 아직 만들지 않음.</summary>
     public string? Layout { get; set; }
     /// <summary>축선·레벨을 이 도면에 나타내는 방법. null이면 기본(보임, 기호는 위·왼쪽, 레벨은 왼쪽).</summary>

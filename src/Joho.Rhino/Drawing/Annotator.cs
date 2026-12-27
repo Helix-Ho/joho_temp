@@ -1287,10 +1287,15 @@ public static class Annotator
             var n = a.North;
             var area = Place.Paper.DrawingArea;
             var center = item["at"] is { } node ? Point(node, "at") : Place.At(area[0] + 6 + n.Size / 2, area[3] - 10 - n.Size / 2);
-            // 북쪽 = 모델의 +Y. 이 도면에서 그 방향이 보이지 않으면(입면·단면) 놓지 않는다.
-            var projected = toSheet * new Point3d(0, 1000, 0) - toSheet * Point3d.Origin;
+            // 북쪽은 프로젝트의 설정이다(정하지 않았으면 모델의 +Y). 이 도면에서 그 방향이 보이지 않으면(입면·단면) 놓지 않는다.
+            var (nx, ny) = JohoDoc.GetProject(doc).NorthVector();
+            var projected = toSheet * new Point3d(nx * 1000, ny * 1000, 0) - toSheet * Point3d.Origin;
             var north = new Vector3d(projected.X, projected.Y, 0);
-            if (north.Length < 500) throw new ArgumentException("이 도면에서는 북쪽(모델 +Y)이 보이지 않습니다. 평면 도면에만 놓으세요.");
+            // 방위는 땅을 내려다보는 도면의 것이다: 북쪽과 그에 직각인 수평 방향(동쪽)이 둘 다 보여야 한다.
+            // 입면·단면에서는 수평 방향 하나가 보는 방향과 겹쳐 사라진다(북쪽만 보이는 입면에도 놓지 않는다).
+            var east = toSheet * new Point3d(ny * 1000, -nx * 1000, 0) - toSheet * Point3d.Origin;
+            if (north.Length < 500 || new Vector3d(east.X, east.Y, 0).Length < 500)
+                throw new ArgumentException("이 도면에서는 방위를 놓을 수 없습니다(땅을 내려다보는 도면이 아닙니다). 평면 도면에만 놓으세요.");
             north.Unitize();
             // 기호의 +Y가 북쪽.
             Symbol(n.Symbol, center, new Vector3d(north.Y, -north.X, 0), north, null, LayerOf(item, n.Layer));

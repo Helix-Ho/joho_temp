@@ -243,6 +243,22 @@ def main():
     w3 = where(follow["id"])
     check("축척을 바꾸면 종이 좌표의 글자는 종이의 같은 자리(모델 길이로는 축척배)", gap((w3["STAYPAPER"][0] / 200, w3["STAYPAPER"][1] / 200), (w0["STAYPAPER"][0] / 150, w0["STAYPAPER"][1] / 150)) < 0.05
           and gap((w3["FOLLOWMODEL"][0] - w3["target"][0], w3["FOLLOWMODEL"][1] - w3["target"][1]), (lead[0] * 200 / 150, lead[1] * 200 / 150)) < 0.5, (w0, w3))
+    # 종이에서 도면을 옮긴다(자리는 판단이다. 기본은 가운데). 선과 모델 좌표의 주기가 그만큼 가고, 종이 좌표의 주기는 남는다.
+    moved = must("joho_section_update", {"section": follow["id"], "sheet_offset": [20, -10]})
+    check("종이에서 옮긴 거리가 적힌다", moved["sheet_offset"] == [20, -10], moved.get("sheet_offset"))
+    shifted = must("joho_drawing_update", {"section": follow["id"]})["drawings"][0]
+    w4 = where(follow["id"])
+    check("종이에서 옮기면 선이 그만큼 간다(1/200에서 20mm, −10mm)", abs(w4["target"][0] - w3["target"][0] - 4000) < 0.5 and abs(w4["target"][1] - w3["target"][1] + 2000) < 0.5, (w3, w4))
+    check("옮겨도 모델 좌표의 글자는 따라오고 종이 좌표의 글자는 남는다",
+          gap((w4["FOLLOWMODEL"][0] - w4["target"][0], w4["FOLLOWMODEL"][1] - w4["target"][1]), (lead[0] * 200 / 150, lead[1] * 200 / 150)) < 0.5 and gap(w4["STAYPAPER"], w3["STAYPAPER"]) < 0.5, (w3, w4))
+    far = must("joho_section_update", {"section": follow["id"], "sheet_offset": [250, 0]})
+    out_of = must("joho_drawing_update", {"section": follow["id"]})["drawings"][0]
+    check("옮겨서 도면 칸을 벗어나면 알린다", not any("도면 칸 밖" in w for w in shifted.get("warnings", [])) and any("도면 칸 밖" in w and "옮긴 자리" in w for w in out_of.get("warnings", [])),
+          (shifted.get("warnings"), out_of.get("warnings")))
+    back0 = must("joho_section_update", {"section": follow["id"], "sheet_offset": [0, 0]})
+    must("joho_drawing_update", {"section": follow["id"]})
+    w5 = where(follow["id"])
+    check("[0, 0]이면 가운데로 돌아온다", back0["sheet_offset"] == [0, 0] and gap(w5["target"], w3["target"]) < 0.5 and gap(w5["FOLLOWMODEL"], w3["FOLLOWMODEL"]) < 0.5, (w3, w5))
     must("joho_section_delete", {"section": follow["id"]})
 
     print("단면 수정")
@@ -444,6 +460,78 @@ def main():
     check("읽은 것을 다시 보내면 같은 결과", resent["objects"] == count and resent["removed_objects"] == count + more["objects"], resent)
     _, failed = call("joho_annotate_read", {"section": plan, "set": "없는 묶음"})
     check("없는 묶음은 거절", failed)
+
+    # 항목 하나만 고친다: 번호는 읽은 목록에서의 자리. 결과는 고친 목록을 통째로 보낸 것과 같다.
+    edited = must("joho_annotate_edit", {"section": plan, "set": "검사",
+                                         "update": [{"index": 2, "item": {"type": "text", "at": [3200, 3000, 0], "text": "주방", "style": "room"}}],
+                                         "remove": [4, 5], "add": [{"type": "text", "at": [5000, 3000, 0], "text": "방"}]})
+    back = must("joho_annotate_read", {"section": plan, "set": "검사"})["sets"][0]
+    check("하나씩 고친다(바꾸기·지우기·더하기)", [i["type"] for i in back["items"]] == ["grid", "dimension", "text", "leader", "north", "polyline", "arc", "text"]
+          and back["items"][2]["text"] == "주방" and back["items"][-1]["text"] == "방" and edited["items"] == 8
+          and edited["edited"] == {"updated": 1, "removed": 2, "added": 1} and back["objects"] == edited["objects"], (edited, [i["type"] for i in back["items"]]))
+    for bad, why in (({"remove": [8]}, "없는 번호"), ({"update": [{"index": 1, "item": {"type": "text", "at": [0, 0, 0], "text": "x"}}], "remove": [1]}, "고치면서 지우기"),
+                     ({"update": [{"index": 0}]}, "새 항목 없이 고치기"), ({}, "아무것도 없이"), ({"update": [{"index": 0, "item": {"type": "없는 요소"}}]}, "없는 요소로 바꾸기")):
+        _, failed = call("joho_annotate_edit", dict({"section": plan, "set": "검사"}, **bad))
+        check("하나씩 고치기 거절: " + why, failed)
+    same = must("joho_annotate_read", {"section": plan, "set": "검사"})["sets"][0]
+    check("거절된 뒤에도 묶음은 그대로", same["items"] == back["items"] and same["objects"] == back["objects"], same)
+    _, failed = call("joho_annotate_edit", {"section": plan, "set": "축선·레벨", "remove": [0]})
+    check("축선·레벨 묶음은 하나씩 고치지 않는다", failed)
+    _, failed = call("joho_annotate_edit", {"section": plan, "set": "없는 묶음", "remove": [0]})
+    check("없는 묶음은 고치지 않는다", failed)
+    must("joho_annotate", {"section": plan, "set": "지울 묶음", "items": [{"type": "text", "at": [1000, 1000, 0], "text": "a"}, {"type": "text", "at": [1000, 2000, 0], "text": "b"}]})
+    gone = must("joho_annotate_edit", {"section": plan, "set": "지울 묶음", "remove": [0, 1]})
+    check("모두 지우면 묶음이 없어진다", gone["items"] == 0 and "지울 묶음" not in gone["sets"], gone)
+
+    # 북쪽은 프로젝트의 설정이다(정하지 않으면 모델 +Y). 바꾸면 놓아 둔 방위 기호가 따라 돈다.
+    def north_box():
+        # 방위 기호만 든 묶음의 범위(도면 좌표). 막대와 N이 북쪽으로 뻗으므로 북쪽 방향으로 길다.
+        folder = tempfile.mkdtemp(prefix="joho_check_")
+        try:
+            path = must("joho_export", {"sections": [plan], "formats": ["dxf"], "folder": folder})["files"][0]["path"]
+            with open(path, encoding="utf-8", errors="replace") as dxf:
+                rows = dxf.read().split("ENTITIES", 1)[1].split("ENDSEC", 1)[0].splitlines()
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        circles, labels, entity = [], [], None
+        for code, value in list(zip((x.strip() for x in rows[1::2]), (x.strip() for x in rows[2::2]))) + [("0", "")]:
+            if code == "0":
+                if entity and "10" in entity:
+                    at = (float(entity["10"]), float(entity["20"]))
+                    if entity["0"] == "CIRCLE" and abs(float(entity.get("40", 0)) - 270) < 1: circles.append(at)
+                    if entity.get("1") == "N": labels.append(at)
+                entity = {"0": value}
+            elif entity is not None and code in ("1", "10", "20", "40"):
+                entity.setdefault(code, value)
+        # '검사' 묶음에도 방위가 하나 있다. 모델의 [6000, 3000, 0]에 놓은 것을 고른다.
+        now = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan)
+        m, o = now["model_to_sheet"], now["sheet_origin"]
+        target = (m[0] * 6000 + m[1] * 3000 + m[3] - o[0], m[4] * 6000 + m[5] * 3000 + m[7] - o[1])
+        circle = min(circles, key=lambda c: gap(c, target)) if circles else None
+        label = min(labels, key=lambda n: gap(n, circle)) if circle and labels else None
+        return circle, label
+
+    check("북쪽을 정하지 않았으면 0(모델 +Y)", must("joho_refs_read")["north"] == 0)
+    must("joho_annotate", {"section": plan, "set": "방위", "items": [{"type": "north", "at": [6000, 3000, 0]}]})
+    c0, n0 = north_box()
+    check("방위 기호를 CAD 파일에서 찾음", c0 is not None and n0 is not None, (c0, n0))
+    if c0 and n0:
+        check("북쪽이 +Y이면 N은 원의 위쪽", n0[1] - c0[1] > 100 and abs(n0[0] - c0[0]) < 150, (c0, n0))
+    turned = must("joho_refs_set", {"north": 90})
+    check("북쪽을 90°로(모델 +X)", turned["north"] == 90 and must("joho_refs_read")["north"] == 90 and turned["drawings_updated"] >= 1, turned)
+    c1, n1 = north_box()
+    if c0 and n0 and c1 and n1:
+        check("북쪽을 바꾸면 놓아 둔 방위 기호가 돈다(N이 원의 오른쪽), 자리는 그대로", gap(c1, c0) < 0.5 and n1[0] - c1[0] > 100, (c0, n0, c1, n1))
+    wrapped = must("joho_refs_set", {"north": -90})
+    check("각도는 0 이상 360 미만으로 적는다", wrapped["north"] == 270, wrapped["north"])
+    _, failed = call("joho_annotate", {"section": "남측 입면도", "items": [{"type": "north"}]})
+    check("입면에는 방위를 놓지 않는다(북쪽을 바꿔도)", failed)
+    must("joho_refs_set", {"north": 0})
+    c2, n2 = north_box()
+    if c0 and n0 and c2 and n2:
+        check("북쪽을 되돌리면 방위 기호도 돌아온다", gap(n2, n0) < 0.5, (n0, n2))
+    must("joho_annotate_edit", {"section": plan, "set": "방위", "remove": [0]})
+    must("joho_annotate", {"section": plan, "set": "검사", "items": back["items"][:7] + [{"type": "arrow", "points": [[4000, 4000, 0], [4000, 6000, 0]], "text": "UP"}, {"type": "break", "from": [3500, 5000, 0], "to": [4500, 5000, 0]}]})
     must("joho_drawing_update", {"section": plan})
     after = next(x for x in must("joho_section_list")["sections"] if x["name"] == plan)
     check("도면을 다시 만들어도 남는다", after.get("annotation_sets") == {"검사": count}, after.get("annotation_sets"))

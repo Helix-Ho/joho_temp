@@ -172,11 +172,14 @@ public static class DrawingWriter
         return box.IsValid ? new[] { box.Min.X, box.Min.Y, box.Max.X, box.Max.Y } : null;
     }
 
-    /// <summary>도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 내용이 놓이는 칸(도면 칸에서 띠와 여백을 뺀 것)의 가운데에 둔다.</summary>
+    /// <summary>
+    /// 도면 좌표(원점 = 단면 사각형 왼쪽 아래) → 모델 공간. 단면 사각형을 내용이 놓이는 칸(도면 칸에서 띠와 여백을 뺀 것)의 가운데에 두고,
+    /// 이 도면에 정해 둔 만큼(SectionData.SheetOffset, 종이 mm) 옮긴다.
+    /// </summary>
     public static Transform ToSheet(SectionFrame frame, SheetPlace place)
     {
         var center = place.ContentCenter;
-        return Transform.Translation(center.X - frame.Width / 2, center.Y - frame.Height / 2, 0);
+        return Transform.Translation(center.X - frame.Width / 2 + frame.Data.OffsetX * place.Scale, center.Y - frame.Height / 2 + frame.Data.OffsetY * place.Scale, 0);
     }
 
     public static WriteResult Write(RhinoDoc doc, SectionFrame frame, EngineOutput output)
@@ -193,14 +196,15 @@ public static class DrawingWriter
         // 종이에 들어가는지는 단면 사각형이 아니라 그려진 내용으로 본다. 사각형을 넉넉히 잡아도 내용이 도면 칸 안이면 문제없는 도면이다.
         // 넘더라도 줄이지 않는다: 도면은 언제나 정한 축척 그대로다.
         var content = ContentBounds(output);
-        var (overX, overY) = PaperFit.Overflow(paper, place.Scale, frame.Width, frame.Height, content);
+        var (overX, overY) = PaperFit.Overflow(paper, place.Scale, frame.Width, frame.Height, content, offsetX: frame.Data.OffsetX, offsetY: frame.Data.OffsetY);
         var fits = overX <= 0 && overY <= 0;
         if (!fits)
         {
             var parts = new List<string>();
             if (overX > 0) parts.Add($"가로 {overX:0}mm");
             if (overY > 0) parts.Add($"세로 {overY:0}mm");
-            warnings.Add($"도면 내용이 A3 {PaperFit.ScaleText(place.Scale)}의 도면 칸 밖으로 나갑니다({string.Join(", ", parts)}). 맞는 축척: {PaperFit.ScaleText(PaperFit.SuggestScaleForContent(paper, frame.Width, frame.Height, content))}");
+            warnings.Add($"도면 내용이 A3 {PaperFit.ScaleText(place.Scale)}의 도면 칸 밖으로 나갑니다({string.Join(", ", parts)}). 맞는 축척: {PaperFit.ScaleText(PaperFit.SuggestScaleForContent(paper, frame.Width, frame.Height, content, frame.Data.OffsetX, frame.Data.OffsetY))}"
+                + (frame.Data.SheetOffset is null ? "" : $" (종이에서 {frame.Data.OffsetX:0.#}, {frame.Data.OffsetY:0.#}mm 옮긴 자리 기준)"));
         }
         var toSheet = ToSheet(frame, place);
         var id = frame.Data.Id;
@@ -208,7 +212,7 @@ public static class DrawingWriter
         SheetPlace? before = frame.Data.Origin is { Length: 2 } was
             ? new SheetPlace(new Point3d(was[0], was[1], 0), frame.Data.SheetScale ?? frame.Data.Scale, paper)
             : null;
-        // 단면 사각형을 옮기거나 크기를 바꿔도 선이 움직인다(사각형은 언제나 내용 칸의 가운데에 놓인다).
+        // 단면 사각형을 옮기거나 크기를 바꿔도, 종이에서 도면을 옮겨도 선이 움직인다(사각형은 내용 칸의 가운데에서 정해 둔 만큼 옮겨 놓인다).
         // 모델 좌표가 놓이는 자리를 지난번과 견주어, 덧그린 것을 얼마나 옮길지와 주기를 다시 놓을지를 정한다.
         var placed = Placed(frame, place);
         Vector3d? moved = null;

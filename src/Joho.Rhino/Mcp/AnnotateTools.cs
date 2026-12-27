@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Joho.Drawing;
+using Rhino;
 using static Joho.Mcp.McpTool;
 
 namespace Joho.Mcp;
@@ -52,7 +53,7 @@ internal static class AnnotateTools
             "use the same two points on every floor plan; or 'offset', paper mm outside the building (the drawn content without backdrop classes such as ground); with neither: 20 mm outside the building, stopping inside the content area (never in the band or margin) - look at the image and move it if it lands on something. " +
             "connect: true joins the two ends with a chain line across the drawing. Without 'section': {name, sheet, from, to, look} where 'look' is any point on the side the section looks toward. " +
             "One end carries the head (circle with name / sheet and a triangle pointing the way it looks), the other a short thick bar on the looking side: the head is at 'from', or for 'section' at the end that is the left edge of that section's own drawing. " +
-            "arrow {points, text, text_at}: a direction arrow, e.g. stair UP; the text sits behind the tail unless text_at gives its centre. break {from, to}: a break line. north {at?}: north arrow (model +Y), plans only. " +
+            "arrow {points, text, text_at}: a direction arrow, e.g. stair UP; the text sits behind the tail unless text_at gives its centre. break {from, to}: a break line. north {at?}: north arrow, plans only; it points to the project's north (joho_refs_set north; model +Y while unset) and turns when that changes. " +
             "symbol {name, at, toward | angle, mirror, texts: {slot: text}}: one symbol of the office's symbol library (joho_standard_read part=annotation → symbols lists them with their text slots): " +
             "entrance / entrance-parking (tip at 'at', pointing 'toward'), slope (arrow tip at 'at'), window (number, type), room / room-number (name, number; the box fits the name), " +
             "title (number, series, sheet, title; the scale line is written by JOHO), level-mark and level-spot (placed with a level_mark item, which writes the height). " +
@@ -74,9 +75,26 @@ internal static class AnnotateTools
                 ["items"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{type, …} as described above." }, "Annotation items."),
             }, ["section", "items"], readOnly: false, Annotate);
 
+        McpHost.Add("joho_annotate_edit",
+            "Change single items of one annotation set without sending the set again: replace an item, remove items, append items. " +
+            "'index' is the item's position in that set as joho_annotate_read lists it, counted from 0; every index in one call refers to the list as it was before the call. " +
+            "The set is then re-placed as a whole from the edited list, exactly as if that list had been sent with joho_annotate, so the result and the warnings cover the whole set. " +
+            "Use it after a model change (one dimension points at a wall that is gone, one room label has a new area) and when fixing an overlap (move one text). " +
+            "A set left with no items is removed.",
+            new()
+            {
+                ["document_id"] = CoreTools.DocProp(),
+                ["section"] = Prop("string", "Section id or name."),
+                ["set"] = Prop("string", "The set to edit."),
+                ["update"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{index, item}: 'item' is the complete new item {type, …}; it replaces the item at 'index'." },
+                    "Items to replace."),
+                ["remove"] = ArrayOf(new JsonObject { ["type"] = "integer" }, "Indexes of items to remove."),
+                ["add"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{type, …} as in joho_annotate." }, "Items to append after the existing ones."),
+            }, ["section", "set"], readOnly: false, Edit);
+
         McpHost.Add("joho_annotate_read",
             "Read back the annotation sets of a drawing as the items they were placed with (the same shape joho_annotate takes), so a set can be changed without rewriting it: " +
-            "read it, edit the items that changed, send the whole list again with joho_annotate. " +
+            "find the item's index here and change just that item with joho_annotate_edit, or edit the list and send it whole again with joho_annotate. " +
             "Items are returned as sent: an object moved by hand afterwards is not reflected, and an item whose objects were all deleted is gone.",
             new()
             {
@@ -128,6 +146,89 @@ internal static class AnnotateTools
         if (args.Str("set")?.Trim() == Annotator.RefSet)
             throw new ArgumentException($"'{Annotator.RefSet}' 묶음은 JOHO가 3D의 축선·레벨에서 놓습니다. 기준은 joho_refs_set으로, 이 도면에서의 자리는 joho_section_update의 refs로 바꾸세요.");
         var result = Annotator.Apply(doc, frame, args.Str("set"), args.Bool("replace") ?? true, items, args["around"]);
+        return Placed(doc, frame, result);
+    }
+
+    /// <summary>
+    /// 묶음의 항목을 하나씩 고친다. 보낸 내용을 읽어 고친 목록으로 묶음을 다시 놓는다(joho_annotate로 그 목록을 보낸 것과 같다).
+    /// 번호는 고치기 전 목록에서의 자리다.
+    /// </summary>
+    private static JsonNode Edit(JsonObject args)
+    {
+        var doc = CoreTools.Doc(args);
+        var frame = SectionStore.Find(doc, args.NeedStr("section"));
+        var set = args.NeedStr("set").Trim();
+        if (set == Annotator.RefSet)
+            throw new ArgumentException($"'{Annotator.RefSet}' 묶음은 JOHO가 3D의 축선·레벨에서 놓습니다. 기준은 joho_refs_set으로, 이 도면에서의 자리는 joho_section_update의 refs로 바꾸세요.");
+        var counts = Annotator.Sets(doc, frame.Data.Id);
+        if (!counts.ContainsKey(set))
+            throw new ArgumentException($"이 도면에 '{set}' 묶음이 없습니다. 있는 묶음: {(counts.Count > 0 ? string.Join(", ", counts.Keys) : "없음")}");
+        var (items, around, unknown) = Annotator.Items(doc, frame.Data.Id, set);
+        if (unknown > 0)
+            throw new ArgumentException($"'{set}' 묶음에는 보낸 내용이 적혀 있지 않은 개체가 {unknown}개 있어 하나씩 고칠 수 없습니다(다시 놓으면 그 개체가 사라집니다). 묶음을 joho_annotate로 통째로 다시 보내세요.");
+
+        static JsonArray List(JsonObject args, string key) =>
+            args[key] is null ? new JsonArray() : args[key] as JsonArray ?? throw new ArgumentException($"'{key}' must be an array.");
+        int Index(JsonNode? node, string where)
+        {
+            if (node is not JsonValue value || !value.TryGetValue<double>(out var number) || number != Math.Floor(number))
+                throw new ArgumentException($"{where}: 번호는 정수여야 합니다.");
+            var index = (int)number;
+            if (index < 0 || index >= items.Count)
+                throw new ArgumentException($"{where}: {index}번 항목이 없습니다. '{set}' 묶음의 항목은 0 ~ {items.Count - 1}번입니다(joho_annotate_read).");
+            return index;
+        }
+        var updates = new Dictionary<int, JsonObject>();
+        var u = 0;
+        foreach (var node in List(args, "update"))
+        {
+            var where = $"update[{u++}]";
+            if (node is not JsonObject entry) throw new ArgumentException($"{where} must be an object {{index, item}}.");
+            var index = Index(entry["index"], where);
+            if (entry["item"] is not JsonObject item) throw new ArgumentException($"{where}: 'item'에 새 항목 전체({{type, …}})를 주세요.");
+            if (!updates.TryAdd(index, item)) throw new ArgumentException($"{where}: {index}번이 두 번 나옵니다.");
+        }
+        var removed = new HashSet<int>();
+        var r = 0;
+        foreach (var node in List(args, "remove"))
+        {
+            var index = Index(node, $"remove[{r++}]");
+            if (updates.ContainsKey(index)) throw new ArgumentException($"{index}번을 고치면서 지울 수는 없습니다.");
+            removed.Add(index);
+        }
+        var added = List(args, "add").Select((n, i) => n as JsonObject ?? throw new ArgumentException($"add[{i}] must be an object.")).ToList();
+        if (updates.Count + removed.Count + added.Count == 0) throw new ArgumentException("update, remove, add 가운데 하나는 주세요.");
+
+        var edited = new List<JsonObject>();
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (removed.Contains(i)) continue;
+            edited.Add(updates.TryGetValue(i, out var changed) ? changed : items[i]);
+        }
+        edited.AddRange(added);
+        if (edited.Count == 0)
+        {
+            var gone = Annotator.Remove(doc, frame, set);
+            return new JsonObject
+            {
+                ["section"] = frame.Data.Id, ["set"] = set, ["removed_objects"] = gone, ["items"] = 0,
+                ["sets"] = new JsonObject(Annotator.Sets(doc, frame.Data.Id).Select(s => new KeyValuePair<string, JsonNode?>(s.Key, s.Value))),
+            };
+        }
+        JsonObject node2;
+        try { node2 = Placed(doc, frame, Annotator.Apply(doc, frame, set, true, edited, around)); }
+        catch (ArgumentException error)
+        {
+            // Apply의 번호(items[n])는 고친 뒤 목록에서의 자리다.
+            throw new ArgumentException($"고친 목록을 놓지 못해 아무것도 바꾸지 않았습니다. {error.Message} (items[n]은 고친 뒤 목록에서의 자리)");
+        }
+        node2["items"] = edited.Count;
+        node2["edited"] = new JsonObject { ["updated"] = updates.Count, ["removed"] = removed.Count, ["added"] = added.Count };
+        return node2;
+    }
+
+    private static JsonObject Placed(RhinoDoc doc, SectionFrame frame, AnnotateResult result)
+    {
         var added = new JsonObject();
         foreach (var (type, count) in result.Added) added[type] = count;
         var node = new JsonObject

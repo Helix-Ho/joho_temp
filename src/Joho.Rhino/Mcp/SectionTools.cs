@@ -75,9 +75,9 @@ internal static class SectionTools
             }, ["kind"], readOnly: false, Create);
 
         McpHost.Add("joho_section_update",
-            "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, stair fill, title-block fields, move, or flip the view direction. " +
+            "Change a JohoSection: title, scale, size (lower-left corner stays), depth, opposite side, outline, stair fill, title-block fields, move, where it sits on the sheet (sheet_offset), or flip the view direction. " +
             "If the drawing already exists and auto-update is on, it is regenerated shortly after. " +
-            "The rectangle sits in the middle of the sheet's content area, so moving or resizing it (or changing the scale) moves the lines on the paper. " +
+            "The rectangle sits in the middle of the sheet's content area unless sheet_offset says otherwise, so moving or resizing it (or changing the scale) moves the lines on the paper. " +
             "Annotations already placed follow on the next regeneration: every set is re-placed from what was sent " +
             "(model-coordinate points go with the lines, paper-coordinate points and the bands stay on the paper), so nothing has to be sent again.",
             new()
@@ -97,6 +97,9 @@ internal static class SectionTools
                 ["file_number"] = Prop("string", "Title block DWG FILE NO."),
                 ["date"] = Prop("string", "Title block date. Empty string = automatic (yyyy.MM at generation time)."),
                 ["move"] = Vec("Translate the section by [dx, dy, dz] in model coordinates.", 3),
+                ["sheet_offset"] = Vec("Where the drawing sits on the sheet: [dx, dy] in paper mm from the default position (the rectangle centred in the content area), + is right and up. " +
+                    "Yours to choose, e.g. to leave room for a table or legend. [0, 0] = centred. Lines move at the next joho_drawing_update; annotations follow as after any move " +
+                    "(model-coordinate items with the lines, paper-coordinate and band items stay).", 2),
                 ["flip"] = Prop("boolean", "true = look from the other side of the same rectangle."),
                 ["refs"] = Prop("object", "How grid lines and levels (joho_refs_set) appear on this drawing: {show: bool, grid_vertical: top|bottom|both, grid_horizontal: left|right|both, level: left|right}. " +
                     "grid_vertical is the bubble side of grid lines that run up the sheet, grid_horizontal of those that run across. Give only what changes. Default: shown, top, left, left."),
@@ -157,6 +160,7 @@ internal static class SectionTools
             ["opposite_depth"] = frame.Data.OppositeDepth,
             ["outline"] = frame.Data.Outline,
             ["stair_fill"] = frame.Data.StairFill,
+            ["sheet_offset"] = new JsonArray(frame.Data.OffsetX, frame.Data.OffsetY),
             ["rect_fits_a3"] = PaperFit.Fits(paper, frame.Data.Scale, frame.Width, frame.Height, 0.01),
             ["has_drawing"] = DrawingService.HasDrawing(frame),
             ["preview"] = frame.PreviewViewports.Length > 0,
@@ -254,7 +258,8 @@ internal static class SectionTools
             if (args.Bool("flip") == true) frame = SectionStore.Flip(doc, frame);
             if (args.Num("width") is not null || args.Num("height") is not null || args.Num("depth") is not null)
                 frame = SectionStore.SetSize(doc, frame, args.Num("width"), args.Num("height"), args.Num("depth"));
-            var keys = new[] { "name", "scale", "opposite", "opposite_depth", "outline", "stair_fill", "number", "file_number", "date" };
+            var keys = new[] { "name", "scale", "opposite", "opposite_depth", "outline", "stair_fill", "number", "file_number", "date", "sheet_offset" };
+            var offset = args.Vec("sheet_offset", 2);
             if (keys.Any(args.ContainsKey))
             {
                 frame = SectionStore.SetData(doc, frame, d =>
@@ -265,6 +270,7 @@ internal static class SectionTools
                     if (args.Num("opposite_depth") is { } oppositeDepth) d.OppositeDepth = oppositeDepth;
                     if (args.Bool("outline") is { } outline) d.Outline = outline;
                     if (args.Bool("stair_fill") is { } stairFill) d.StairFill = stairFill;
+                    if (offset is not null) d.SheetOffset = Math.Abs(offset[0]) < 1e-9 && Math.Abs(offset[1]) < 1e-9 ? null : new[] { offset[0], offset[1] };
                     if (args.Str("number") is { } number) d.Number = number;
                     if (args.Str("file_number") is { } fileNumber) d.FileNumber = fileNumber;
                     if (args.Str("date") is { } date) d.Date = date;

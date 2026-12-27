@@ -14,15 +14,17 @@ internal static class RefTools
     {
         McpHost.Add("joho_refs_read",
             "The project's grid lines and levels: reference objects kept in the 3D model (layers JOHO::축선, JOHO::레벨), independent of model geometry. " +
-            "JOHO draws them on every drawing they cross, in the standard shape (set '축선·레벨'), and redraws them when they are moved.",
+            "JOHO draws them on every drawing they cross, in the standard shape (set '축선·레벨'), and redraws them when they are moved. " +
+            "Also the project's north: degrees clockwise from model +Y (0 = +Y is north), used by the north symbol.",
             new() { ["document_id"] = CoreTools.DocProp() }, [], readOnly: true, args => Describe(CoreTools.Doc(args)));
 
         McpHost.Add("joho_refs_set",
-            "Create, move, rename or remove grid lines and levels by name. Define them once, from the model's structure (column and wall centre lines, floor levels); " +
+            "Create, move, rename or remove grid lines and levels by name. Define them once. Where a grid line runs (column centres, wall centres, a wall face…) and which heights are levels (structural or finished floor…) follow the design's own references: JOHO prescribes neither; " +
             "every drawing then shows them at the true position and follows later changes, so do not place grid or level items per drawing with joho_annotate. " +
             "A grid is a line in plan (a vertical plane); it appears on plans, and on sections and elevations it is not parallel to. A level is a height; it appears on sections and elevations. " +
             "In joho_annotate a point may be given as a grid or level name instead of coordinates, e.g. a dimension {points: [\"X1\", \"X2\", \"X3\"]} — such items follow the reference when it moves. " +
-            "Where the bubbles and level marks sit on one drawing: joho_section_update refs.",
+            "Where the bubbles and level marks sit on one drawing: joho_section_update refs. " +
+            "'north' sets the project's north (the site's orientation is a fact of the design; unset it is model +Y); north symbols already placed turn with it.",
             new()
             {
                 ["document_id"] = CoreTools.DocProp(),
@@ -30,6 +32,7 @@ internal static class RefTools
                     "Grid lines to create or move, matched by name."),
                 ["levels"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{name, z} — z in model coordinates, mm." },
                     "Levels to create or move, matched by name. Drawings write the height from the datum next to the name."),
+                ["north"] = Prop("number", "Direction of north in degrees clockwise from model +Y: 0 = +Y, 90 = +X, 180 = −Y. Read it from the site, do not assume."),
                 ["remove"] = ArrayOf(new JsonObject { ["type"] = "string" }, "Names of grid lines or levels to remove."),
                 ["rename"] = ArrayOf(new JsonObject { ["type"] = "object", ["description"] = "{from, to}" },
                     "Rename grid lines or levels (done first). Annotation items that use the old name as a point are rewritten to the new name."),
@@ -43,6 +46,7 @@ internal static class RefTools
         {
             ["grids"] = new JsonArray(RefStore.Grids(doc).Select(g => (JsonNode?)new JsonObject { ["name"] = g.Name, ["from"] = Xy(g.From), ["to"] = Xy(g.To) }).ToArray()),
             ["levels"] = new JsonArray(RefStore.Levels(doc).Select(l => (JsonNode?)new JsonObject { ["name"] = l.Name, ["z"] = Math.Round(l.Z, 3) }).ToArray()),
+            ["north"] = RefStore.North(doc),
         };
     }
 
@@ -58,7 +62,8 @@ internal static class RefTools
         var levels = Objects(args, "levels");
         var remove = args.StrList("remove") ?? new List<string>();
         var renames = Objects(args, "rename").Select((r, i) => (From: r.NeedStr("from").Trim(), To: r.NeedStr("to").Trim(), Index: i)).ToList();
-        if (grids.Count + levels.Count + remove.Count + renames.Count == 0) throw new ArgumentException("grids, levels, remove, rename 가운데 하나는 주세요.");
+        var north = args.Num("north");
+        if (grids.Count + levels.Count + remove.Count + renames.Count == 0 && north is null) throw new ArgumentException("grids, levels, north, remove, rename 가운데 하나는 주세요.");
 
         // 먼저 전부 읽어 본다: 하나라도 틀리면 아무것도 바꾸지 않는다.
         var newGrids = new List<(string Name, Point3d From, Point3d To)>();
@@ -114,6 +119,7 @@ internal static class RefTools
                 }
                 foreach (var g in newGrids) RefStore.SetGrid(doc, g.Name, g.From, g.To);
                 foreach (var l in newLevels) RefStore.SetLevel(doc, l.Name, l.Z);
+                if (north is { } degrees) RefStore.SetNorth(doc, degrees);
             }
             drawings = RefStore.ApplyAll(doc, warnings);
         }

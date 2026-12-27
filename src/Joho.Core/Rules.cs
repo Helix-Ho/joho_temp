@@ -129,7 +129,10 @@ public static class PaperFit
     /// <param name="width">단면 사각형의 폭.</param>
     /// <param name="height">단면 사각형의 높이.</param>
     /// <param name="content">그려진 내용의 범위 [x0, y0, x1, y1] (도면 좌표: 원점 = 사각형 왼쪽 아래). null이면 내용이 없다.</param>
-    public static (double X, double Y) Overflow(PaperDef paper, int scale, double width, double height, double[]? content, double tolerance = 0.01)
+    /// <param name="offsetX">종이에서 도면을 옮긴 거리(종이 mm, +는 오른쪽).</param>
+    /// <param name="offsetY">종이에서 도면을 옮긴 거리(종이 mm, +는 위).</param>
+    public static (double X, double Y) Overflow(PaperDef paper, int scale, double width, double height, double[]? content, double tolerance = 0.01,
+        double offsetX = 0, double offsetY = 0)
     {
         if (content is not { Length: 4 }) return (0, 0);
         double[] area = paper.DrawingArea, inner = paper.ContentArea;
@@ -142,14 +145,15 @@ public static class PaperFit
             return over <= tolerance ? 0 : over;
         }
         double cx = (inner[0] + inner[2]) / 2, cy = (inner[1] + inner[3]) / 2;
-        return (Over(content[0], content[2], width, cx - area[0], area[2] - cx), Over(content[1], content[3], height, cy - area[1], area[3] - cy));
+        double dx = offsetX * scale, dy = offsetY * scale;
+        return (Over(content[0] + dx, content[2] + dx, width, cx - area[0], area[2] - cx), Over(content[1] + dy, content[3] + dy, height, cy - area[1], area[3] - cy));
     }
 
     /// <summary>내용이 도면 칸에 들어가는 가장 큰 상용 축척. 없으면 가장 작은 축척.</summary>
-    public static int SuggestScaleForContent(PaperDef paper, double width, double height, double[]? content)
+    public static int SuggestScaleForContent(PaperDef paper, double width, double height, double[]? content, double offsetX = 0, double offsetY = 0)
     {
         foreach (var s in CommonScales)
-            if (Overflow(paper, s, width, height, content) is (0, 0)) return s;
+            if (Overflow(paper, s, width, height, content, offsetX: offsetX, offsetY: offsetY) is (0, 0)) return s;
         return CommonScales[^1];
     }
 

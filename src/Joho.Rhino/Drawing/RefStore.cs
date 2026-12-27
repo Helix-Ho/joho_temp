@@ -332,6 +332,19 @@ public static class RefStore
         return warnings;
     }
 
+    /// <summary>북쪽의 방향(모델 +Y에서 시계 방향, 도). 프로젝트의 기준이다.</summary>
+    public static double North(RhinoDoc doc) => JohoDoc.GetProject(doc).North;
+
+    /// <summary>북쪽을 정한다. 도면의 방위 기호는 ApplyAll로 다시 놓는다.</summary>
+    public static void SetNorth(RhinoDoc doc, double degrees)
+    {
+        if (double.IsNaN(degrees) || double.IsInfinity(degrees)) throw new ArgumentException("북쪽의 각도가 숫자가 아닙니다.");
+        var project = JohoDoc.GetProject(doc);
+        // 0 이상 360 미만으로 적는다.
+        project.North = Math.Round(((degrees % 360) + 360) % 360, 6);
+        JohoDoc.SetProject(doc, project);
+    }
+
     /// <summary>도면이 있는 모든 단면에 Apply. 실행 취소 기록에는 남기지 않는다(기준을 되돌리면 다시 놓인다).</summary>
     public static int ApplyAll(RhinoDoc doc, List<string>? warnings = null)
     {
@@ -356,6 +369,8 @@ public static class RefStore
     private static bool UsesNames(JsonObject item)
     {
         static bool Named(JsonNode? node) => node is JsonValue value && value.TryGetValue<string>(out _);
+        // 방위 기호는 프로젝트의 북쪽을 쓴다. 북쪽을 바꾸면 축선·레벨의 이름을 쓴 것처럼 다시 놓는다.
+        if (item["type"] is JsonValue kind && kind.TryGetValue<string>(out var type) && type == "north") return true;
         return PointKeys.Any(key => Named(item[key])) || item["points"] is JsonArray points && points.Any(Named);
     }
 }

@@ -461,4 +461,51 @@ public class PaperOverflowTests
         var (w, h) = PaperFit.FitSize(Paper, 100);
         Assert.Equal((0, 0), PaperFit.Overflow(Paper, 100, w, h, new[] { 0, 0, w, h }));
     }
+
+    [Fact]
+    public void MovingTheDrawingOnThePaperIsCountedInTheFit()
+    {
+        // 내용 칸을 꽉 채운 도면. 오른쪽·아래 여백은 10mm, 왼쪽 띠는 46mm, 위쪽 띠는 36mm다.
+        var (w, h) = PaperFit.FitSize(Paper, 100);
+        var content = new[] { 0, 0, w, h };
+        Assert.Equal((0, 0), PaperFit.Overflow(Paper, 100, w, h, content, offsetX: 10, offsetY: -10));
+        Assert.Equal((0, 0), PaperFit.Overflow(Paper, 100, w, h, content, offsetX: -46, offsetY: 36));
+        var (x, y) = PaperFit.Overflow(Paper, 100, w, h, content, offsetX: 15, offsetY: 40);
+        Assert.Equal(500, x, 6);
+        Assert.Equal(400, y, 6);
+        // 옮긴 자리에서 들어가는 축척을 권한다.
+        Assert.Equal(100, PaperFit.SuggestScaleForContent(Paper, w, h, content));
+        Assert.Equal(150, PaperFit.SuggestScaleForContent(Paper, w, h, content, 15, 0));
+    }
+
+    [Fact]
+    public void SheetOffsetIsOptionalAndKept()
+    {
+        var plain = SectionData.Parse(new SectionData { Name = "평면도" }.ToJson())!;
+        Assert.Null(plain.SheetOffset);
+        // 계산한 값은 파일에 적지 않는다.
+        Assert.DoesNotContain("offset", new SectionData { Name = "평면도", SheetOffset = new[] { 1.0, 2 } }.ToJson().Replace("sheetOffset", ""), StringComparison.OrdinalIgnoreCase);
+        Assert.Equal((0, 0), (plain.OffsetX, plain.OffsetY));
+        var moved = SectionData.Parse(new SectionData { Name = "배치도", SheetOffset = new[] { -40.0, 12.5 } }.ToJson())!;
+        Assert.Equal((-40, 12.5), (moved.OffsetX, moved.OffsetY));
+    }
+
+    [Fact]
+    public void NorthIsAProjectSettingAndDefaultsToModelY()
+    {
+        // 북쪽을 적지 않은 옛 파일은 +Y다.
+        var old = ProjectInfo.Parse("""{"project1":"공사"}""");
+        Assert.Equal(0, old.North);
+        var (x0, y0) = old.NorthVector();
+        Assert.Equal(0, x0, 9);
+        Assert.Equal(1, y0, 9);
+        // 90도면 +X가 북쪽이다(시계 방향).
+        var east = ProjectInfo.Parse(new ProjectInfo { North = 90 }.ToJson());
+        var (x1, y1) = east.NorthVector();
+        Assert.Equal(1, x1, 9);
+        Assert.Equal(0, y1, 9);
+        var (x2, y2) = new ProjectInfo { North = 180 }.NorthVector();
+        Assert.Equal(0, x2, 9);
+        Assert.Equal(-1, y2, 9);
+    }
 }

@@ -55,6 +55,45 @@ public sealed class JohoLevelCommand : Command
     }
 }
 
+/// <summary>
+/// JohoNorth: 북쪽의 방향을 정한다. 평면에서 두 점(북쪽을 향해)을 찍거나 각도(모델 +Y에서 시계 방향, 도)를 입력한다.
+/// 북쪽은 축선·레벨처럼 프로젝트의 기준이다. 도면의 방위 기호가 따라 돈다.
+/// </summary>
+public sealed class JohoNorthCommand : Command
+{
+    public override string EnglishName => "JohoNorth";
+
+    protected override Result RunCommand(RhinoDoc doc, RunMode mode)
+    {
+        var first = new GetPoint();
+        first.SetCommandPrompt($"북쪽: 첫 점을 찍거나 각도를 입력 (모델 +Y에서 시계 방향, 지금 {RefStore.North(doc):0.###}°)");
+        first.AcceptNumber(true, true);
+        var got = first.Get();
+        double degrees;
+        if (got == GetResult.Number) degrees = first.Number();
+        else if (got == GetResult.Point)
+        {
+            var from = first.Point();
+            var second = new GetPoint();
+            second.SetCommandPrompt("북쪽: 북쪽을 향한 둘째 점");
+            second.SetBasePoint(from, true);
+            second.DrawLineFromPoint(from, true);
+            if (second.Get() != GetResult.Point) return Result.Cancel;
+            var toward = second.Point() - from;
+            if (Math.Sqrt(toward.X * toward.X + toward.Y * toward.Y) < 1e-6)
+            {
+                RhinoApp.WriteLine("JOHO: 두 점이 평면에서 같은 자리입니다.");
+                return Result.Failure;
+            }
+            degrees = Math.Atan2(toward.X, toward.Y) * 180 / Math.PI;
+        }
+        else return Result.Cancel;
+        var result = RefCommand.Finish(doc, () => RefStore.SetNorth(doc, degrees));
+        if (result == Result.Success) RhinoApp.WriteLine($"JOHO: 북쪽은 모델 +Y에서 시계 방향 {RefStore.North(doc):0.###}°입니다.");
+        return result;
+    }
+}
+
 internal static class RefCommand
 {
     public static Result Name(string prompt, out string name)
