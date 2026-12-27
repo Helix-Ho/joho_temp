@@ -1231,14 +1231,14 @@ def main():
 
     print("해 도구")
     listed = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
-    sun = {n: listed.get("joho_sun_" + n) for n in ("read", "set", "image", "movie")}
-    check("해 도구 넷이 있고 인터넷을 쓰지 않는다고 알림", all(t and not t["annotations"]["openWorldHint"] for t in sun.values()), sun)
+    sun = {n: listed.get("joho_sun_" + n) for n in ("read", "set", "image", "movie", "hours")}
+    check("해 도구 다섯이 있고 인터넷을 쓰지 않는다고 알림", all(t and not t["annotations"]["openWorldHint"] for t in sun.values()), sun)
     check("해 읽기만 읽기 전용", [n for n, t in sun.items() if t["annotations"]["readOnlyHint"]] == ["read"])
     groups = {g["tool"]: g for g in must("joho_guide")["tools"]}
     check("안내서 목록에 해 묶음", [t["topic"] for t in groups.get("sun", {}).get("topics", [])] == ["sun"], groups.get("sun"))
     view = "Perspective"
     if must("joho_sun_read")["status"] == "no_location":
-        asked = [must("joho_sun_read", {"date": "2026-03-20", "time": "12:00"}), must("joho_sun_image", {"view": view, "date": "2026-03-20", "time": "12:00"}), must("joho_sun_movie", {"view": view})]
+        asked = [must("joho_sun_read", {"date": "2026-03-20", "time": "12:00"}), must("joho_sun_image", {"view": view, "date": "2026-03-20", "time": "12:00"}), must("joho_sun_movie", {"view": view}), must("joho_sun_hours", {"layers": ["대지"], "grid_m": 1})]
         check("위치가 없으면 오류가 아니라 no_location과 할 일", all(a["status"] == "no_location" and "joho_sun_set" in a["notice"] for a in asked) and asked[0]["sun"] is None, asked)
         first = must("joho_sun_set", {"latitude": 37.5665, "longitude": 126.978})
         check("시간대를 주지 않으면 지금 값이 남고, 한국 위치와 맞지 않는다고 알림", first["previous"] is None and first["location"]["utc_offset"] == 0 and "utc_offset" in first["notice"], first)
@@ -1247,7 +1247,9 @@ def main():
     wrong = [("set", {"latitude": 91, "longitude": 0}), ("set", {"latitude": 0, "longitude": 0}), ("set", {"latitude": 37}), ("read", {"date": "2026-02-30"}), ("read", {"time": "25:00"}),
              ("image", {"date": "2026-03-20"}), ("image", {"date": "2026-03-20", "time": "12:00", "view": "없는 뷰"}), ("image", {"date": "2026-03-20", "time": "12:00", "width": 100}),
              ("image", {"date": "2026-03-20", "time": "12:00", "path": "a.png"}), ("image", {"date": "2026-03-20", "time": "12:00", "surface_color": "white"}),
-             ("movie", {"mode": "dates", "start_date": "2026-02-01", "end_date": "2026-01-01"}), ("movie", {"fps": 0}), ("movie", {"name": "a/b"}), ("movie", {"holds": ["점심"]}), ("movie", {"folder": "out"})]
+             ("movie", {"mode": "dates", "start_date": "2026-02-01", "end_date": "2026-01-01"}), ("movie", {"fps": 0}), ("movie", {"name": "a/b"}), ("movie", {"holds": ["점심"]}), ("movie", {"folder": "out"}),
+             ("hours", {"layers": ["대지"]}), ("hours", {"layers": ["대지"], "grid_m": 0}), ("hours", {"layers": ["대지"], "grid_m": 1, "end_time": "25:00"}), ("hours", {"layers": ["대지"], "grid_m": 1, "step_minutes": 0}),
+             ("hours", {"layers": ["대지"], "grid_m": 1, "date": "2026-02-30"}), ("hours", {"layers": ["대지"], "grid_m": 1, "color_by": "average"})]
     # 거절하지 못해도 사용자의 문서 폴더에 만들지 않게 임시 폴더를 준다.
     spare = tempfile.mkdtemp(prefix="joho_sun_")
     wrong = [(n, dict({"folder": spare}, **a) if n == "movie" else a) for n, a in wrong]
@@ -1318,6 +1320,33 @@ def main():
         check("해 도구는 도면을 뒤처지게 하지 않는다", not stale, stale)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+    print("일조 시간 분석")
+    ask = {"layers": ["대지"], "grid_m": 1, "date": "2026-12-22"}
+    known = len(must("joho_sun_read")["analyses"])
+    nothing = {"고르지 않음": {"grid_m": 1}, "없는 레이어": dict(ask, layers=["없는 레이어"]), "곡선만": dict(ask, layers=["대지::경계"]), "밤": dict(ask, start_time="20:00", end_time="23:00"), "너무 잔 격자": dict(ask, grid_m=0.001)}
+    said = {n: must("joho_sun_hours", a) for n, a in nothing.items()}
+    check("할 수 없으면 오류가 아니라 까닭: 고르지 않음, 없는 레이어, 곡선, 밤, 너무 잔 격자",
+          [r["status"] for r in said.values()] == ["no_target"] * 3 + ["no_sun", "too_fine"] and all(r["notice"] for r in said.values()) and len(must("joho_sun_read")["analyses"]) == known, said)
+    before = must("joho_sun_read")
+    first = must("joho_sun_hours", ask)
+    check("일조 분석: 레이어, 기본값(하루, 10분, 총 시간), 면이 없는 대지경계선은 알린다", first["status"] == "ok" and first["layer"].startswith("일조 분석 2026-12-22") and
+          (first["start_time"], first["end_time"], first["step_minutes"], first["color_by"]) == ("00:00", "24:00", 10, "total") and "면이 없는 개체 1개" in first["notice"], first)
+    # 대지는 36 × 24 × 1.3 m 상자 하나다.
+    check("칸의 수와 넓이는 상자의 겉면", first["object_count"] == 1 and first["cells"] == 2 * 36 * 24 + 2 * 2 * (36 + 24) and near_zero(first["area_m2"] - 2 * 36 * 24 - 2 * 1.3 * (36 + 24)), first)
+    total, longest = first["total"], first["longest"]
+    check("넓이의 분포를 더하면 전체이고, 연속 시간은 총 시간보다 길지 않다", all(abs(sum(b["area_m2"] for b in f["area_by_hours"]) - first["area_m2"]) < 0.02 for f in (total, longest)) and
+          0 <= longest["mean"] <= total["mean"] <= total["max"] <= first["sun_up_hours"] and total["min"] == 0 and total["zero_area_m2"] > 0, first)
+    check("서울 동지에 해가 떠 있는 시간은 9~10시간", 9 < first["sun_up_hours"] < 10, first["sun_up_hours"])
+    second = must("joho_sun_hours", dict(ask, layers=None, objects=[first["objects"][0]["id"]]))
+    check("같은 부탁은 같은 숫자이고(레이어로 고르든 id로 고르든), 앞선 분석은 가리지 않는다", (second["total"], second["longest"], second["cells"]) == (total, longest, first["cells"]) and
+          second["occluders"]["left_out"]["earlier_analyses"] > 0 and second["layer"] != first["layer"], second)
+    alone = must("joho_sun_hours", dict(ask, occluder_layers=["대지"], color_by="longest", start_time="09:00", end_time="15:00", step_minutes=30))
+    check("가리는 것을 대지로만 하면 볕이 늘고, 시간대를 주면 그 안에서 센다", alone["status"] == "ok" and alone["occluders"]["objects"] == 1 and alone["sun_up_hours"] == alone["total"]["max"] == 6 and alone["color_by"] == "longest", alone)
+    after = must("joho_sun_read")
+    check("읽기가 분석의 목록을 준다", len(after["analyses"]) == known + 3 and [a["id"] for a in after["analyses"][-3:]] == [r["analysis_id"] for r in (first, second, alone)] and all(a["layer_exists"] for a in after["analyses"][-3:])
+          and after["analyses"][-1]["total"] == {k: alone["total"][k] for k in ("min", "max", "mean")}, after["analyses"])
+    check("분석 뒤에 해 설정이 그대로다", (after["location"], after["sun"]) == (before["location"], before["sun"]), after)
 
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")

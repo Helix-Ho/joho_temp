@@ -20,7 +20,12 @@ public static class SunCheckRunner
     private static int failures;
     private static string output = "";
 
-    public static string Start(string folder)
+    /// <summary>일조 시간 분석의 시험만 돌린다.</summary>
+    public static string StartHours(string folder) => Start(folder, true);
+
+    public static string Start(string folder) => Start(folder, false);
+
+    private static string Start(string folder, bool hoursOnly)
     {
         var doc = RhinoDoc.ActiveDoc;
         if (doc is null || doc.Objects.Count > 0 || doc.Views.ActiveView is null) return "비어 있는 활성 문서에서 실행하세요.";
@@ -29,7 +34,7 @@ public static class SunCheckRunner
         Results.Clear();
         failures = 0;
         File.Delete(Path.Combine(folder, "report.json"));
-        _ = Task.Run(() => RunAsync(doc));
+        _ = Task.Run(() => RunAsync(doc, hoursOnly));
         return "시작했습니다: " + folder;
     }
 
@@ -53,10 +58,11 @@ public static class SunCheckRunner
         return false;
     }
 
-    private static async Task RunAsync(RhinoDoc doc)
+    private static async Task RunAsync(RhinoDoc doc, bool hoursOnly)
     {
         try
         {
+            if (hoursOnly) { await SunHoursChecks.RunAsync(doc, output, Check); return; }
             await Ui(() =>
             {
                 doc.Objects.AddSurface(new PlaneSurface(Plane.WorldXY, new Interval(-24, 24), new Interval(-24, 24)));
@@ -74,6 +80,7 @@ public static class SunCheckRunner
             await Frames(doc);
             await Export(doc);
             await PanelRun(doc);
+            await SunHoursChecks.RunAsync(doc, output, Check);
         }
         catch (Exception error) { Check("시험이 끝까지 돌았다", false, error); }
         finally

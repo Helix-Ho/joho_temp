@@ -11,11 +11,11 @@ namespace Joho.Sun;
 internal static class SunTools
 {
     private const string Instructions =
-        "SUN tool: where the sun is at the document's location, and shadow pictures and time-lapse movies of a Rhino view. " +
-        "It uses the location in the document's sun settings (joho_sun_read shows it, joho_sun_set changes it); without one it answers no_location instead of assuming a place. " +
+        "SUN tool: the sun at the document's location, shadow pictures and time-lapse movies of a view, and sunlight hours on chosen surfaces. " +
+        "It uses the location in the document's sun settings (joho_sun_read, joho_sun_set); without one it answers no_location. " +
         "Times are local clock times at the document's UTC offset. " +
         "joho_sun_image draws one moment, joho_sun_movie a whole day or a run of dates. Both borrow the document's sun, lights and the view's display while they work and put everything back when they end, also after an error. " +
-        "It does not count sunlight hours or judge regulations. Method: joho_guide topic=sun.";
+        "joho_sun_hours gives hours, not a judgement of regulations. Method: joho_guide topic=sun.";
 
     private const string StatusNote = "status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do. ";
 
@@ -27,6 +27,7 @@ internal static class SunTools
             "Read the document's location for the sun and where the sun is at one local time. Changes nothing. " +
             "location {latitude, longitude, north, utc_offset, daylight_saving}: degrees; north clockwise from model +Y (as in joho_context); utc_offset in hours, daylight saving included. " +
             "sun {date, time, altitude, azimuth, up, light_direction}: altitude in degrees above the horizon, azimuth in degrees clockwise from true north, up = above the horizon, light_direction = unit vector in model axes along which sunlight travels (shadows fall that way). " +
+            "analyses: the sunlight-hours analyses made in this document, oldest first, as recorded by joho_sun_hours, with layer_exists. analysis_running: progress of the one being made now, if any. " +
             "movie: the last movie job of this Rhino session, if any, with its state (running | ok | frames_only | cancelled | failed), progress text and paths. " + StatusNote,
             new()
             {
@@ -95,6 +96,31 @@ internal static class SunTools
             "The default is 79 pictures. If your call times out, the work goes on: look at 'movie' in joho_sun_read before calling again. " +
             "status frames_only: the pictures are in frames_folder with an info.txt timetable but no MP4 could be made (notice says why). cancelled: the user stopped it. " + StatusNote,
             movie, [], readOnly: false, MovieAsync);
+
+        McpHost.AddAsync("joho_sun_hours",
+            "Count, for points on the chosen surfaces, how long the sun is seen on one date and time range, and add a coloured mesh with a legend to the document (like a Ladybug heat map). " +
+            "Rule: the surface is divided into cells no larger than grid_m; from the centre of each cell one ray goes to the sun at the middle of every step; the step counts as sunlight if the sun is above the horizon and nothing is hit. " +
+            "Shade comes from every visible object with faces, the analysed ones included (blocks too), except layers under JOHO and earlier analyses. A closed solid shades its own back; a single open surface counts sun from either side. " +
+            "Returns hours for total (all sunlight) and longest (longest unbroken stretch): {min, max, mean (weighted by area), zero_area_m2, area_by_hours [{from, to, area_m2, percent}]}; " +
+            "also sun_up_hours (the most possible), cells, area_m2, objects (per analysed object, first 100; object_count is all), occluders {objects, triangles, left_out}, layer, analysis_id, seconds. " +
+            "Everything is on one new layer '일조 분석 <date>' (numbered if it exists); one undo removes it. The sun settings, lights and views are not changed. " +
+            "These are hours only: it does not judge legal sunlight rules (such as two unbroken hours). " +
+            "Time grows with cells x steps; a huge analysis runs rather than being refused, Rhino stays usable, and if your call times out the work goes on: look at joho_sun_read before calling again. " +
+            "status: ok | no_location | no_target (nothing with faces was chosen) | no_sun (the sun is not up in that range) | too_fine (more cells than fit in memory; notice gives a workable grid_m) | busy | cancelled | failed. Only ok adds anything; 'notice' says what was left out or what to do.",
+            new()
+            {
+                ["objects"] = ArrayOf(new() { ["type"] = "string" }, "Ids of the objects whose faces are analysed. Give objects, layers or both."),
+                ["layers"] = ArrayOf(new() { ["type"] = "string" }, "Layers whose visible objects are analysed, sublayers included: full path (Parent::Child), unique name or id."),
+                ["grid_m"] = Prop("number", "Resolution: longest cell edge in metres, whatever the document's units. No default: choose it from the size of the surface and the detail needed. Halving it makes about four times as many cells."),
+                ["date"] = Prop("string", "yyyy-MM-dd. Default: the date in the document's sun settings."),
+                ["start_time"] = Prop("string", "HH:mm. Default 00:00."),
+                ["end_time"] = Prop("string", "HH:mm, or 24:00. Default 24:00. Not later than start_time means the next day."),
+                ["step_minutes"] = Prop("integer", "Length of a step, 1-1440. Default 10."),
+                ["color_by"] = McpTool.Enum("Which value colours the mesh. Default total.", "total", "longest"),
+                ["occluder_objects"] = ArrayOf(new() { ["type"] = "string" }, "Only these objects (and the analysed ones) cast shade. Default: every visible object."),
+                ["occluder_layers"] = ArrayOf(new() { ["type"] = "string" }, "The same by layer, sublayers included. Together with occluder_objects if both are given."),
+                ["document_id"] = CoreTools.DocProp(),
+            }, ["grid_m"], readOnly: false, HoursAsync);
     }
 
     private static void AddStyle(JsonObject properties)
@@ -125,6 +151,12 @@ internal static class SunTools
             ["sun"] = problem is null ? Angle(SunPosition.At(site, when)) : null,
         };
         if ((problem ?? KoreaNotice(site)) is { } notice) result["notice"] = notice;
+        result["analyses"] = new JsonArray(Data.JohoDoc.GetSunHours(doc).Select(record =>
+        {
+            record["layer_exists"] = SunModel.Layer(doc, record) is not null;
+            return (JsonNode?)record;
+        }).ToArray());
+        if (SunHours.Current is { } run) result["analysis_running"] = new JsonObject { ["document_id"] = run.Document, ["progress"] = run.Stage, ["percent"] = Math.Round(run.Part * 100) };
         if (SunService.Current is { } job) result["movie"] = Movie(job);
         return result;
     }
@@ -268,6 +300,62 @@ internal static class SunTools
         return result;
     }
 
+    // ── 일조 시간 ─────────────────────────────────────────────────
+
+    private const int ItemLimit = 100;
+
+    private static async Task<JsonNode?> HoursAsync(JsonObject args, CancellationToken cancel)
+    {
+        static IReadOnlyList<string> List(JsonObject from, string key) => from.StrList(key) ?? new();
+        var request = new SunHoursRequest(new(List(args, "objects"), List(args, "layers")), args.Num("grid_m") ?? throw new ArgumentException("grid_m must be a number."))
+        {
+            Date = args.Str("date") is { } date ? SunText.Date(date) : null,
+            StartTime = args.Str("start_time") ?? SunHoursTime.WholeDayStart,
+            EndTime = args.Str("end_time") ?? SunHoursTime.WholeDayEnd,
+            StepMinutes = Whole(args, "step_minutes", 10, 1, 1440),
+            ColorByLongest = Choice(args, "color_by", "total", "longest") == 1,
+            Occluders = new(List(args, "occluder_objects"), List(args, "occluder_layers")),
+        };
+        request.Validate();
+        var doc = await RhinoDispatch.InvokeAsync(() => CoreTools.Doc(args));
+        return Hours(request, await SunHours.RunAsync(doc, request, cancel));
+    }
+
+    internal static JsonObject Hours(SunHoursRequest request, SunHoursAnswer answer)
+    {
+        if (answer.Result is not { } made) return Problem(answer.Status, answer.Notice ?? "");
+        static JsonObject Figures(SunFigures f, bool areas)
+        {
+            var node = SunRecords.Hours(f);
+            if (!areas) return node;
+            node["zero_area_m2"] = SunRecords.Round(f.ZeroArea);
+            node["area_by_hours"] = SunRecords.Areas(f);
+            return node;
+        }
+        var result = new JsonObject { ["status"] = answer.Status, ["layer"] = made.LayerName, ["analysis_id"] = made.RecordId };
+        foreach (var (key, value) in SunRecords.Conditions(made.Time, request.GridMetres, request.ColorByLongest)) result[key] = value?.DeepClone();
+        result["location"] = Location(made.Site);
+        result["sun_up_hours"] = SunRecords.Round(made.SunUpHours);
+        result["cells"] = made.Cells.Count;
+        result["area_m2"] = SunRecords.Round(made.Area);
+        result["total"] = Figures(made.Total, true);
+        result["longest"] = Figures(made.Longest, true);
+        result["object_count"] = made.Items.Count;
+        result["objects"] = new JsonArray(made.Items.Take(ItemLimit).Select(item => (JsonNode?)new JsonObject
+        {
+            ["id"] = item.Id.ToString(), ["name"] = item.Name, ["layer"] = item.Layer, ["cells"] = item.Cells, ["area_m2"] = SunRecords.Round(item.Area),
+            ["total"] = item.Total is { } total ? Figures(total, false) : null, ["longest"] = item.Longest is { } longest ? Figures(longest, false) : null,
+        }).ToArray());
+        result["occluders"] = new JsonObject
+        {
+            ["objects"] = made.Occluders, ["triangles"] = made.Triangles,
+            ["left_out"] = new JsonObject { ["joho"] = made.LeftJoho, ["earlier_analyses"] = made.LeftResults, ["without_faces"] = made.LeftWithoutFaces, ["not_meshed"] = made.LeftFailed },
+        };
+        result["seconds"] = Math.Round(made.Seconds, 2);
+        if (answer.Notice is { } notice) result["notice"] = notice;
+        return result;
+    }
+
     // ── 함께 쓰는 것 ──────────────────────────────────────────────
 
     private const string CommandNotice = "Rhino 명령이 진행 중입니다. 명령을 마친 뒤 다시 부르세요.";
@@ -329,7 +417,7 @@ internal static class SunTools
         site.IsSet && LocationDialog.CheckKoreanTime(site.Latitude, site.Longitude, site.TimeZone, site.DaylightSaving)
             ? FormattableString.Invariant($"시간대가 UTC{site.UtcOffset:+0.##;-0.##;+0}입니다. 한국 현장이라면 utc_offset 9인지 확인하세요.") : null;
 
-    private static JsonObject Location(SunSite site) => new()
+    internal static JsonObject Location(SunSite site) => new()
     {
         ["latitude"] = Math.Round(site.Latitude, 7), ["longitude"] = Math.Round(site.Longitude, 7), ["north"] = Math.Round(SunText.NorthClockwise(site.North), 4),
         ["utc_offset"] = site.UtcOffset, ["daylight_saving"] = site.DaylightSaving,

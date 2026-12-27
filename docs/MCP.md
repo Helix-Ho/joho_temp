@@ -32,10 +32,11 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시), `JohoDetail`(상세 표시), `JohoNotes`(여러 줄 주기), `JohoTable`(표), `JohoRevision`(변경 구름) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
 | `joho_site_search` / `_parcel` / `_regulation` | 대지 도구: 주소 찾기, 필지 경계, 토지이용계획 읽기(`docs/SITE.md`). 패널에는 아직 없다 |
-| `joho_sun_read` | 해 도구: `JOHO 해` 패널(`JohoSun` 명령)의 위치 줄. 한 시각의 고도와 방위는 패널에 없다 |
+| `joho_sun_read` | 해 도구: `JOHO 해` 패널(`JohoSun` 명령)의 위치 줄. 한 시각의 고도와 방위, 일조 분석의 목록은 패널에 없다 |
 | `joho_sun_set` | `JOHO 해` 패널: 위치 · 북쪽 설정 |
 | `joho_sun_image` | (한 시각의 그림 한 장. 패널에서는 '뷰에 임시 적용'으로 뷰에서 본다) |
 | `joho_sun_movie` | `JOHO 해` 패널: MP4 만들기. 같은 옵션, 같은 기본값(`docs/SUN.md`) |
+| `joho_sun_hours` | `JOHO 해` 패널: 일조 시간 분석. 같은 옵션, 같은 기본값(`docs/SUN.md`) |
 
 
 # 도면 도구
@@ -407,7 +408,7 @@ List the sites joho_site_create built in the document: sites [{id, created_at, l
 
 ## `joho_sun_read`
 
-Read the document's location for the sun and where the sun is at one local time. Changes nothing. location {latitude, longitude, north, utc_offset, daylight_saving}: degrees; north clockwise from model +Y (as in joho_context); utc_offset in hours, daylight saving included. sun {date, time, altitude, azimuth, up, light_direction}: altitude in degrees above the horizon, azimuth in degrees clockwise from true north, up = above the horizon, light_direction = unit vector in model axes along which sunlight travels (shadows fall that way). movie: the last movie job of this Rhino session, if any, with its state (running | ok | frames_only | cancelled | failed), progress text and paths. status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
+Read the document's location for the sun and where the sun is at one local time. Changes nothing. location {latitude, longitude, north, utc_offset, daylight_saving}: degrees; north clockwise from model +Y (as in joho_context); utc_offset in hours, daylight saving included. sun {date, time, altitude, azimuth, up, light_direction}: altitude in degrees above the horizon, azimuth in degrees clockwise from true north, up = above the horizon, light_direction = unit vector in model axes along which sunlight travels (shadows fall that way). analyses: the sunlight-hours analyses made in this document, oldest first, as recorded by joho_sun_hours, with layer_exists. analysis_running: progress of the one being made now, if any. movie: the last movie job of this Rhino session, if any, with its state (running | ok | frames_only | cancelled | failed), progress text and paths. status: ok | no_location (the document has no location) | busy (another picture, movie or Rhino command is running) | failed; when not ok, 'notice' says what to do.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -483,4 +484,22 @@ Make a sun and shadow time-lapse of one view as an MP4 file (H.264), with an inf
 | `dark_brightness` | integer |  | Brightness of faces without direct light, 0-255. Default 160. Unused with ambient_shadows. |
 | `ambient_shadows` | boolean |  | Add soft skylight shadows. Default false. |
 | `shadow_resolution` | integer |  | Shadow map size in pixels: 1024, 2048, 4096, 8192 or 16384. Default 8192. |
+| `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
+
+## `joho_sun_hours`
+
+Count, for points on the chosen surfaces, how long the sun is seen on one date and time range, and add a coloured mesh with a legend to the document (like a Ladybug heat map). Rule: the surface is divided into cells no larger than grid_m; from the centre of each cell one ray goes to the sun at the middle of every step; the step counts as sunlight if the sun is above the horizon and nothing is hit. Shade comes from every visible object with faces, the analysed ones included (blocks too), except layers under JOHO and earlier analyses. A closed solid shades its own back; a single open surface counts sun from either side. Returns hours for total (all sunlight) and longest (longest unbroken stretch): {min, max, mean (weighted by area), zero_area_m2, area_by_hours [{from, to, area_m2, percent}]}; also sun_up_hours (the most possible), cells, area_m2, objects (per analysed object, first 100; object_count is all), occluders {objects, triangles, left_out}, layer, analysis_id, seconds. Everything is on one new layer '일조 분석 <date>' (numbered if it exists); one undo removes it. The sun settings, lights and views are not changed. These are hours only: it does not judge legal sunlight rules (such as two unbroken hours). Time grows with cells x steps; a huge analysis runs rather than being refused, Rhino stays usable, and if your call times out the work goes on: look at joho_sun_read before calling again. status: ok | no_location | no_target (nothing with faces was chosen) | no_sun (the sun is not up in that range) | too_fine (more cells than fit in memory; notice gives a workable grid_m) | busy | cancelled | failed. Only ok adds anything; 'notice' says what was left out or what to do.
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `objects` | array of string |  | Ids of the objects whose faces are analysed. Give objects, layers or both. |
+| `layers` | array of string |  | Layers whose visible objects are analysed, sublayers included: full path (Parent::Child), unique name or id. |
+| `grid_m` | number | 예 | Resolution: longest cell edge in metres, whatever the document's units. No default: choose it from the size of the surface and the detail needed. Halving it makes about four times as many cells. |
+| `date` | string |  | yyyy-MM-dd. Default: the date in the document's sun settings. |
+| `start_time` | string |  | HH:mm. Default 00:00. |
+| `end_time` | string |  | HH:mm, or 24:00. Default 24:00. Not later than start_time means the next day. |
+| `step_minutes` | integer |  | Length of a step, 1-1440. Default 10. |
+| `color_by` | string (total, longest) |  | Which value colours the mesh. Default total. |
+| `occluder_objects` | array of string |  | Only these objects (and the analysed ones) cast shade. Default: every visible object. |
+| `occluder_layers` | array of string |  | The same by layer, sublayers included. Together with occluder_objects if both are given. |
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |

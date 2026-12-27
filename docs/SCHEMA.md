@@ -17,6 +17,7 @@ JOHO는 외부 파일을 만들지 않는다. 모든 데이터는 3dm 안에 있
 | | `JOHO\drawings` | 도면을 마지막으로 만든 때의 지문 `{단면 id: 지문}`(JSON). 범위 안의 개체(id, 형상, 분류), 단면, 표준, 설정, 표제란의 공통 항목에서 낸다. 검사가 지금의 값과 견주어 뒤처진 도면을 안다. 빈 도면의 것은 적지 않는다. 단면을 지우면 함께 지운다 |
 | | `JOHO\exports` | 마지막으로 내보낸 장의 지문 `{단면 id: 지문}`(JSON). 지문은 만든 선과 보이는 덧그린 것(주기 포함)의 레이어·모양·글자에서 낸 SHA-256의 앞 32자리다. 도곽과 표제란은 들지 않는다. 내보낼 때마다 적는다. 단면을 지워도 남는다(지우기를 되돌리면 다시 쓴다). 검사(`joho_drawing_check`)가 지금의 내용과 견준다 |
 | | `JOHO\site` | 대지 도구가 만든 대지의 기록(JSON 배열, 만든 차례). 아래 '대지의 기록'. 없으면 만든 대지가 없는 것 |
+| | `JOHO\sun` | 해 도구가 한 일조 시간 분석의 기록(JSON 배열, 만든 차례). 아래 '일조 분석의 기록'. 없으면 한 분석이 없는 것 |
 | 모델 레이어의 사용자 문자열 | `joho.class` | 연결된 도면 분류 id. 없으면 가장 가까운 상위 레이어의 분류를 물려받는다 |
 | | `joho.note` | 짧은 메모 |
 | 단면 개체(클리핑 평면)의 사용자 문자열 | `joho.section` | 아래 SectionData(JSON) |
@@ -59,6 +60,25 @@ Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아
 | `options` | 쓰인 옵션(`SITE.md`의 표). `xy`이면 쓰인 둘만 |
 | `sources` | 쓴 자료의 이름 |
 | `missing` | 읽지 못한 자료: `buildings`, `parcels`, `terrain` |
+
+## 일조 분석의 기록 (`JOHO\sun`)
+
+분석(`joho_sun_hours`, `JOHO 해` 패널)을 할 때마다 하나씩 뒤에 붙인다. 되돌리면 함께 사라진다. 색 메시, 범례, 레이어에는 아무것도 적지 않는다. 다음 분석은 이 기록의 `layer_id`로 앞선 결과의 레이어를 알아보고 뺀다. 사용자가 레이어를 지워도 기록은 남고, `joho_sun_read`가 `layer_exists`로 알린다.
+
+| 항목 | 값 |
+|---|---|
+| `id` | 여덟 자리 |
+| `created_at` | 만든 때(이 컴퓨터의 시각과 시차) |
+| `layer`, `layer_id` | 결과 레이어의 그때 이름과 id |
+| `date`, `start_time`, `end_time` | 날짜와 시간 범위. `end_time`은 `24:00`일 수 있고, 시작보다 늦지 않으면 다음 날이다 |
+| `step_minutes`, `grid_m` | 간격(분), 격자 크기(m) |
+| `color_by` | `total`(총 시간) · `longest`(가장 긴 연속 시간) |
+| `location` | 계산에 쓴 위치 `{latitude, longitude, north, utc_offset, daylight_saving}`. `north`는 +Y에서 시계 방향 |
+| `sun_up_hours` | 그 범위에서 해가 지평선 위에 있던 시간 |
+| `objects`, `cells`, `area_m2` | 분석한 개체 수, 칸 수, 넓이 |
+| `total`, `longest` | `{min, max, mean}` 시간. 평균은 넓이로 가중한다 |
+
+점마다의 값은 기록에 없다(색 메시의 색에만 있다).
 
 ## 단면 (`joho.section`)
 

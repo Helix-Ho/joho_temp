@@ -20,6 +20,8 @@ public static class JohoKeys
     public const string Drawings = "drawings";
     /// <summary>대지 도구가 만든 대지들의 기록(JSON 배열). 모양은 SiteRecords.</summary>
     public const string Site = "site";
+    /// <summary>해 도구가 한 일조 분석들의 기록(JSON 배열). 모양은 SunRecords.</summary>
+    public const string Sun = "sun";
 
     // 모델 레이어의 사용자 문자열
     public const string LayerClass = "joho.class";

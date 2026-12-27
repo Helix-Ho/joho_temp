@@ -155,6 +155,29 @@ public static class JohoDoc
         RaiseChanged(e.Document, JohoChange.Site);
     }
 
+    // ---- 일조 분석의 기록
+
+    public static List<System.Text.Json.Nodes.JsonObject> GetSunHours(RhinoDoc doc) => Sun.SunRecords.Parse(Read(doc, JohoKeys.Sun));
+
+    /// <summary>일조 분석의 기록 하나를 뒤에 붙인다. record가 null이면 그 id의 기록을 지운다. 되돌리기에 함께 들어간다.</summary>
+    public static void SetSunHours(RhinoDoc doc, string id, System.Text.Json.Nodes.JsonObject? record)
+    {
+        var records = GetSunHours(doc);
+        var at = records.FindIndex(r => Sun.SunRecords.Text(r, "id") == id);
+        var before = at >= 0 ? records[at] : null;
+        if (at >= 0) records.RemoveAt(at);
+        if (record is not null) records.Insert(at >= 0 ? at : records.Count, record);
+        Write(doc, JohoKeys.Sun, Sun.SunRecords.Format(records));
+        if (doc.UndoRecordingEnabled) doc.AddCustomUndoEvent("JOHO 일조 분석", UndoSunHours, new SunHoursUndo(id, before));
+    }
+
+    private sealed record SunHoursUndo(string Id, System.Text.Json.Nodes.JsonObject? Record);
+
+    private static void UndoSunHours(object? sender, Rhino.Commands.CustomUndoEventArgs e)
+    {
+        if (e.Tag is SunHoursUndo undo) SetSunHours(e.Document, undo.Id, undo.Record);
+    }
+
     // ---- 장마다의 지문 (JohoKeys.Drawings = 만든 때, JohoKeys.Exports = 마지막으로 내보낸 때)
 
     public static Dictionary<string, string> GetPrints(RhinoDoc doc, string entry)

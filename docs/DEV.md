@@ -183,9 +183,28 @@ if (answer.Value is { } plan)                            // 없으면 answer.Sta
 | `Sun/SunEncoder.cs`, `tools/sun-encoder/` | `encoder/Encoder.cs` | Mac은 Swift로 새로 썼다. Windows의 것은 옮기지 않았다 |
 | `Sun/SunSettings.cs`, `SunTools.cs`, `SunCommands.cs` | (새로) | 옵션의 기억(플러그인 설정 `SunOptions`), MCP 도구, `JohoSun` |
 
+일조 시간 분석은 SunMotion에 없던 것이고 새로 썼다. 규칙과 확인한 것은 `SUN.md`의 '일조 시간 분석'.
+
+| 자리 | 하는 일 |
+|---|---|
+| Core `Sun/SunHoursTime.cs` | 시간 칸(`SunHoursTime`), 점 하나의 총 시간과 가장 긴 연속 시간(`SunTally`), 넓이로 가중한 요약(`SunFigures`), 색띠(`SunColors`) |
+| Core `Sun/SunCells.cs` | 메시의 면 → 격자보다 길지 않은 칸. 칸의 한계 |
+| Core `Sun/SunShade.cs` | 광선이 막히는가(BVH), 칸마다 세기(여러 스레드) |
+| Core `Sun/SunRecords.cs` | `JOHO\sun`의 모양, 패널에 보이는 표 |
+| `Sun/SunModel.cs` | 문서에서 대상과 가리는 것 고르기(JOHO와 앞선 분석은 뺀다), 블록 풀기, 메시 만들기 |
+| `Sun/SunHours.cs` | 서비스: 읽기(UI) → 계산(뒤) → 만들기(UI, 되돌리기 한 번). 범례 |
+| `Sun/AwakeScope.cs` | 계산하는 동안 macOS가 뒤에 있는 Rhino를 재우지 않게 한다 |
+| `Sun/HoursSection.cs` | 패널의 접힌 구역. MCP는 `SunTools.cs`의 `HoursAsync` |
+
+```csharp
+var request = new SunHoursRequest(new SunPick(objectIds, layerNames), gridMetres) { Date = day, StepMinutes = 10 };
+var answer = await SunHours.RunAsync(doc, request, cancel);   // 아무 스레드에서나. 한 번에 하나. 진행은 SunHours.Current
+if (answer.Result is { } made) { /* made.Total, made.Longest, made.Cells[i], made.Hours[i] */ } else { /* answer.Status, answer.Notice */ }
+```
+
 옮긴 파일 가운데 원본의 모양을 지킨 것은 `#nullable disable`로 시작한다.
 
-**해의 위치를 쓰는 코드**(일조 시간 같은 것)는 이것을 부른다. 문서를 읽지도 바꾸지도 않고, UI 스레드가 아니어도 된다(200번에 약 22 ms):
+**해의 위치를 쓰는 코드**(일조 시간 분석이 그렇게 한다)는 이것을 부른다. 문서를 읽지도 바꾸지도 않고, UI 스레드가 아니어도 된다(200번에 약 22 ms):
 
 ```csharp
 var site = SunSite.Read(doc);                       // UI 스레드. site.IsSet이 거짓이면 위치가 없다(SunService.LocationProblem(doc)이 할 말을 준다)
@@ -330,7 +349,7 @@ dotnet test Joho.sln                                    Rhino 없이 도는 단�
 python3 tools/check/run_check.py                        Rhino 안의 JOHO를 MCP로 검사(시험 모델 + MCP 서버 켜기)
 tools/check/site_map_check.cjs                          대지 패널의 지도 화면만 시험(node로 부른다, Rhino 없음)
 tools/check/site_check.py                               대지 도구의 엔진과 서비스를 Rhino 안에서 시험(run_python으로 부른다, 네트워크 없음)
-tools/check/sun_check.py                                해 도구의 미리보기·취소·실패·저장·되돌리기·패널을 Rhino 안에서 시험(비어 있는 새 문서에서 run_python으로 부른다)
+tools/check/sun_check.py                                해 도구의 미리보기·취소·실패·저장·되돌리기·패널·일조 시간을 Rhino 안에서 시험(비어 있는 새 문서에서 run_python으로 부른다)
 tools/verify/.venv/bin/python tools/verify/verify_export.py <내보낸 폴더> --preset standard --ctb <J_CTB_100.ctb>
 ```
 

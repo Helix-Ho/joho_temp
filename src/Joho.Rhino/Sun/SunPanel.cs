@@ -55,6 +55,7 @@ public sealed class SunPanel : Panel, IPanel
     private readonly bool remember;
     private bool updating, busy, attached, closing;
     private string timeHolds = "09:00, 12:00, 15:00, 18:00", dateHolds = "";
+    private readonly HoursSection hours;
     private PreviewPlayer? player;
     private ExportJob? job;
 
@@ -122,6 +123,10 @@ public sealed class SunPanel : Panel, IPanel
         root.AddRow(OptionSplit(Row("저장 이름", Stretch(folderName, w => Field(w))), saveFrames));
         root.AddRow(Row("저장 위치", H(Stretch(folder, w => w - LabelColumn - 65 - 2 * Gap), browse)));
         root.AddRow(Stretch(record, w => w)); root.AddRow(Stretch(status, w => w));
+        root.AddRow(Divider());
+        hours = new HoursSection(() => Document);
+        fits.Add(hours.Fit);
+        root.AddRow(new Expander { Header = "일조 시간 분석", Padding = new Padding(0), Expanded = false, Content = hours });
         root.AddRow(null);
         var scroll = new Scrollable { Content = root, Border = BorderType.None, ExpandContentWidth = false, ExpandContentHeight = false };
         Content = scroll;
@@ -141,7 +146,7 @@ public sealed class SunPanel : Panel, IPanel
         FitWidth();
         Wire();
         ApplyInitialOptions();
-        contextTimer.Elapsed += (_, _) => Safe(() => { if (!busy) RefreshContext(); });
+        contextTimer.Elapsed += (_, _) => Safe(() => { if (!busy) RefreshContext(); hours.Refresh(); });
         Load += (_, _) => Listen();
     }
 
@@ -362,6 +367,7 @@ public sealed class SunPanel : Panel, IPanel
     {
         StopListening();
         if (job is { Finished: false }) job.Cancel();
+        hours.Stop();
     }
 
     private void Listen()
@@ -404,6 +410,7 @@ public sealed class SunPanel : Panel, IPanel
         {
             StopListening();
             closing = true;
+            hours.Close();
             if (job is not null) { job.Changed -= JobChanged; job.Dispose(); }
             contextTimer.Dispose(); playIcon.Dispose(); pauseIcon.Dispose(); stopIcon.Dispose(); ticks.Release();
         }
