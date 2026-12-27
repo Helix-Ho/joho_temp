@@ -26,7 +26,6 @@ public sealed class SitePanel : Panel, IPanel
 
     public uint DocumentSerialNumber { get; }
 
-    // 키는 JOHO 밖(터미널)에서도 바뀔 수 있으므로 패널이 보일 때마다 상태를 다시 읽는다.
     public void PanelShown(uint documentSerialNumber, ShowPanelReason reason) => key.Refresh();
     public void PanelHidden(uint documentSerialNumber, ShowPanelReason reason) { }
     public void PanelClosing(uint documentSerialNumber, bool onCloseDocument) { }

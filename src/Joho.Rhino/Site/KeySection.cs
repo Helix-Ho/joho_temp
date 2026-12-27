@@ -13,7 +13,6 @@ internal sealed class KeySection : Panel
 
     public KeySection()
     {
-        input.Enabled = VWorldKey.Supported;
         input.TextChanged += (_, _) => save.Enabled = !string.IsNullOrWhiteSpace(input.Text);
         input.KeyDown += (_, e) =>
         {
@@ -32,7 +31,7 @@ internal sealed class KeySection : Panel
                 new Label { Text = "VWorld 키", Font = SystemFonts.Bold() },
                 new Label
                 {
-                    Text = "vworld.kr에서 각자 받은 인증키. 이 컴퓨터의 키체인에만 저장하고 다시 보여 주지 않습니다.",
+                    Text = "vworld.kr에서 각자 받은 인증키. 이 컴퓨터의 Rhino 설정에만 저장하고 다시 보여 주지 않습니다.",
                     Wrap = WrapMode.Word, TextColor = SystemColors.DisabledText,
                 },
                 input,
@@ -46,7 +45,7 @@ internal sealed class KeySection : Panel
     public void Refresh()
     {
         status.Text = VWorldKey.StatusText();
-        delete.Enabled = VWorldKey.Stored() == true;
+        delete.Enabled = VWorldKey.Stored();
     }
 
     private void Save() => Run(() =>
@@ -58,7 +57,7 @@ internal sealed class KeySection : Panel
     private void Run(Action action)
     {
         try { action(); Refresh(); }
-        catch (Exception error) when (error is ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception error) when (error is ArgumentException or InvalidOperationException)
         {
             Refresh();
             status.Text = error.Message;

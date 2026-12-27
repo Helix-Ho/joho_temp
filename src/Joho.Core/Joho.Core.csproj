@@ -5,6 +5,9 @@
     <Description>JOHO core: standard, schema and rules. No Rhino dependency.</Description>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="Joho.Tests" />
+  </ItemGroup>
+  <ItemGroup>
     <EmbeddedResource Include="../../standard/joho-standard.json" LogicalName="Joho.Standard.joho-standard.json" />
     <EmbeddedResource Include="../../standard/presets.json" LogicalName="Joho.Standard.presets.json" />
   </ItemGroup>

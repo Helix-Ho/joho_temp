@@ -1201,6 +1201,20 @@ def main():
     must("joho_section_delete", {"section": sheet["id"]})
     must("joho_settings_update", {"auto_update": True})
 
+    print("대지 도구(네트워크를 쓰지 않는 부분만)")
+    listed = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
+    site = [listed.get("joho_site_" + n) for n in ("search", "parcel", "regulation")]
+    check("대지 도구 셋은 읽기 전용이고 인터넷을 쓴다고 알림", all(t and t["annotations"]["readOnlyHint"] and t["annotations"]["openWorldHint"] for t in site), site)
+    groups = {g["tool"]: g for g in must("joho_guide")["tools"]}
+    check("안내서 목록에 대지 묶음", [t["topic"] for t in groups.get("site", {}).get("topics", [])] == ["site"], groups.get("site"))
+    check("규제: PNU 형식이 틀리면 거절", call("joho_site_regulation", {"pnu": "123"})[1])
+    check("필지: PNU도 점도 없으면 거절", call("joho_site_parcel", {})[1])
+    if must("joho_context")["vworld_key"]:
+        print("  건너뜀  키가 없을 때의 결과(이 컴퓨터에 VWorld 키가 있다)")
+    else:
+        asked = [call("joho_site_search", {"query": "서울"}), call("joho_site_parcel", {"longitude": 127, "latitude": 37.5})]
+        check("키가 없으면 오류가 아니라 no_key와 넣는 길", all(not failed and r["status"] == "no_key" and "JohoSiteKey" in r["notice"] for r, failed in asked), asked)
+
     print()
     print("실패 %d개" % len(failures) if failures else "모두 통과")
     return 1 if failures else 0

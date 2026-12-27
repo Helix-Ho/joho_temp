@@ -62,7 +62,7 @@ internal static class CoreTools
             "layer-link summary, JohoSections and settings, " +
             "plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; " +
             "rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools). " +
-            "vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer (null = cannot tell). No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.",
+            "vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer. No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.",
             new() { ["document_id"] = Prop("integer", "Only this document. Omit to list every open document.") }, [], readOnly: true,
             args => Context(args.Int("document_id") is null ? null : Doc(args)));
 

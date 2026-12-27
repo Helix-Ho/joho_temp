@@ -11,4 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.*" />
     <ProjectReference Include="../Joho.Core/Joho.Core.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Site/fixtures/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

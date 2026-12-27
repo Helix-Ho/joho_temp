@@ -14,7 +14,7 @@ dotnet test Joho.sln           # Rhino 없이 도는 Core 테스트
 
 ## 도구 모음의 구조
 
-JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구이고, 대지 도구는 자리(패널, VWorld 키)만 있다.
+JOHO는 서로 별개인 도구들의 모음이다. 지금 있는 것은 도면 도구와 대지 도구다. 대지 도구는 읽기(주소, 필지, 토지이용계획)까지만 있다.
 
 - **만나는 자리는 Rhino 문서뿐이다.** 도구끼리 부르는 코드는 두지 않는다. 만나는 것은 셋: 평범한 레이어의 모델, 문서의 위치(위도·경도·북쪽), 문서 사용자 텍스트 `JOHO\…`(도구마다 자기 것만 쓴다).
 - **패널·명령과 MCP는 같은 서비스 코드를 부른다.**
@@ -50,33 +50,43 @@ Rhino 8.38에서 확인한 것:
 
 ### VWorld 키
 
-사용자마다 자기 키를 넣는다. 키는 이 Mac의 로그인 키체인에만 있다(서비스 `JOHO.VWorld`, 계정 `api-key`). 소스, 3dm, 플러그인 설정, 로그, 명령 기록에는 적지 않는다.
-MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`. 알 수 없으면 null). 키를 읽는 것은 `VWorldKey.Read()` 하나이고 플러그인 안에서만 부를 수 있다(`internal`).
-Rhino 안에서 도는 스크립트는 Rhino와 같은 앱이므로 이 항목을 읽을 수 있다.
+사용자마다 자기 키를 넣는다. 키는 이 컴퓨터의 **Rhino 플러그인 설정**에 있다(이름 `VWorldKey`. 다른 설정과 같은 자리라 운영체제를 가리지 않는다). 소스, 3dm, 로그, 명령 기록에는 적지 않는다.
+MCP는 있음/없음만 알린다(`joho_context`의 `vworld_key`). 키를 읽는 것은 `VWorldKey.Read()` 하나이고 플러그인 안에서만 부를 수 있다(`internal`).
 
-넣는 길 셋:
+- Mac의 설정 파일: `~/Library/Application Support/McNeel/Rhinoceros/8.0/Plug-ins/Joho (9ab9d2ac-a494-40f5-8616-c4f02e85ce5c)/settings/settings-Scheme__Default.xml`
+- **평문으로 저장된다.** 이 컴퓨터의 같은 사용자로 도는 프로그램과 Rhino 안의 스크립트는 읽을 수 있다. 설정 파일을 남에게 줄 때는 키가 들어 있는지 본다.
 
-1. `JohoSite` 명령 → `JOHO 대지` 패널의 'VWorld 키'. 저장하면 있던 키는 바뀐다. 지우기도 여기서 한다.
+넣는 길 둘. 넣으면 Rhino를 다시 켜도 남고, 다시 넣으면 바뀐다. 지우기도 같은 자리에서 한다.
+
+1. `JohoSite` 명령 → `JOHO 대지` 패널의 'VWorld 키'.
 2. `JohoSiteKey` 명령 → 같은 내용의 대화상자. 명령줄로는 키를 받지 않는다(`-JohoSiteKey`는 상태만 적는다).
-3. 터미널(Rhino를 만질 수 없을 때). 키는 명령에 적지 않고, 물으면 붙여 넣는다(두 번 묻는다). 화면에는 보이지 않는다.
 
-   ```bash
-   security add-generic-password -s JOHO.VWorld -a api-key -T "/Applications/Rhino 8.app" -w
-   ```
+시험은 사용자의 키와 같은 자리에 쓰게 된다. **시험 값을 넣기 전에 매번 키가 없는지 보고, 있으면 하지 않는다. 지울 때는 넣은 시험 값과 같을 때만 지운다.**
 
-   이미 있으면 실패한다("already exists"). 먼저 지운다: `security delete-generic-password -s JOHO.VWorld -a api-key`
+확인한 것(Rhino 8.38, Mac, 꾸민 값 `TEST-0000`, 2026-12-28): 넣으면 `vworld_key`가 true, Rhino를 껐다 켜도 남고, 지우면 설정 파일에서 사라진다. 넣은 동안 값이 있던 곳은 위의 설정 파일 하나다(Rhino 설정 폴더 전체, `joho_context`의 답, 명령 기록, 문서 사용자 텍스트, 저장한 3dm을 찾아보았다).
+패널과 대화상자에 직접 넣는 것은 이번에 눌러 보지 않았다(같은 `Save`·`Delete`를 부른다).
 
-키체인에서 확인한 동작(Rhino 8.38, macOS, 꾸민 값으로):
+### 대지 도구의 코드
 
-| 항목 | 결과 |
-|---|---|
-| JOHO가 넣은 키 | 허락 창 없이 읽고, 바꾸고, 지운다. Rhino를 껐다 켜도 남아 있고 창 없이 읽힌다 |
-| 있는지 보기 | 어떻게 넣은 키든 창이 뜨지 않는다 |
-| 터미널에서 넣은 키를 읽기 | `-T`로 Rhino를 지정해도 macOS의 허락 창이 뜬다. 답하면 읽힌다. '항상 허용'을 고르면 다음부터 뜨지 않는지는 확인하지 못했다 |
-| 터미널에서 넣은 키를 JOHO에서 바꾸거나 지우기 | `-T`로 Rhino를 지정했으면 창 없이 된다(바꾸면 JOHO가 넣은 키가 된다). 지정하지 않았으면 macOS가 거절한다(오류 -25244) → 터미널에서 지우라고 알린다 |
-| 허락 창이 떠 있는 동안 | 같은 프로세스의 다른 키체인 호출도 함께 멈춘다. UI 스레드가 있는지 보기만 해도 Rhino가 멈춘다 → 읽는 동안에는 `VWorldKey`가 키체인을 부르지 않는다. 읽기는 UI 스레드 밖에서 한다 |
+데이터가 어디서 오고 무엇을 돌려주는지, 주의와 이용 조건은 `SITE.md`. `src/Joho.Core/Site/`의 파일은 AHA 0.1.1(`initial_src/Tools/AHA_0.1.1/src/`)에서 옮긴 것이다. 이름공간만 `Joho.Site`로 바꾸고, 고친 곳은 아래가 전부다.
 
-시험은 사용자의 키와 같은 자리에 쓰게 된다. **시험 값을 넣기 전에 매번 키가 없는지 보고, 있으면 하지 않는다.** 이 단계의 시험에서 이것을 빠뜨려, 그 사이에 넣어진 항목 하나를 덮어 지웠다.
+| JOHO | AHA | 고친 곳 |
+|---|---|---|
+| `VWorldClient.cs` | `topo/api/rhino/Core/` | 필지가 없을 때의 예외를 `ParcelNotFoundException`(원본의 `InvalidOperationException`을 잇는다)으로. 후보에 지번 주소·도로명 주소·건물 이름을 따로 담는다 |
+| `VWorldDataCollection.cs`, `VWorldBuildingClassification.cs`, `Terrain.cs` | `topo/api/rhino/Core/` | 없음 |
+| `Geo.cs` | `topo/shared/Core/` | `AddressCandidate`에 칸 셋(위) |
+| `TerrainData.cs`, `ParcelLandCategory.cs` | `topo/shared/Core/` | 없음 |
+| `BuildingRules.cs` | `topo/shared/Core/` | 지상·지하 구분 둘만 옮겼다. 나머지(`ModelOptions`, 높이, 면적)는 Clipper2를 쓰므로 엔진과 함께 옮긴다(그때 이 파일을 원본으로 바꾼다) |
+| `EumClient.cs` | `eum-crawl/shared/` | `LookupAsync`의 몸을 `Candidates`로 떼고 `ReadAllAsync`를 더했다: 다섯 쪽을 한 번 읽어 후보와 원문을 함께 낸다 |
+| `EumParser.cs` | `eum-crawl/shared/` | 글 하나: '미확인 · 기존값 유지' → '미확인'(JOHO에는 기존값이 없다) |
+| `EumEvidence.cs` | `eum-crawl/shared/` | 없음 |
+| `HttpsTransport.cs` | `aha/shared/` | 없음 |
+| `SiteData.cs`, `SiteResults.cs` | (JOHO에서 새로) | 패널과 MCP가 함께 쓰는 서비스(실패를 상태와 알림으로)와 JSON의 모양 |
+
+- 아직 옮기지 않은 것: `topo/shared/Core/`의 나머지(`TerrainField`부터는 `EditRegion`과 Clipper2에 기댄다), `topo/shared/Rhino/`, `TopoService`. 가져오지 않는 것: `EumApply`(AHA의 개체 정보용).
+- net7.0과 LangVersion 12에서 원본 그대로 빌드된다. EUC-KR(CP949)은 .NET에 들어 있는 `CodePagesEncodingProvider`로 읽는다(새 패키지 없음). Rhino 8.38 안에서도 된다.
+- 시험: `src/Joho.Tests/Site/`. AHA의 `DataChecks`·`TerrainChecks`(데이터 부분)·`BuildingSourceChecks`·`BuildingClassificationChecks`·EumCrawl의 검사를 옮겼고, 응답은 모두 꾸민 것이다. 네트워크를 쓰지 않는다.
+- `McpHost.AddAsync`로 등록한 도구가 도는 동안 `joho_context`가 바로 답한다(가장 늦은 답 0.024초, 토지이음을 읽는 0.34초 사이에 11번).
 
 ## 도면 도구를 쓰는 순서
 

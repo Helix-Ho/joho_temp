@@ -31,6 +31,7 @@ JOHO 패널 → 출력 → 'MCP 서버 켜기'로 켠다(이 컴퓨터 안에서
 | `joho_refs_read` / `joho_refs_set` | `JohoGrid`, `JohoLevel` 명령: 축선과 레벨(3D의 기준). 패널의 표는 아직 없다 |
 | `joho_annotate` / `joho_annotate_read` | `JohoDim`(치수), `JohoSymbol`(기호·레벨 표시), `JohoDetail`(상세 표시), `JohoNotes`(여러 줄 주기), `JohoTable`(표), `JohoRevision`(변경 구름) 명령: 같은 항목을 같은 코드로 놓는다. 다른 요소의 명령과 패널은 아직 없다 |
 | `joho_guide` | (방법 안내문 읽기. 저장소의 `guide/*.md`) |
+| `joho_site_search` / `_parcel` / `_regulation` | 대지 도구: 주소 찾기, 필지 경계, 토지이용계획 읽기(`docs/SITE.md`). 패널에는 아직 없다 |
 
 
 # 도면 도구
@@ -45,7 +46,7 @@ How to use JOHO's tools, in short texts (Korean). Without 'topic' it lists the t
 
 ## `joho_context`
 
-Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), location (where on earth the model stands: latitude, longitude in degrees and north in degrees clockwise from model +Y, read from Rhino's own earth anchor point or sun settings; null = not set), layer-link summary, JohoSections and settings, plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools). vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer (null = cannot tell). No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.
+Start here. Lists open Rhino documents (document_id is runtime-only) with file path, units, model_bounds (world-axis box of the model, for placing sections), location (where on earth the model stands: latitude, longitude in degrees and north in degrees clockwise from model +Y, read from Rhino's own earth anchor point or sun settings; null = not set), layer-link summary, JohoSections and settings, plus the drawing classes available for linking. active=true marks the document JOHO uses when document_id is omitted; rhino_pid is the Rhino process this server lives in (to match it with other Rhino tools). vworld_key: whether the user's own VWorld key (Korean map and parcel service) is stored on this computer. No tool can read or set the key: the user enters it in Rhino with the JohoSiteKey command.
 
 | 인자 | 형 | 필수 | 설명 |
 |---|---|---|---|
@@ -330,3 +331,31 @@ Read back the annotation sets of a drawing as the items they were placed with (t
 | `document_id` | integer |  | document_id from joho_context. Omit to use the active Rhino document. |
 | `section` | string | 예 | Section id or name. |
 | `set` | string |  | One set. Omit for all sets of this drawing. |
+
+# 대지 도구
+
+## `joho_site_search`
+
+Find a Korean site by parcel (지번) or road (도로명) address with VWorld. Returns candidates {pnu, parcel_address, road_address, building, longitude, latitude} in WGS84 degrees; an address part VWorld did not give is null. One candidate per parcel, from at most 100 road and 100 parcel matches: narrow the query if the site is not among them. If several candidates could be meant, ask the user instead of choosing. status: ok | not_found | no_key (the user must enter a VWorld key) | failed (network, refused key or changed response; see notice).
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `query` | string | 예 | Address text, parcel or road style. |
+
+## `joho_site_parcel`
+
+Read one parcel of the continuous cadastral map (연속지적도, VWorld) by PNU or by a point inside it: {pnu, address, jibun, area_m2, polygons}. jibun is the map's own label (lot number + land-category letter). polygons is polygon → ring → [longitude, latitude] in WGS84 degrees; the first ring of a polygon is its exterior, the others are holes; rings are closed. area_m2 is calculated from this boundary, so it is not the registered area (joho_site_regulation gives that one). Not a survey result. Creates nothing in Rhino. status: ok | not_found | no_key (the user must enter a VWorld key) | failed (network, refused key or changed response; see notice).
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `pnu` | string |  | 19-digit parcel code from joho_site_search. If given, the point is ignored. |
+| `longitude` | number |  | WGS84 longitude of a point inside the parcel (with latitude, instead of pnu). |
+| `latitude` | number |  | WGS84 latitude of that point. |
+
+## `joho_site_regulation`
+
+Read the land-use plan (토지이용계획) of one parcel from the public pages of 토지이음 (eum.go.kr, not an official API; no key needed). parcel: land_category, area_m2 (registered), land_use_zones. candidates: bcr_percent, far_percent, max_height_m, max_floors, setback_m, each {status: candidate | unknown | conditional, value (only for candidate), text, source_text, requires_confirmation}. BCR/FAR (건폐율/용적률) candidates are the SMALLEST percentage seen in the ordinance cells (method minimum_percentage, all of them in observed_percentages): conditions, exceptions and overlapping zones are not judged. unknown and conditional never mean 'no limit'. sections: the five source sections (parcel, bcr_far, height_floors, building_line, open_space) as tables and paragraphs in their own words, to read the conditions. sources: page urls, when they were read, the legal reference date. Give the user 'url', the parcel's page, to check. status: ok | partial (some sections missing, see warnings) | failed (see notice).
+
+| 인자 | 형 | 필수 | 설명 |
+|---|---|---|---|
+| `pnu` | string | 예 | 19-digit parcel code, e.g. from joho_site_search. |
