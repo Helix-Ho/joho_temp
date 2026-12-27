@@ -21,7 +21,7 @@
 3. `joho_section_create` — 도면 하나에 단면(자르는 사각형) 하나. 평면·입면·단면의 구분은 사각형을 놓는 방향뿐이다. → `sections` 주제
 4. `joho_refs_set` — 축선과 레벨(설계의 기준선과 기준 높이)을 한 번 정한다. 어디에 둘지는 설계를 보고 정한다. → `annotation` 주제
 5. `joho_drawing_update` → `joho_drawing_image` — 만들고, 그림으로 확인한다. 고칠 것이 있으면 단면이나 분류를 고치고 다시 만든다.
-6. `joho_sheet_update` — 표제란(공사명 세 줄, 도면 번호).
+6. `joho_sheet_update` — 표제란(공사명 세 줄, 도면 번호, 도면을 고쳐 다시 낼 때의 개정 줄 `revisions`).
 7. `joho_annotate` — 주기. → `annotation` 주제
 8. `joho_drawing_image`로 장마다 다시 확인한 뒤 `joho_export`. → `export` 주제
 

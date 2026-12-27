@@ -98,7 +98,7 @@ public static class Annotator
         BoundingBox box = BoundingBox.Empty, all = BoundingBox.Empty;
         foreach (var obj in DrawingWriter.Generated(doc, sectionId))
         {
-            if (obj.Attributes.GetUserString(JohoKeys.Part) == JohoKeys.PartTitle) continue;
+            if (obj.Attributes.GetUserString(JohoKeys.Part) is JohoKeys.PartTitle or JohoKeys.PartTitleMark) continue;
             var layer = doc.Layers[obj.Attributes.LayerIndex].Name;
             // 표제란에 적힌 값(도면명, 축척 …)도 도곽의 것이다.
             if (layer.Equals(paper.FieldLayer, StringComparison.OrdinalIgnoreCase)) continue;

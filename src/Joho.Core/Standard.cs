@@ -362,6 +362,8 @@ public sealed class PaperDef
     public double[]? FitArea { get; set; }
     public Dictionary<string, FieldDef> Fields { get; set; } = new();
     public string FieldLayer { get; set; } = "";
+    /// <summary>표제란의 REVISION 칸. 없으면 개정 줄을 적지 않는다.</summary>
+    public TitleRevisionDef? Revision { get; set; }
 
     [JsonIgnore] public double AreaWidth => DrawingArea[2] - DrawingArea[0];
     [JsonIgnore] public double AreaHeight => DrawingArea[3] - DrawingArea[1];
@@ -423,6 +425,37 @@ public sealed class BandDef
 }
 
 /// <summary>표제란의 글자 칸 하나.</summary>
+/// <summary>
+/// 표제란의 REVISION 칸(도곽 블록에서 잰 자리, 종이 mm). 칸마다 [왼쪽, 오른쪽]. 줄은 머리줄(NO. NOTE DATE APP.) 바로 위가 첫 줄이고 위로 쌓인다.
+/// 도곽 블록은 DATE 칸마다 대각선을 긋는다: 빈 칸 표시다(사용자의 확인). 날짜가 적힌 칸에는 긋지 않는다.
+/// </summary>
+public sealed class TitleRevisionDef
+{
+    public double[] No { get; set; } = Array.Empty<double>();
+    public double[] Note { get; set; } = Array.Empty<double>();
+    public double[] Date { get; set; } = Array.Empty<double>();
+    public double[] App { get; set; } = Array.Empty<double>();
+    /// <summary>첫 줄의 아래 끝(y).</summary>
+    public double RowsFrom { get; set; }
+    public double RowHeight { get; set; }
+    public int Rows { get; set; }
+    /// <summary>글자 높이.</summary>
+    public double Height { get; set; }
+    /// <summary>NOTE 칸의 글자가 칸의 왼쪽 선에서 떨어지는 거리. 나머지 칸은 가운데에 놓는다.</summary>
+    public double Pad { get; set; }
+
+    /// <summary>줄(0 = 첫 줄)의 가운데 높이.</summary>
+    public double RowMiddle(int row) => RowsFrom + (row + 0.5) * RowHeight;
+
+    /// <summary>점이 DATE 칸 안에 있으면 그 줄(0부터), 아니면 -1.</summary>
+    public int DateRowAt(double x, double y)
+    {
+        if (Date.Length != 2 || RowHeight <= 0 || x <= Date[0] || x >= Date[1]) return -1;
+        var row = (int)Math.Floor((y - RowsFrom) / RowHeight);
+        return y > RowsFrom && row >= 0 && row < Rows ? row : -1;
+    }
+}
+
 public sealed class FieldDef
 {
     public string Label { get; set; } = "";

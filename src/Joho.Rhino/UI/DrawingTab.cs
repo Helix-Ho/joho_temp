@@ -44,6 +44,7 @@ internal sealed class DrawingTab : Panel
     private readonly TextBox numberBox = new();
     private readonly TextBox fileNumberBox = new();
     private readonly TextBox dateBox = new() { PlaceholderText = "비우면 자동" };
+    private readonly TextArea revisionBox = new() { Height = 62, Wrap = false, AcceptsReturn = true, AcceptsTab = false, ToolTip = "표제란의 REVISION. 한 줄에 하나: 번호 | 내용 | 날짜 | 승인. 오래된 것부터 적습니다. 날짜가 없는 줄은 날짜 칸에 빈 칸 표시(대각선)가 남습니다." };
     private readonly TextBox project1Box = new();
     private readonly TextBox project2Box = new();
     private readonly TextBox project3Box = new();
@@ -165,6 +166,17 @@ internal sealed class DrawingTab : Panel
         {
             if (dateBox.Text != frame.Data.Date) SectionStore.SetData(doc, frame, d => d.Date = (dateBox.Text ?? "").Trim());
         }));
+        // 여러 줄 칸이라 Enter는 줄바꿈이다. 칸을 떠날 때 적용한다.
+        revisionBox.LostFocus += (_, _) =>
+        {
+            if (filling) return;
+            WithSelected((doc, frame) =>
+            {
+                var rows = RevisionLines.Parse(revisionBox.Text);
+                if (rows.Count == frame.Data.Revisions.Count && rows.Zip(frame.Data.Revisions).All(p => p.First.Same(p.Second))) return;
+                SectionStore.SetData(doc, frame, d => d.Revisions = rows);
+            });
+        };
         foreach (var box in new[] { project1Box, project2Box, project3Box }) Commit(box, ApplyProject);
         // 여러 줄 칸이라 Enter는 줄바꿈이다. 칸을 떠날 때 적용한다.
         contactBox.LostFocus += (_, _) => { if (!filling) ApplyContact(); };
@@ -197,6 +209,7 @@ internal sealed class DrawingTab : Panel
                 Line("도면 번호", numberBox),
                 Line("파일 번호", fileNumberBox),
                 Line("날짜", dateBox),
+                Line("개정", revisionBox),
             },
         };
 
@@ -392,6 +405,7 @@ internal sealed class DrawingTab : Panel
             if (!numberBox.HasFocus) numberBox.Text = frame.Data.Number;
             if (!fileNumberBox.HasFocus) fileNumberBox.Text = frame.Data.FileNumber;
             if (!dateBox.HasFocus) dateBox.Text = frame.Data.Date;
+            if (!revisionBox.HasFocus) revisionBox.Text = RevisionLines.Format(frame.Data.Revisions);
 
             // 사각형이 도면 칸보다 큰 것은 잘못이 아니다(내용이 칸 안이면 된다). 알려만 주고, 실제로 넘는지는 도면을 만든 결과로 본다.
             var paper = JohoDoc.GetStandard(doc).DefaultPaper;

@@ -46,6 +46,7 @@ Rhino 플러그인 설정(이 컴퓨터에만 저장, 프로젝트 데이터 아
 | `scale` | 축척의 분모(100 = 1/100) |
 | `opposite`, `oppositeDepth` | 절단면 반대편도 그리는지, 그 깊이(mm) |
 | `number`, `fileNumber`, `date` | DWG NO., DWG FILE NO., DATE(비면 도면을 만든 달 `yyyy.MM`) |
+| `revisions` | 표제란 REVISION 칸의 줄 `[{no, note, date, app}]`, 오래된 것부터. 없으면 빈 목록 |
 | `origin` | 모델 공간에서 이 도면 도곽의 왼쪽 아래 `[x, y]`. 없으면 아직 도면을 만들지 않은 것 |
 | `sheetScale` | 도면을 마지막으로 쓴 때의 축척(축척이 바뀌면 덧그린 것을 함께 옮긴다) |
 | `layout` | 이 도면의 레이아웃(A3 한 장) id |

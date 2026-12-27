@@ -197,7 +197,8 @@
     "contact": {"label": "회사 연락처", "x": 408.8, "y": 10.67, "height": 1.0, "justify": "BottomRight", "lineSpacing": 1.6,
                 "default": "www.johoarchitecture.com\njoho@johoarchitecture.com\n02)6257-9101"}
    },
-   "fieldLayer": "J-BORD-TEXT"
+   "fieldLayer": "J-BORD-TEXT",
+   "revision": {"no": [371.0, 375.2], "note": [375.2, 392.39], "date": [392.39, 400.63], "app": [400.63, 411.0], "rowsFrom": 87.0, "rowHeight": 5.0, "rows": 5, "height": 1.0, "pad": 1.0}
   }
  },
  "annotation": {

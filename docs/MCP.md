@@ -147,6 +147,7 @@ Fill in the title block. project1..3 are the three project-name lines shared by 
 | `number` | string |  | DWG NO. |
 | `file_number` | string |  | DWG FILE NO. |
 | `date` | string |  | DATE. Empty string = automatic. |
+| `revisions` | array of object |  | The sheet's REVISION rows, oldest first; replaces the whole list (an empty array clears it). The title block has 5 rows, the first right above the NO./NOTE/DATE/APP. header; with more, only the last 5 are written. A row without a date keeps the diagonal stroke in its DATE cell, which marks the cell as empty. |
 
 ## `joho_export`
 

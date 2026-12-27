@@ -171,6 +171,8 @@ internal static class SectionTools
         if (frame.Data.Number.Length > 0) item["number"] = frame.Data.Number;
         if (frame.Data.FileNumber.Length > 0) item["file_number"] = frame.Data.FileNumber;
         if (frame.Data.Date.Length > 0) item["date"] = frame.Data.Date;
+        if (frame.Data.Revisions.Count > 0)
+            item["revisions"] = new JsonArray(frame.Data.Revisions.Select(r => (JsonNode?)new JsonObject { ["no"] = r.No, ["note"] = r.Note, ["date"] = r.Date, ["app"] = r.App }).ToArray());
         if (frame.Data.Origin is { Length: 2 } o)
         {
             item["sheet_origin"] = new JsonArray(Round(o[0]), Round(o[1]));

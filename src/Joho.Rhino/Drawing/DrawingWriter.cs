@@ -370,6 +370,46 @@ public static class DrawingWriter
                     if (width > contactRoom) warnings.Add($"회사 연락처의 '{rows[i]}' 줄이 표제란 칸보다 깁니다.");
                 }
             }
+            // REVISION 칸. 줄은 머리줄 바로 위가 첫 줄이고 위로 쌓인다. 칸보다 많으면 뒤의 것(새것)만 적는다.
+            // DATE 칸의 대각선은 빈 칸 표시다: 날짜가 없는 줄에만 긋는다.
+            if (paper.Revision is { } revision)
+            {
+                var shown = RevisionLines.Shown(frame.Data.Revisions, revision.Rows);
+                if (frame.Data.Revisions.Count > revision.Rows)
+                    warnings.Add($"개정이 {frame.Data.Revisions.Count}줄입니다. 표제란에는 뒤의 {revision.Rows}줄만 적었습니다.");
+                var marks = DrawingLayers.RevisionMarks(std, paper);
+                for (var row = 0; row < revision.Rows; row++)
+                {
+                    var entry = row < shown.Count ? shown[row] : null;
+                    var y = revision.RowMiddle(row);
+                    void Cell(string value, double[] column, bool left)
+                    {
+                        if (value.Length == 0 || column.Length != 2) return;
+                        var x = left ? column[0] + revision.Pad : (column[0] + column[1]) / 2;
+                        var text = MakeText(doc, value, place.At(x, y), revision.Height, place.Scale, left ? TextJustification.MiddleLeft : TextJustification.MiddleCenter, font);
+                        doc.Objects.AddText(text, Attributes(paper.FieldLayer));
+                        var box = text.GetBoundingBox(true);
+                        var width = box.IsValid ? (box.Max.X - box.Min.X) * (doc.LayoutSpaceAnnotationScalingEnabled ? place.Scale : 1) : 0;
+                        if (width > (column[1] - column[0] - (left ? revision.Pad : 0)) * place.Scale) warnings.Add($"개정의 '{value}'가 표제란 칸보다 깁니다.");
+                    }
+                    if (entry is not null)
+                    {
+                        Cell(entry.No, revision.No, false);
+                        Cell(entry.Note, revision.Note, true);
+                        Cell(entry.Date, revision.Date, false);
+                        Cell(entry.App, revision.App, false);
+                    }
+                    if (entry is { Date.Length: > 0 } || !marks.TryGetValue(row, out var empty)) continue;
+                    foreach (var mark in empty)
+                    {
+                        var geometry = mark.Geometry.Duplicate();
+                        geometry.Transform(toSheetScale);
+                        var attributes = Attributes(mark.Layer);
+                        attributes.SetUserString(JohoKeys.Part, JohoKeys.PartTitleMark);
+                        doc.Objects.Add(geometry, attributes);
+                    }
+                }
+            }
 
             // 종이(레이아웃)
             var layout = frame.Data.Layout;

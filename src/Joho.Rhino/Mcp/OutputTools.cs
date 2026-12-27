@@ -92,6 +92,16 @@ internal static class OutputTools
                 ["number"] = Prop("string", "DWG NO."),
                 ["file_number"] = Prop("string", "DWG FILE NO."),
                 ["date"] = Prop("string", "DATE. Empty string = automatic."),
+                ["revisions"] = ArrayOf(new JsonObject
+                {
+                    ["type"] = "object",
+                    ["properties"] = new JsonObject
+                    {
+                        ["no"] = Prop("string", "NO."), ["note"] = Prop("string", "NOTE: what changed, short (the cell is 17 mm wide)."),
+                        ["date"] = Prop("string", "DATE, as it should read (e.g. 2026.12.27)."), ["app"] = Prop("string", "APP.: who approved."),
+                    },
+                }, "The sheet's REVISION rows, oldest first; replaces the whole list (an empty array clears it). The title block has 5 rows, the first right above the " +
+                   "NO./NOTE/DATE/APP. header; with more, only the last 5 are written. A row without a date keeps the diagonal stroke in its DATE cell, which marks the cell as empty."),
             }, [], readOnly: false, SheetUpdate);
 
         McpHost.Add("joho_export",
@@ -204,7 +214,7 @@ internal static class OutputTools
     private static JsonNode SheetUpdate(JsonObject args)
     {
         var doc = CoreTools.Doc(args);
-        var sectionFields = new[] { "title", "number", "file_number", "date" }.Where(args.ContainsKey).ToList();
+        var sectionFields = new[] { "title", "number", "file_number", "date", "revisions" }.Where(args.ContainsKey).ToList();
         if (sectionFields.Count > 0 && args.Str("section") is null)
             throw new ArgumentException($"'{sectionFields[0]}' belongs to one sheet. Give 'section'.");
         // 도면명을 바꾸면 이름으로는 다시 찾을 수 없다. 처음에 찾아 id로 기억한다.
@@ -228,12 +238,28 @@ internal static class OutputTools
             {
                 var frame = SectionStore.Find(doc, sheetId);
                 if (args.Str("title") is { } title && string.IsNullOrWhiteSpace(title)) throw new ArgumentException("'title' must not be empty.");
+                List<RevisionRow>? revisions = null;
+                if (args.ContainsKey("revisions"))
+                {
+                    if (args["revisions"] is not JsonArray list) throw new ArgumentException("'revisions' must be an array of {no, note, date, app}.");
+                    revisions = new List<RevisionRow>();
+                    foreach (var node in list)
+                    {
+                        if (node is not JsonObject row) throw new ArgumentException("'revisions': each row is an object {no, note, date, app}.");
+                        foreach (var (key, _) in row)
+                            if (key is not ("no" or "note" or "date" or "app")) throw new ArgumentException($"'revisions': a row has no '{key}'. Use no, note, date, app.");
+                        string Cell(string key) => row[key] is JsonValue value ? (value.TryGetValue<string>(out var s) ? s : value.ToString()).Trim() : "";
+                        var revision = new RevisionRow { No = Cell("no"), Note = Cell("note"), Date = Cell("date"), App = Cell("app") };
+                        if (!revision.IsEmpty) revisions.Add(revision);
+                    }
+                }
                 SectionStore.SetData(doc, frame, d =>
                 {
                     if (args.Str("title") is { } t) d.Name = t.Trim();
                     if (args.Str("number") is { } number) d.Number = number.Trim();
                     if (args.Str("file_number") is { } fileNumber) d.FileNumber = fileNumber.Trim();
                     if (args.Str("date") is { } date) d.Date = date.Trim();
+                    if (revisions is not null) d.Revisions = revisions;
                 });
             }
         }

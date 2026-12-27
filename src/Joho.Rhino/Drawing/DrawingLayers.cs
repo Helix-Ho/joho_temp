@@ -177,16 +177,22 @@ public static class DrawingLayers
     /// <summary>도곽 블록의 구성 요소 하나. 좌표는 종이 위 mm(원점 = 도곽 왼쪽 아래).</summary>
     public sealed record TitleMember(GeometryBase Geometry, string Layer);
 
-    private static readonly Dictionary<string, List<TitleMember>> TitleBlocks = new();
+    private static readonly Dictionary<string, (List<TitleMember> Members, Dictionary<int, List<TitleMember>> Marks)> TitleBlocks = new();
 
     /// <summary>
     /// 표준 도곽 블록의 내용(내장 자산에서 읽는다). 표제란 칸이 대신 쓰는 글자(회사 이름, 연락처처럼 칸에 기본 글이 있는 것)는 뺀다.
+    /// REVISION의 DATE 칸에 그어진 대각선(빈 칸 표시)도 뺀다: 도면마다 날짜가 없는 줄에만 긋는다(<see cref="RevisionMarks"/>).
     /// </summary>
-    public static IReadOnlyList<TitleMember> TitleBlock(Standard std, PaperDef paper)
+    public static IReadOnlyList<TitleMember> TitleBlock(Standard std, PaperDef paper) => Title(std, paper).Members;
+
+    /// <summary>REVISION의 줄(0 = 첫 줄)마다 DATE 칸에 긋는 빈 칸 표시. 도곽 블록에 그려진 그대로다.</summary>
+    public static IReadOnlyDictionary<int, List<TitleMember>> RevisionMarks(Standard std, PaperDef paper) => Title(std, paper).Marks;
+
+    private static (List<TitleMember> Members, Dictionary<int, List<TitleMember>> Marks) Title(Standard std, PaperDef paper)
     {
         var replaced = paper.Fields.Values.SelectMany(f => f.DefaultLines).Select(TitleLines.Normalize).Where(t => t.Length > 0)
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var key = paper.TitleBlock + "\n" + string.Join("\n", replaced.OrderBy(t => t, StringComparer.Ordinal));
+        var key = paper.TitleBlock + "\n" + (paper.Revision is { } r ? System.Text.Json.JsonSerializer.Serialize(r) : "") + "\n" + string.Join("\n", replaced.OrderBy(t => t, StringComparer.Ordinal));
         lock (TitleBlocks)
         {
             if (TitleBlocks.TryGetValue(key, out var cached)) return cached;
@@ -194,15 +200,30 @@ public static class DrawingLayers
             var definition = file.AllInstanceDefinitions.FirstOrDefault(d => d.Name == paper.TitleBlock)
                 ?? throw new InvalidOperationException($"도곽 블록이 없습니다: {paper.TitleBlock}");
             var members = new List<TitleMember>();
+            var marks = new Dictionary<int, List<TitleMember>>();
             foreach (var id in definition.GetObjectIds())
             {
                 var member = file.Objects.FindId(id);
                 if (member is null) continue;
                 if (member.Geometry is TextEntity text && replaced.Contains(TitleLines.Normalize(text.PlainText))) continue;
                 var sourceLayer = file.AllLayers.FindIndex(member.Attributes.LayerIndex)?.Name;
-                members.Add(new TitleMember(member.Geometry, std.FindLayer(sourceLayer) is null ? "J-BORD-FORM" : sourceLayer!));
+                var titleMember = new TitleMember(member.Geometry, std.FindLayer(sourceLayer) is null ? "J-BORD-FORM" : sourceLayer!);
+                // DATE 칸 하나 안에 비스듬히 놓인 선이 빈 칸 표시다(칸의 선은 가로나 세로이고 칸 하나에 들지 않는다).
+                if (paper.Revision is { } revision && member.Geometry is Curve)
+                {
+                    var box = member.Geometry.GetBoundingBox(true);
+                    var row = revision.DateRowAt(box.Center.X, box.Center.Y);
+                    if (row >= 0 && box.Max.X - box.Min.X > 0.5 && box.Max.Y - box.Min.Y > 0.5
+                        && box.Min.X > revision.Date[0] - 0.01 && box.Max.X < revision.Date[1] + 0.01 && box.Max.Y - box.Min.Y < revision.RowHeight + 0.01)
+                    {
+                        if (!marks.TryGetValue(row, out var list)) marks[row] = list = new List<TitleMember>();
+                        list.Add(titleMember);
+                        continue;
+                    }
+                }
+                members.Add(titleMember);
             }
-            return TitleBlocks[key] = members;
+            return TitleBlocks[key] = (members, marks);
         }
     }
 

@@ -33,6 +33,8 @@ public static class JohoKeys
     /// <summary>생성된 개체 중 도곽(틀과 고정 글자)에 붙는 표식. CAD로 내보낼 때 블록 하나로 바꾼다.</summary>
     public const string Part = "joho.part";
     public const string PartTitle = "title";
+    /// <summary>도곽의 것이지만 도면마다 달라 블록에 넣지 않는 것(REVISION의 빈 칸 표시). 그려진 그대로 내보낸다. 도면의 내용으로 세지 않는다.</summary>
+    public const string PartTitleMark = "title-mark";
     /// <summary>생성된 개체 중 무늬 채움을 이루는 선에 붙는 표식. CAD로 내보낼 때 해치 하나로 바꾼다.</summary>
     public const string PartPattern = "pattern";
 
@@ -114,6 +116,35 @@ public sealed class RefShow
     public static readonly string[] LevelSides = { "left", "right" };
 }
 
+/// <summary>표제란 REVISION 칸의 한 줄.</summary>
+public sealed class RevisionRow
+{
+    public string No { get; set; } = "";
+    public string Note { get; set; } = "";
+    public string Date { get; set; } = "";
+    public string App { get; set; } = "";
+
+    [System.Text.Json.Serialization.JsonIgnore] public bool IsEmpty => No.Length + Note.Length + Date.Length + App.Length == 0;
+
+    public bool Same(RevisionRow other) => No == other.No && Note == other.Note && Date == other.Date && App == other.App;
+}
+
+/// <summary>개정 줄을 글로 적고 읽는다: 한 줄에 하나, "번호 | 내용 | 날짜 | 승인". 뒤의 칸은 비워도 된다.</summary>
+public static class RevisionLines
+{
+    public static List<RevisionRow> Parse(string? text) =>
+        (text ?? "").Split('\n').Select(line => line.Split('|').Select(c => c.Trim()).ToArray())
+            .Select(c => new RevisionRow { No = c[0], Note = c.Length > 1 ? c[1] : "", Date = c.Length > 2 ? c[2] : "", App = c.Length > 3 ? string.Join(" ", c.Skip(3)).Trim() : "" })
+            .Where(r => !r.IsEmpty).ToList();
+
+    public static string Format(IEnumerable<RevisionRow> rows) =>
+        string.Join("\n", rows.Select(r => string.Join(" | ", new[] { r.No, r.Note, r.Date, r.App }).TrimEnd(' ', '|')));
+
+    /// <summary>표제란에 적을 줄: 칸의 수보다 많으면 뒤의 것만.</summary>
+    public static List<RevisionRow> Shown(IReadOnlyList<RevisionRow> rows, int room) =>
+        rows.Skip(Math.Max(0, rows.Count - Math.Max(0, room))).ToList();
+}
+
 public sealed class SectionData
 {
     public string Id { get; set; } = "";
@@ -138,6 +169,8 @@ public sealed class SectionData
     public string FileNumber { get; set; } = "";
     /// <summary>날짜. 비어 있으면 도면을 만들 때의 날짜를 쓴다.</summary>
     public string Date { get; set; } = "";
+    /// <summary>표제란 REVISION 칸의 줄(오래된 것부터). 칸보다 많으면 뒤의 것(새것)만 적는다.</summary>
+    public List<RevisionRow> Revisions { get; set; } = new();
     /// <summary>모델 공간에서 이 도면의 도곽 왼쪽 아래 [x, y]. null이면 아직 도면을 만들지 않음.</summary>
     public double[]? Origin { get; set; }
     /// <summary>도면을 마지막으로 쓴 때의 축척. 축척이 바뀌면 덧그린 것을 함께 옮기는 데 쓴다.</summary>
