@@ -1178,6 +1178,7 @@ def main():
     check("분류에 연결되지 않은 레이어와 개체 수", any(r["layer"] == "창호" and r["objects"] > 0 for r in first["unclassified"])
           and all(r["layer"] != "구조" for r in first["unclassified"]), first["unclassified"])
     check("갓 만든 도면은 뒤처지지 않았다", not first["stale"], first["stale"])
+    check("자동 갱신이 꺼져 있다고 알린다", first.get("auto_update") is False, first.get("auto_update"))
     exported = reasons(first, "not_exported")
     check("방금 내보낸 장은 없고, 내보낸 적 없는 장은 never", plan_id not in exported and exported.get(sheet["id"]) == "never", exported)
     check("검사는 아무것도 바꾸지 않는다(두 번 불러도 같다)", look() == first)
