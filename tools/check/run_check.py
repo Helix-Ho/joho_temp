@@ -635,6 +635,12 @@ def main():
     check("하나라도 틀리면 아무것도 바뀌지 않는다", failed and kept == {"검사": 1}, kept)
     _, failed = call("joho_annotate", {"section": plan, "items": [{"type": "polyline", "points": [[0, 0, 0], [1, 1, 0]], "layer": "없는 레이어"}]})
     check("표준에 없는 레이어는 거절", failed)
+    square = [[2000, 2000, 0], [3000, 2000, 0], [3000, 3000, 0], [2000, 3000, 0], [2000, 2000, 0]]
+    shut = must("joho_annotate", {"section": plan, "set": "닫힘", "items": [
+        {"type": "polyline", "points": square, "layer": "J-ANNO-ETC", "closed": True},
+        {"type": "polyline", "points": square, "layer": "J-ANNO-ETC", "fill": True}]})
+    check("끝에 첫 점을 한 번 더 준 닫힌 폴리선과 채움도 놓인다", shut["placed"] == {"polyline": 2}, shut)
+    must("joho_annotate", {"section": plan, "set": "닫힘", "items": []})
     crossing = must("joho_annotate", {"section": plan, "set": "겹침", "items": [
         {"type": "grid", "name": "X2", "at": [6000, 0, 0], "line": "vertical", "bubble": "top"},
         {"type": "dimension", "points": [[0, 0, 0], [12000, 0, 0]], "side": "top", "tier": 1},

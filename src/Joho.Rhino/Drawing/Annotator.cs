@@ -1683,6 +1683,8 @@ public static class Annotator
             var layer = item.Str("layer") is { Length: > 0 } name ? name : throw new ArgumentException("polyline에는 'layer'(J 레이어 이름)가 필요합니다.");
             var points = Points(item, "points", 2);
             var closed = item.Bool("closed") ?? false;
+            // 닫히는 것(closed, fill)은 첫 점으로 돌아가는 변을 여기서 더한다. 끝에 첫 점을 한 번 더 준 것도 같은 모양이므로 받는다(시험 루프 T1).
+            if ((closed || item.Bool("fill") == true) && points.Count > 2 && points[^1].DistanceTo(points[0]) <= doc.ModelAbsoluteTolerance) points.RemoveAt(points.Count - 1);
             if (item.Bool("fill") == true)
             {
                 if (points.Count < 3) throw new ArgumentException("채우려면 점이 3개 이상 있어야 합니다.");
