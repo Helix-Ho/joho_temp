@@ -711,16 +711,7 @@ public static class Annotator
                 case "left" or "right": direction = Vector3d.YAxis; break;
                 case null:
                     if (through is null) throw new ArgumentException("치수선의 자리를 'side'(top, bottom, left, right) 또는 'through'(치수선이 지나는 점)로 주세요.");
-                    switch (item.Str("direction"))
-                    {
-                        case "x": direction = Vector3d.XAxis; break;
-                        case "y": direction = Vector3d.YAxis; break;
-                        case null:
-                            direction = points[^1] - points[0];
-                            if (!direction.Unitize()) throw new ArgumentException("첫 점과 끝 점이 같습니다.");
-                            break;
-                        default: throw new ArgumentException("direction은 x(도면 가로) 또는 y(도면 세로)입니다. 생략하면 첫 점에서 끝 점 방향입니다.");
-                    }
+                    direction = FreeDirection(item, points);
                     break;
                 default: throw new ArgumentException($"side '{side}' (top, bottom, left, right)");
             }
@@ -816,7 +807,8 @@ public static class Annotator
             }
             void One(Point3d from, Point3d to, Point3d at, int index, double move)
             {
-                var dimension = LinearDimension.Create(AnnotationType.Rotated, style, Plane.WorldXY, Vector3d.XAxis, from, to, at, angle)
+                // Rhino의 회전은 부호가 반대다(시계 방향이 +): 잰 방향이 direction이 되려면 -angle을 준다. 가로(0°)와 세로(90°)에서는 드러나지 않는다.
+                var dimension = LinearDimension.Create(AnnotationType.Rotated, style, Plane.WorldXY, Vector3d.XAxis, from, to, at, Math.Abs(direction.X) <= 1e-9 ? angle : -angle)
                     ?? throw new InvalidOperationException("치수를 만들지 못했습니다.");
                 var length = Along(to) - Along(from);
                 // 1,000 단위 쉼표는 Rhino 치수 스타일에 없다. 글자를 직접 적는다(잰 값 그대로).
@@ -845,6 +837,45 @@ public static class Annotator
                 };
                 One(chain[0], chain[^1], next, chain.Count - 1, 0);
             }
+        }
+
+        /// <summary>
+        /// through로 놓는 치수가 재는 방향. 어느 각도든 된다.
+        /// direction: x, y(종이의 가로, 세로) 또는 두 점 [p, q](그 선을 따라). across: 두 점 [p, q]나 축선·레벨의 이름(그 선에 직각으로).
+        /// 둘 다 없으면 첫 점에서 끝 점 방향. 방향은 종이에서 오른쪽(세로면 위쪽)을 보게 맞춘다: 구간의 순서와 shift의 +가 종이에서 본 방향이 된다.
+        /// </summary>
+        private Vector3d FreeDirection(JsonObject item, List<Point3d> points)
+        {
+            const string help = "direction은 x(도면 가로), y(도면 세로) 또는 두 점 [p, q](그 선을 따라 잰다)입니다. across는 두 점 [p, q]나 축선·레벨의 이름입니다(그 선에 직각으로 잰다). 둘 다 없으면 첫 점에서 끝 점 방향입니다.";
+            JsonNode? along = item["direction"], across = item["across"];
+            if (along is not null && across is not null) throw new ArgumentException("direction과 across는 하나만 줍니다. " + help);
+            Vector3d Pair(JsonNode node, string what)
+            {
+                if (node is not JsonArray { Count: 2 } pair || pair.Any(p => p is not JsonArray && !(p is JsonValue v && v.TryGetValue<string>(out _))))
+                    throw new ArgumentException($"'{what}'의 두 점을 [p, q]로 주세요. " + help);
+                Point3d p = Point(pair[0], what), q = Point(pair[1], what);
+                return new Vector3d(q.X - p.X, q.Y - p.Y, 0);
+            }
+            Vector3d v;
+            if (across is JsonValue lineName && lineName.TryGetValue<string>(out var name))
+            {
+                var model = RefStore.LineOf(doc, frame, name);
+                Point3d from = toSheet * model.From, to = toSheet * model.To;
+                v = new Vector3d(from.Y - to.Y, to.X - from.X, 0);
+            }
+            else if (across is not null)
+            {
+                var line = Pair(across, "across");
+                v = new Vector3d(-line.Y, line.X, 0);
+            }
+            else if (along is JsonValue word && word.TryGetValue<string>(out var axis))
+                v = axis switch { "x" => Vector3d.XAxis, "y" => Vector3d.YAxis, _ => throw new ArgumentException(help) };
+            else if (along is not null) v = Pair(along, "direction");
+            else v = points[^1] - points[0];
+            v.Z = 0;
+            if (!v.Unitize()) throw new ArgumentException(along is null && across is null ? "첫 점과 끝 점이 같습니다." : "방향을 정하는 두 점이 같습니다.");
+            if (v.X < -1e-9 || (Math.Abs(v.X) <= 1e-9 && v.Y < 0)) v = -v;
+            return v;
         }
 
         /// <summary>치수 숫자의 폭(모델 단위).</summary>

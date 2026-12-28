@@ -850,6 +850,29 @@ def main():
         "levels": [{"name": "GL", "z": 0}, {"name": "지상 1층 F.L", "z": 300}, {"name": "지상 2층 F.L", "z": 3600}, {"name": "지붕 S.L", "z": 6900}]})
     check("축선 5, 레벨 4가 정해지고 도면들에 놓임", len(refs["grids"]) == 5 and len(refs["levels"]) == 4 and refs["drawings_updated"] >= 4, refs)
     check("joho_context가 수를 알려 줌", must("joho_context")["documents"][0]["refs"] == {"grids": 5, "levels": 4})
+    # 기울어진 치수: through의 치수는 어느 각도로든 잰다. 잰 값(글자)과 치수선의 각도를 내보낸 DXF에서 읽는다.
+    slant = must("joho_annotate", {"section": plan, "set": "기울기", "items": [
+        {"type": "dimension", "points": [[1000, 1000, 0], [5000, 3000, 0]], "through": [1000, 4000, 0]},
+        {"type": "dimension", "points": [[5000, 3000, 0], [1000, 1000, 0]], "through": [1000, 5000, 0], "direction": [[0, 0, 0], [1000, 1000, 0]]},
+        {"type": "dimension", "points": [[1000, 1000, 0], [5000, 3000, 0]], "through": [6000, 1000, 0], "across": [[0, 0, 0], [1000, 1000, 0]]},
+        {"type": "dimension", "points": [[1000, 1000, 0], [5000, 3000, 0]], "through": [1000, 6000, 0], "across": "X1"},
+        {"type": "dimension", "points": ["X1", "X2"], "through": [3000, 7000, 0], "direction": [[0, 0, 0], [1000, 1000, 0]]}]})
+    check("기울어진 치수 다섯이 놓인다", slant["placed"].get("dimension") == 5, slant)
+    turned = {}
+    for e in entities(plan, ("1", "50")):
+        if e["0"] == "DIMENSION" and e.get("1"):
+            turned.setdefault(e["1"], set()).add(round(float(e.get("50", 0))) % 180)
+    check("방향을 주지 않으면 첫 점에서 끝 점으로 잰다(4,472, 27°)", 27 in turned.get("4,472", ()), turned)
+    check("direction 두 점: 그 선을 따라 잰다(4,243, 45°)", 45 in turned.get("4,243", ()), turned)
+    check("across 두 점: 그 선에 직각으로 잰다(1,414, 135°)", 135 in turned.get("1,414", ()), turned)
+    check("across 축선 이름: 그 축선에 직각으로 잰다(4,000, 0°)", 0 in turned.get("4,000", ()), turned)
+    check("이름으로 준 점도 준 방향으로 잰다(X1~X2를 45°로: 8,485)", 45 in turned.get("8,485", ()), turned)
+    for wrong, word in (({"direction": "z"}, "direction"), ({"direction": [1, 0]}, "direction"), ({"direction": "x", "across": "X1"}, "하나만"),
+                        ({"across": [[0, 0, 0], [0, 0, 0]]}, "같습니다")):
+        bad, failed = call("joho_annotate", {"section": plan, "set": "기울기", "items": [
+            dict({"type": "dimension", "points": [[1000, 1000, 0], [5000, 3000, 0]], "through": [1000, 4000, 0]}, **wrong)]})
+        check("방향을 잘못 주면 거절하고 까닭을 말한다: %s" % json.dumps(wrong, ensure_ascii=False), failed and word in str(bad), bad)
+    must("joho_annotate", {"section": plan, "set": "기울기", "items": []})
     # 띠의 단에는 놓는 것이 정해져 있다: 이름만으로 준 치수는 단을 주지 않으면 2단(도면 칸의 위 끝에서 28mm), 전체는 3단(24), 다른 치수는 1단(32).
     must("joho_annotate", {"section": plan, "set": "띠의 단", "items": [
         {"type": "dimension", "points": ["X1", "X2", "X3"], "side": "top", "overall": True},

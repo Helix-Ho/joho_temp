@@ -15,13 +15,15 @@ namespace Joho.Commands;
 /// 찍은 점은 모델 좌표로 적어 두므로 축척을 바꿔도 제자리에 다시 놓인다.
 /// 자리를 도면 내용의 바깥에 찍으면 그 쪽의 가장 가까운 단(1~3단)에 붙는다(Band=Yes, MCP의 side·tier와 같은 자리).
 /// 내용 안쪽에 찍거나 Band=No면 찍은 자리를 지난다(through).
+/// 재는 방향(Direction): Auto(첫 점에서 끝 점), X·Y(종이의 가로·세로), TwoPoints(찍은 두 점을 잇는 선을 따라), Perpendicular(찍은 두 점을 잇는 선에 직각으로).
+/// TwoPoints와 Perpendicular는 띠에 붙지 않는다(띠의 치수는 종이의 가로·세로다). MCP의 direction: [p, q], across: [p, q]와 같다.
 /// </summary>
 public sealed class JohoDimCommand : Command
 {
     public override string EnglishName => "JohoDim";
 
     private static readonly string[] ExtensionNames = { "Standard", "Short", "Long" };
-    private static readonly string[] DirectionNames = { "Auto", "X", "Y" };
+    private static readonly string[] DirectionNames = { "Auto", "X", "Y", "TwoPoints", "Perpendicular" };
     private static int extension;
     private static int direction;
     private static bool band = true;
@@ -66,12 +68,36 @@ public sealed class JohoDimCommand : Command
 
         // 치수선의 자리. 종이의 띠 안(띠가 없는 쪽은 내용 바깥)에 찍으면 그 쪽의 단에 붙는다. 아니면 찍은 자리를 지나고, 잰 방향은 Direction 옵션대로(Auto는 첫 점에서 끝 점 방향).
         var place = DrawingWriter.Place(doc, frame!, allocate: false);
-        var free = direction switch { 1 => Vector3d.XAxis, 2 => Vector3d.YAxis, _ => picked[^1] - picked[0] };
-        if (!free.Unitize()) { RhinoApp.WriteLine("JOHO: 첫 점과 끝 점이 같습니다."); return Result.Failure; }
+        // 방향을 두 점으로 정한다(TwoPoints: 그 선을 따라, Perpendicular: 그 선에 직각으로).
+        var pair = new List<Point3d>();
+        if (direction >= 3)
+        {
+            while (pair.Count < 2)
+            {
+                var ask = new GetPoint();
+                ask.SetCommandPrompt((direction == 3 ? "잴 방향을 정하는 선" : "직각으로 잴 선") + (pair.Count == 0 ? "의 첫 점" : "의 둘째 점"));
+                if (pair.Count == 1)
+                {
+                    ask.SetBasePoint(pair[0], true);
+                    ask.DrawLineFromPoint(pair[0], true);
+                }
+                if (ask.Get() != GetResult.Point) return Result.Cancel;
+                var p = ask.Point();
+                pair.Add(new Point3d(p.X, p.Y, 0));
+            }
+        }
+        var free = direction switch
+        {
+            1 => Vector3d.XAxis, 2 => Vector3d.YAxis,
+            3 => pair[1] - pair[0],
+            4 => new Vector3d(pair[0].Y - pair[1].Y, pair[1].X - pair[0].X, 0),
+            _ => picked[^1] - picked[0],
+        };
+        if (!free.Unitize()) { RhinoApp.WriteLine(direction >= 3 ? "JOHO: 방향을 정하는 두 점이 같습니다." : "JOHO: 첫 점과 끝 점이 같습니다."); return Result.Failure; }
         // 찍은 점 → (치수선 위의 한 점, 잰 방향, 붙은 단)
         (Point3d On, Vector3d Along, (string Side, int Tier, double Line)? Tier) Where(Point3d cursor)
         {
-            if (!band || Annotator.BandAt(doc, frame!, place, cursor) is not { } hit) return (cursor, free, null);
+            if (!band || direction >= 3 || Annotator.BandAt(doc, frame!, place, cursor) is not { } hit) return (cursor, free, null);
             return hit.Side is "top" or "bottom"
                 ? (new Point3d(cursor.X, hit.Line, 0), Vector3d.XAxis, hit)
                 : (new Point3d(hit.Line, cursor.Y, 0), Vector3d.YAxis, hit);
@@ -115,7 +141,9 @@ public sealed class JohoDimCommand : Command
             return AnnotateCommand.Place(doc, frame!, set, item);
         }
         item["through"] = AnnotateCommand.ModelPoint(frame!, place, at);
-        if (direction > 0) item["direction"] = direction == 1 ? "x" : "y";
+        if (direction is 1 or 2) item["direction"] = direction == 1 ? "x" : "y";
+        else if (direction >= 3)
+            item[direction == 3 ? "direction" : "across"] = new JsonArray(pair.Select(p => (JsonNode?)AnnotateCommand.ModelPoint(frame!, place, p)).ToArray());
         if (extension > 0) item["extension"] = extension == 1 ? "short" : "long";
         return AnnotateCommand.Place(doc, frame!, set, item);
     }
