@@ -38,7 +38,7 @@ public sealed record SunHoursItem(Guid Id, string Name, string Layer, int Cells,
 
 /// <summary>분석 하나의 결과. 넓이는 제곱미터, 칸의 점은 모델 좌표에서 Origin을 뺀 것이다.</summary>
 public sealed record SunHoursResult(SunHoursTime Time, SunSite Site, double SunUpHours, IReadOnlyList<SunCell> Cells, SunTally[] Hours, V3 Origin,
-    double Area, SunFigures Total, SunFigures Longest, IReadOnlyList<SunHoursItem> Items, int Occluders, int Triangles, int LeftJoho, int LeftResults, int LeftWithoutFaces, int LeftFailed)
+    double Area, SunFigures Total, SunFigures Longest, IReadOnlyList<SunHoursItem> Items, int Occluders, int Triangles, int LeftResults, int LeftWithoutFaces, int LeftFailed)
 {
     public string LayerName { get; init; } = "";
     public Guid LayerId { get; init; }
@@ -144,7 +144,7 @@ public static class SunHours
     private sealed record Target(Guid Id, string Name, string Layer, List<SunPiece> Pieces);
 
     private sealed record Input(SunHoursRequest Request, SunHoursTime Time, SunSite Site, UnitSystem Units, double Metres, MeshingParameters Meshing,
-        List<Target> Targets, List<List<SunPiece>> Occluders, V3 Origin, int LeftJoho, int LeftResults, int LeftWithoutFaces, List<string> Notices);
+        List<Target> Targets, List<List<SunPiece>> Occluders, V3 Origin, int LeftResults, int LeftWithoutFaces, List<string> Notices);
 
     private static (Input?, SunHoursAnswer?) Read(RhinoDoc doc, SunHoursRequest request)
     {
@@ -172,7 +172,7 @@ public static class SunHours
         }
         var clock = doc.RenderSettings.Sun.GetDateTime(DateTimeKind.Local);
         return (new(request, request.Time(clock.Date), SunSite.Read(doc), doc.ModelUnitSystem, RhinoMath.MetersPerUnit(doc.ModelUnitSystem),
-            doc.GetMeshingParameters(doc.MeshingParameterStyle), targets, occluders, new(box.Center.X, box.Center.Y, box.Center.Z), model.Joho, model.Results, without, notices), null);
+            doc.GetMeshingParameters(doc.MeshingParameterStyle), targets, occluders, new(box.Center.X, box.Center.Y, box.Center.Z), model.Results, without, notices), null);
     }
 
     // ── 계산(뒤에서) ────────────────────────────────────────────────
@@ -253,7 +253,7 @@ public static class SunHours
             ? new SunHoursItem(t.Id, t.Name, t.Layer, own.Length, own.Sum(c => cells.All[c].Area) * square, Figures(own, false), Figures(own, true))
             : new SunHoursItem(t.Id, t.Name, t.Layer, 0, 0, null, null)).ToArray();
         var result = new SunHoursResult(time, input.Site, up, cells.All, hours, input.Origin, items.Sum(i => i.Area), Figures(everything, false), Figures(everything, true), items,
-            occluders, triangles.Count, input.LeftJoho, input.LeftResults, input.LeftWithoutFaces, failed);
+            occluders, triangles.Count, input.LeftResults, input.LeftWithoutFaces, failed);
         var colored = new List<(Mesh, string)>();
         foreach (var (item, own) in byItem.OrderBy(p => p.Key))
         {
@@ -362,7 +362,10 @@ public static class SunHours
     }
 }
 
-/// <summary>범례와 제목: 색 막대 메시와 글자. 분석한 면의 상자 오른쪽(+X), 가장 낮은 높이에 평면으로 놓는다.</summary>
+/// <summary>
+/// 범례와 제목: 색 막대 메시와 글자. 분석한 면의 상자 오른쪽(+X)에 평면으로 놓는다. 높이는 가장 낮은 높이에서 글자 높이의 반만큼 위다:
+/// 그 높이에 바닥이 이어져 있으면 같은 높이의 범례가 바닥과 겹쳐 깨져 보인다(시험 루프 T1).
+/// </summary>
 internal static class SunLegend
 {
     /// <summary>
@@ -383,7 +386,7 @@ internal static class SunLegend
         (min, max) = (min + result.Origin, max + result.Origin);
         var size = Math.Max(max.X - min.X, Math.Max(max.Y - min.Y, max.Z - min.Z));
         double tall = size * .5, wide = tall * .08, text = tall / 22;
-        double x = max.X + size * .06, y = min.Y, z = min.Z;
+        double x = max.X + size * .06, y = min.Y, z = min.Z + text * .5;
         var top = result.SunUpHours;
 
         using var bar = new Mesh();

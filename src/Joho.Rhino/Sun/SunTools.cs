@@ -100,7 +100,7 @@ internal static class SunTools
         McpHost.AddAsync("joho_sun_hours",
             "Count, for points on the chosen surfaces, how long the sun is seen on one date and time range, and add a coloured mesh with a legend to the document (like a Ladybug heat map). " +
             "Rule: the surface is divided into cells no larger than grid_m; from the centre of each cell one ray goes to the sun at the middle of every step; the step counts as sunlight if the sun is above the horizon and nothing is hit. " +
-            "Shade comes from every visible object with faces, the analysed ones included (blocks too), except layers under JOHO and earlier analyses. A closed solid shades its own back; a single open surface counts sun from either side. " +
+            "Shade comes from every visible object with faces, the analysed ones included (blocks too), except earlier analyses. A closed solid shades its own back; a single open surface counts sun from either side. " +
             "Returns hours for total (all sunlight) and longest (longest unbroken stretch): {min, max, mean (weighted by area), zero_area_m2, area_by_hours [{from, to, area_m2, percent}]}; " +
             "also sun_up_hours (the most possible), cells, area_m2, objects (per analysed object, first 100; object_count is all), occluders {objects, triangles, left_out}, layer, analysis_id, seconds. " +
             "Everything is on one new layer '일조 분석 <date>' (numbered if it exists); one undo removes it. The sun settings, lights and views are not changed. " +
@@ -349,7 +349,7 @@ internal static class SunTools
         result["occluders"] = new JsonObject
         {
             ["objects"] = made.Occluders, ["triangles"] = made.Triangles,
-            ["left_out"] = new JsonObject { ["joho"] = made.LeftJoho, ["earlier_analyses"] = made.LeftResults, ["without_faces"] = made.LeftWithoutFaces, ["not_meshed"] = made.LeftFailed },
+            ["left_out"] = new JsonObject { ["earlier_analyses"] = made.LeftResults, ["without_faces"] = made.LeftWithoutFaces, ["not_meshed"] = made.LeftFailed },
         };
         result["seconds"] = Math.Round(made.Seconds, 2);
         if (answer.Notice is { } notice) result["notice"] = notice;

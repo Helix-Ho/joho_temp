@@ -16,7 +16,7 @@ public sealed record SunPick(IReadOnlyList<string> Objects, IReadOnlyList<string
 internal sealed record SunPiece(GeometryBase Geometry, Transform Place);
 
 /// <summary>
-/// 일조 분석이 보는 모델: 모델 공간에서 보이는 개체 가운데 JOHO 레이어 아래의 것과 앞선 분석의 결과를 뺀 것.
+/// 일조 분석이 보는 모델: 모델 공간에서 보이는 개체 가운데 앞선 분석의 결과를 뺀 것.
 /// 분석할 면도 가리는 것도 여기서 고른다. 문서를 읽기만 하고, UI 스레드에서 부른다.
 /// </summary>
 internal sealed class SunModel
@@ -27,7 +27,6 @@ internal sealed class SunModel
     public SunModel(RhinoDoc doc)
     {
         this.doc = doc;
-        var joho = doc.Layers.Where(l => l is { IsDeleted: false } && JohoDoc.IsJohoLayer(doc, l)).Select(l => l.Index).ToHashSet();
         var results = JohoDoc.GetSunHours(doc).Select(r => Layer(doc, r)).OfType<Layer>().SelectMany(Branch).ToHashSet();
         var visible = new ObjectEnumeratorSettings
         {
@@ -37,15 +36,13 @@ internal sealed class SunModel
         foreach (var obj in doc.Objects.GetObjectList(visible).OrderBy(o => o.Id))
         {
             if (obj.Attributes.Space != ActiveSpace.ModelSpace) continue;
-            if (joho.Contains(obj.Attributes.LayerIndex)) Joho++;
-            else if (results.Contains(obj.Attributes.LayerIndex)) Results++;
+            if (results.Contains(obj.Attributes.LayerIndex)) Results++;
             else all.Add(obj);
         }
     }
 
     public IReadOnlyList<RhinoObject> All => all;
-    /// <summary>뺀 것의 수: JOHO 레이어 아래, 앞선 분석의 결과.</summary>
-    public int Joho { get; }
+    /// <summary>뺀 것의 수: 앞선 분석의 결과.</summary>
     public int Results { get; }
 
     /// <summary>기록이 가리키는 분석 레이어. 지워졌으면 null.</summary>
